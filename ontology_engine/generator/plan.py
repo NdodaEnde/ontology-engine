@@ -67,11 +67,17 @@ def apply_plan(conn, plan: Plan, *, allow_destructive=False, allow_backfill=Fals
         for c in plan.changes:
             if c.kind == "create_table":
                 cur.execute(
-                    "INSERT INTO generated_table (backing_table, object_type_api_name) "
-                    "VALUES (%s, %s) ON CONFLICT (backing_table) DO NOTHING",
+                    "INSERT INTO generated_table (backing_table, object_type_api_name, kind) "
+                    "VALUES (%s, %s, 'object') ON CONFLICT (backing_table) DO NOTHING",
                     (c.table, c.detail["table"].api_name),
                 )
-            elif c.kind == "drop_table":
+            elif c.kind == "create_join_table":
+                cur.execute(
+                    "INSERT INTO generated_table (backing_table, object_type_api_name, kind) "
+                    "VALUES (%s, %s, 'join') ON CONFLICT (backing_table) DO NOTHING",
+                    (c.table, c.detail["join"].name),
+                )
+            elif c.kind in ("drop_table", "drop_join_table"):
                 cur.execute("DELETE FROM generated_table WHERE backing_table = %s", (c.table,))
         # 3. migration history (audit trail of applied DDL)
         cur.execute(

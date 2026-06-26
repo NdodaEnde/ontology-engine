@@ -150,9 +150,12 @@ CREATE INDEX IF NOT EXISTS proposal_status_idx ON proposal (status);
 -- longer in the registry's desired state.
 CREATE TABLE IF NOT EXISTS generated_table (
     backing_table        text PRIMARY KEY,
-    object_type_api_name text NOT NULL,
+    object_type_api_name text NOT NULL,   -- object api_name, or link api_name for joins
+    kind                 text NOT NULL DEFAULT 'object',  -- 'object' | 'join'
     created_at           timestamptz NOT NULL DEFAULT now()
 );
+-- migrate older baselines that predate the kind column
+ALTER TABLE generated_table ADD COLUMN IF NOT EXISTS kind text NOT NULL DEFAULT 'object';
 
 -- Append-history of applied DDL deltas — the migration audit trail. Idempotency
 -- does NOT depend on this (the generator is state-based: a re-run against an

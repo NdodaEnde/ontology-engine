@@ -35,6 +35,19 @@ class ColumnDef:
     required: bool      # -> NOT NULL
     indexed: bool       # -> index named {table}_{name}_idx
     pii: bool = False   # -> readable only by the PII-cleared role (column masking)
+    # link FK columns (join_mechanism = fk_column) carry these:
+    is_link_fk: bool = False
+    ref_table: str = None    # table this FK references (uuid -> ref(id))
+    unique: bool = False     # one_to_one links add a UNIQUE constraint
+
+
+@dataclass
+class JoinTable:
+    """A many-to-many join table (join_mechanism = join_table). Columns are
+    from_id -> from_table(id), to_id -> to_table(id), composite PK."""
+    name: str            # the link's api_name
+    from_table: str
+    to_table: str
 
 
 @dataclass

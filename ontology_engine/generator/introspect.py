@@ -8,10 +8,14 @@ from psycopg.rows import dict_row, tuple_row
 from .model import normalize_actual_type
 
 
-def known_tables(conn) -> dict:
-    """{backing_table: object_type_api_name} the generator has created before."""
+def known_tables(conn, kind: str = "object") -> dict:
+    """{backing_table: object_type_api_name} the generator has created before,
+    for the given kind ('object' or 'join')."""
     cur = conn.cursor(row_factory=dict_row)
-    cur.execute("SELECT backing_table, object_type_api_name FROM generated_table")
+    cur.execute(
+        "SELECT backing_table, object_type_api_name FROM generated_table WHERE kind = %s",
+        (kind,),
+    )
     return {r["backing_table"]: r["object_type_api_name"] for r in cur.fetchall()}
 
 

@@ -30,11 +30,12 @@ def change_statements(c: Change) -> list:
         tbl = c.detail["table"]
         cols = [f"  {_ident('id')} uuid PRIMARY KEY DEFAULT gen_random_uuid()"]
         for name, col in tbl.columns.items():
-            if name != "id":
+            # link FK columns are added later (after referenced tables exist)
+            if name != "id" and not col.is_link_fk:
                 cols.append("  " + _column_clause(col))
         stmts = [f"CREATE TABLE {t} (\n" + ",\n".join(cols) + "\n)"]
         for name, col in tbl.columns.items():
-            if name != "id" and col.indexed:
+            if name != "id" and not col.is_link_fk and col.indexed:
                 stmts.append(f"CREATE INDEX {_ident(tbl.index_name(name))} ON {t} ({_ident(name)})")
         return stmts
 
@@ -56,6 +57,28 @@ def change_statements(c: Change) -> list:
         return [f"CREATE INDEX {_ident(c.detail['index'])} ON {t} ({_ident(c.detail['column'])})"]
     if c.kind == "drop_index":
         return [f"DROP INDEX IF EXISTS {_ident(c.detail['index'])}"]
+
+    # --- links ---------------------------------------------------------------
+    if c.kind == "add_fk_column":
+        col = c.detail["column"]
+        ref = _ident(c.detail["ref_table"])
+        stmts = [f'ALTER TABLE {t} ADD COLUMN {_ident(col.name)} uuid REFERENCES {ref} ("id")']
+        if c.detail["unique"]:
+            stmts.append(f'ALTER TABLE {t} ADD CONSTRAINT {_ident(col.name + "_uniq")} '
+                         f'UNIQUE ({_ident(col.name)})')
+        else:
+            stmts.append(f'CREATE INDEX {_ident(c.detail["index"])} ON {t} ({_ident(col.name)})')
+        return stmts
+    if c.kind == "create_join_table":
+        jt = c.detail["join"]
+        return [
+            f"CREATE TABLE {_ident(jt.name)} (\n"
+            f'  "from_id" uuid NOT NULL REFERENCES {_ident(jt.from_table)} ("id") ON DELETE CASCADE,\n'
+            f'  "to_id" uuid NOT NULL REFERENCES {_ident(jt.to_table)} ("id") ON DELETE CASCADE,\n'
+            f'  PRIMARY KEY ("from_id", "to_id")\n)'
+        ]
+    if c.kind == "drop_join_table":
+        return [f"DROP TABLE {t}"]
 
     # --- RLS / PII masking ---------------------------------------------------
     if c.kind == "enable_rls":
