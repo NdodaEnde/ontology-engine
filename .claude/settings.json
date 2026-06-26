@@ -1,0 +1,22 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(unzip -o -q Ontology_Engine_Build_Spec.docx -d /private/tmp/claude-501/-Users-luzuko-Palantir-Ontology/86fed875-d961-481d-bb18-b1ec8705a29a/scratchpad/docx_extract)"
+    ]
+  },
+  "hooks": {
+    "Stop": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "./.claude/hooks/verify-gate.sh",
+            "timeout": 300,
+            "statusMessage": "Running end-to-end verification…"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,71 @@
+import os
+import pathlib
+
+import psycopg
+import pytest
+from psycopg.rows import dict_row
+
+# Importing the pack registers its domain functions by name.
+import packs.demo.functions  # noqa: F401
+from ontology_engine import engine
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+DB_URL = os.environ.get(
+    "DATABASE_URL", "postgresql://postgres:postgres@127.0.0.1:54322/postgres"
+)
+
+
+def _run_sql_file(conn, relpath):
+    conn.execute((ROOT / relpath).read_text())
+
+
+@pytest.fixture(scope="session", autouse=True)
+def schema():
+    """Lay the baseline fixtures, then the demo pack. Idempotent, so safe to
+    re-run across sessions."""
+    with psycopg.connect(DB_URL, autocommit=True) as conn:
+        _run_sql_file(conn, "db/fixtures.sql")          # baseline / version anchor
+        _run_sql_file(conn, "packs/demo/objects.sql")   # pack object tables
+        _run_sql_file(conn, "packs/demo/seed.sql")      # pack action_type defs
+    yield
+
+
+@pytest.fixture(autouse=True)
+def clean(schema):
+    """Reset mutable data and reseed users/roles before each test."""
+    with psycopg.connect(DB_URL, autocommit=True) as c:
+        c.execute("TRUNCATE purchase_order, delivery, proposal, audit_log CASCADE")
+        c.execute("TRUNCATE app_user, user_role CASCADE")
+        for u in ("alice", "bob", "carol"):
+            c.execute("INSERT INTO app_user (username) VALUES (%s)", (u,))
+        # bob is the only approver; alice proposes; carol has no role.
+        c.execute("INSERT INTO user_role (username, role) VALUES ('bob', 'approver')")
+    yield
+
+
+@pytest.fixture
+def conn():
+    c = psycopg.connect(DB_URL, autocommit=True, row_factory=dict_row)
+    yield c
+    c.close()
+
+
+@pytest.fixture
+def make_po(conn):
+    def _make(po_number="PO1", total_amount=100):
+        engine.execute(conn, "create_po",
+                       {"po_number": po_number, "total_amount": total_amount}, "alice")
+        return conn.execute(
+            "SELECT * FROM purchase_order WHERE po_number = %s", (po_number,)
+        ).fetchone()
+    return _make
+
+
+@pytest.fixture
+def make_delivery(conn):
+    def _make(po_id, amount=100):
+        return conn.execute(
+            "INSERT INTO delivery (po_id, delivered_amount) VALUES (%s, %s) RETURNING *",
+            (po_id, amount),
+        ).fetchone()
+    return _make

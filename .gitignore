@@ -1,0 +1,13 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+*.egg-info/
+
+# Supabase local stack (volumes/temp; keep config.toml)
+supabase/.branches/
+supabase/.temp/
+
+# OS / editor
+.DS_Store
