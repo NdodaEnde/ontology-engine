@@ -57,6 +57,23 @@ def change_statements(c: Change) -> list:
     if c.kind == "drop_index":
         return [f"DROP INDEX IF EXISTS {_ident(c.detail['index'])}"]
 
+    # --- RLS / PII masking ---------------------------------------------------
+    if c.kind == "enable_rls":
+        return [
+            f"ALTER TABLE {t} ENABLE ROW LEVEL SECURITY",
+            f"ALTER TABLE {t} FORCE ROW LEVEL SECURITY",
+        ]
+    if c.kind == "create_policy":
+        roles = ", ".join(_ident(r) for r in c.detail["roles"])
+        return [f"CREATE POLICY {_ident(c.detail['policy'])} ON {t} "
+                f"FOR SELECT TO {roles} USING (true)"]
+    if c.kind == "grant_select":
+        cols = ", ".join(_ident(col) for col in c.detail["columns"])
+        return [f"GRANT SELECT ({cols}) ON {t} TO {_ident(c.detail['role'])}"]
+    if c.kind == "revoke_select":
+        cols = ", ".join(_ident(col) for col in c.detail["columns"])
+        return [f"REVOKE SELECT ({cols}) ON {t} FROM {_ident(c.detail['role'])}"]
+
     raise ValueError(f"unknown change kind: {c.kind}")
 
 

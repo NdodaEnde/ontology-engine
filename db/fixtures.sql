@@ -164,3 +164,26 @@ CREATE TABLE IF NOT EXISTS schema_migration (
     sql_text   text NOT NULL,
     risk_max   text NOT NULL            -- highest risk class in this delta
 );
+
+-- ----------------------------------------------------------------------------
+-- 4. RLS APPLICATION ROLES
+-- ----------------------------------------------------------------------------
+-- Two database roles drive row-level security + column-level PII masking on
+-- generated tables. Roles are CLUSTER-global, so they are created idempotently
+-- and shared across every tenant database in the cluster.
+--   app_read = general intra-client access; CANNOT read PII columns.
+--   app_pii  = PII-cleared; can read PII columns.
+-- (database-per-client tenancy means RLS never needs a client_id predicate —
+-- these express only intra-client role/PII concerns.)
+DO $$ BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'app_read') THEN
+        CREATE ROLE app_read NOLOGIN;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'app_pii') THEN
+        CREATE ROLE app_pii NOLOGIN;
+    END IF;
+    -- Let the connecting (admin) user assume these roles via SET ROLE, so the
+    -- application/tests can act AS a role and have RLS + column masking apply.
+    EXECUTE format('GRANT app_read, app_pii TO %I', current_user);
+END $$;
+GRANT USAGE ON SCHEMA public TO app_read, app_pii;

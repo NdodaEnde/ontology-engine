@@ -40,23 +40,6 @@ def _cols(conn, table):
     }
 
 
-@pytest.fixture
-def gen(conn):
-    """Clean registry + generator state and any generator-owned tables, before
-    and after — generator tests create real tables that must not leak."""
-    def _clean():
-        for r in conn.execute("SELECT backing_table FROM generated_table").fetchall():
-            conn.execute(f'DROP TABLE IF EXISTS "{r["backing_table"]}" CASCADE')
-        for t in ("widget", "gizmo"):
-            conn.execute(f'DROP TABLE IF EXISTS "{t}" CASCADE')
-        conn.execute("TRUNCATE generated_table, schema_migration")
-        conn.execute("DELETE FROM property")
-        conn.execute("DELETE FROM object_type")
-    _clean()
-    yield conn
-    _clean()
-
-
 # ── tests ────────────────────────────────────────────────────────────────────
 def test_first_time_generation(gen):
     _register(gen, "widget", "widget", [
@@ -66,7 +49,9 @@ def test_first_time_generation(gen):
     ])
     plan = build_plan(gen)
     assert not plan.is_noop
-    assert [c.kind for c in plan.changes] == ["create_table"]
+    kinds = [c.kind for c in plan.changes]
+    assert kinds[0] == "create_table"                 # table first, then its RLS set
+    assert "enable_rls" in kinds and "create_policy" in kinds
     assert plan.risk_max.value == "safe"
 
     apply_plan(gen, plan)
@@ -106,7 +91,9 @@ def test_additive_column_is_safe(gen):
         (ot,),
     )
     plan = build_plan(gen)
-    assert [c.kind for c in plan.changes] == ["add_column"]
+    kinds = [c.kind for c in plan.changes]
+    assert "add_column" in kinds            # the new column ...
+    assert "grant_select" in kinds          # ... and the grant that makes it readable
     assert plan.risk_max.value == "safe"
     apply_plan(gen, plan)
     assert "color" in _cols(gen, "widget")
@@ -157,7 +144,7 @@ def test_required_column_on_empty_table_is_safe(gen):
         "VALUES (%s,'sku','text',true)", (ot,),
     )
     plan = build_plan(gen)
-    assert [c.kind for c in plan.changes] == ["add_column"]
+    assert "add_column" in [c.kind for c in plan.changes]
     assert plan.risk_max.value == "safe"        # empty table -> safe
     apply_plan(gen, plan)
     assert _cols(gen, "widget")["sku"]["is_nullable"] == "NO"
@@ -173,8 +160,8 @@ def test_required_column_on_populated_table_needs_backfill(gen):
         "VALUES (%s,'sku','text',true)", (ot,),
     )
     plan = build_plan(gen)
-    assert [c.kind for c in plan.changes] == ["add_column"]
-    assert plan.risk_max.value == "needs_backfill"
+    assert "add_column" in [c.kind for c in plan.changes]
+    assert plan.risk_max.value == "needs_backfill"   # gated by the riskiest change
     with pytest.raises(BackfillRequired):
         apply_plan(gen, plan)
     assert "sku" not in _cols(gen, "widget")    # nothing applied

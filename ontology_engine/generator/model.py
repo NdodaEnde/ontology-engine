@@ -34,6 +34,7 @@ class ColumnDef:
     pg_type: str        # canonical Postgres type (post-mapping)
     required: bool      # -> NOT NULL
     indexed: bool       # -> index named {table}_{name}_idx
+    pii: bool = False   # -> readable only by the PII-cleared role (column masking)
 
 
 @dataclass

@@ -62,6 +62,23 @@ def make_po(conn):
 
 
 @pytest.fixture
+def gen(conn):
+    """Clean registry + generator state and any generator-owned tables, before
+    and after — generator tests create real tables that must not leak."""
+    def _clean():
+        for r in conn.execute("SELECT backing_table FROM generated_table").fetchall():
+            conn.execute(f'DROP TABLE IF EXISTS "{r["backing_table"]}" CASCADE')
+        for t in ("widget", "gizmo", "patient", "gadget"):
+            conn.execute(f'DROP TABLE IF EXISTS "{t}" CASCADE')
+        conn.execute("TRUNCATE generated_table, schema_migration")
+        conn.execute("DELETE FROM property")
+        conn.execute("DELETE FROM object_type")
+    _clean()
+    yield conn
+    _clean()
+
+
+@pytest.fixture
 def make_delivery(conn):
     def _make(po_id, amount=100):
         return conn.execute(

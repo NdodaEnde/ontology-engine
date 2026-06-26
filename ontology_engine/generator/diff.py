@@ -14,6 +14,7 @@ client's data.
                   column's type.
 """
 
+from . import rls
 from .desired import desired_tables
 from .introspect import actual_columns, index_exists, known_tables, row_count
 from .model import Change, Risk
@@ -34,6 +35,8 @@ def diff(conn) -> list:
                 reason="new object type in registry",
                 detail={"table": t},
             ))
+            # a fresh table needs its full RLS set, derived from desired
+            changes.extend(rls.changes_for_new_table(t))
 
     for backing_table in sorted(set(known) - set(desired)):
         changes.append(Change(
@@ -111,5 +114,8 @@ def diff(conn) -> list:
                     kind="drop_index", table=backing_table, risk=Risk.SAFE,
                     reason="property no longer indexed", detail={"column": col_name, "index": idx},
                 ))
+
+        # RLS / PII column-grant reconciliation for this existing table
+        changes.extend(rls.changes_for_existing_table(conn, t))
 
     return changes

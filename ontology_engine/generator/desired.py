@@ -21,7 +21,7 @@ def desired_tables(conn) -> dict:
         tables[ot["backing_table"]] = (ot["id"], t)
 
     cur.execute(
-        "SELECT object_type_id, api_name, data_type, required, indexed FROM property"
+        "SELECT object_type_id, api_name, data_type, required, indexed, pii_flag FROM property"
     )
     by_ot = {}
     for p in cur.fetchall():
@@ -35,6 +35,7 @@ def desired_tables(conn) -> dict:
                 pg_type=PG_TYPE[p["data_type"]],
                 required=p["required"],
                 indexed=p["indexed"],
+                pii=p["pii_flag"],
             )
         out[backing_table] = t
     return out
