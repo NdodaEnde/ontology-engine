@@ -71,11 +71,20 @@ def change_statements(c: Change) -> list:
         return stmts
     if c.kind == "create_join_table":
         jt = c.detail["join"]
+        name = _ident(jt.name)
         return [
-            f"CREATE TABLE {_ident(jt.name)} (\n"
+            f"CREATE TABLE {name} (\n"
             f'  "from_id" uuid NOT NULL REFERENCES {_ident(jt.from_table)} ("id") ON DELETE CASCADE,\n'
             f'  "to_id" uuid NOT NULL REFERENCES {_ident(jt.to_table)} ("id") ON DELETE CASCADE,\n'
-            f'  PRIMARY KEY ("from_id", "to_id")\n)'
+            f'  PRIMARY KEY ("from_id", "to_id")\n)',
+            # join tables hold only ids (no PII): readable by both app roles,
+            # behind RLS, so link traversal works under a scoped role.
+            f"ALTER TABLE {name} ENABLE ROW LEVEL SECURITY",
+            f"ALTER TABLE {name} FORCE ROW LEVEL SECURITY",
+            f'CREATE POLICY {_ident(jt.name + "_read")} ON {name} '
+            f'FOR SELECT TO "app_read", "app_pii" USING (true)',
+            f'GRANT SELECT ("from_id", "to_id") ON {name} TO "app_read"',
+            f'GRANT SELECT ("from_id", "to_id") ON {name} TO "app_pii"',
         ]
     if c.kind == "drop_join_table":
         return [f"DROP TABLE {t}"]

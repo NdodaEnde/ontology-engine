@@ -1,0 +1,202 @@
+"""Registry-driven read repository.
+
+Nothing here hardcodes a vertical: table names, columns, and link mechanics all
+come from the registry. Each read runs inside a transaction that does
+SET LOCAL ROLE to the caller's role, so RLS + column privileges apply, and only
+the columns that role may read are ever selected (so the query succeeds AND the
+database is the final enforcer).
+"""
+
+from psycopg import sql
+from psycopg.rows import dict_row
+
+ALLOWED_ROLES = {"app_read", "app_pii"}
+DEFAULT_LIMIT = 50
+MAX_LIMIT = 200
+
+
+class NotFound(Exception):
+    pass
+
+
+class BadRequest(Exception):
+    pass
+
+
+class Forbidden(Exception):
+    pass
+
+
+# --- metadata helpers (run as the connection user, before SET LOCAL ROLE) ----
+def _object_table(cur, type_api):
+    cur.execute("SELECT backing_table FROM object_type WHERE api_name = %s", (type_api,))
+    r = cur.fetchone()
+    if not r:
+        raise NotFound(f"unknown object type: {type_api}")
+    return r["backing_table"]
+
+
+def _all_columns(cur, table):
+    cur.execute(
+        "SELECT column_name FROM information_schema.columns "
+        "WHERE table_schema='public' AND table_name=%s",
+        (table,),
+    )
+    return {r["column_name"] for r in cur.fetchall()}
+
+
+def _readable_columns(cur, table, role):
+    """Columns this role may SELECT — the single source of truth is the grants
+    the generator made (so it exactly matches what RLS would allow), ordered by
+    physical position for stable output."""
+    cur.execute(
+        """SELECT cp.column_name
+             FROM information_schema.column_privileges cp
+             JOIN information_schema.columns c
+               ON c.table_schema = cp.table_schema
+              AND c.table_name   = cp.table_name
+              AND c.column_name  = cp.column_name
+            WHERE cp.table_schema='public' AND cp.table_name=%s
+              AND cp.grantee=%s AND cp.privilege_type='SELECT'
+            ORDER BY c.ordinal_position""",
+        (table, role),
+    )
+    return [r["column_name"] for r in cur.fetchall()]
+
+
+def _link(cur, lt_api):
+    cur.execute(
+        """SELECT lt.api_name, lt.cardinality, lt.join_mechanism, lt.fk_property,
+                  fo.api_name AS from_api, fo.backing_table AS from_table,
+                  te.api_name AS to_api, te.backing_table AS to_table
+             FROM link_type lt
+             JOIN object_type fo ON fo.id = lt.from_type
+             JOIN object_type te ON te.id = lt.to_type
+            WHERE lt.api_name = %s""",
+        (lt_api,),
+    )
+    r = cur.fetchone()
+    if not r:
+        raise NotFound(f"unknown link type: {lt_api}")
+    return r
+
+
+def _set_role(cur, role):
+    cur.execute(sql.SQL("SET LOCAL ROLE {}").format(sql.Identifier(role)))
+
+
+def _clamp_limit(limit):
+    if limit is None:
+        return DEFAULT_LIMIT
+    return max(1, min(int(limit), MAX_LIMIT))
+
+
+def _cols_sql(cols):
+    return sql.SQL(", ").join(sql.Identifier(c) for c in cols)
+
+
+def _require_role(role):
+    if role not in ALLOWED_ROLES:
+        raise Forbidden(f"unknown role: {role}")
+
+
+# --- public API --------------------------------------------------------------
+def list_objects(conn, role, type_api, filters=None, limit=None, offset=0):
+    _require_role(role)
+    filters = filters or {}
+    with conn.transaction():
+        cur = conn.cursor(row_factory=dict_row)
+        table = _object_table(cur, type_api)
+        readable = _readable_columns(cur, table, role)
+        allcols = _all_columns(cur, table)
+
+        for k in filters:
+            if k not in allcols:
+                raise BadRequest(f"unknown filter column: {k}")
+            if k not in readable:
+                raise Forbidden(f"cannot filter on a column you cannot read: {k}")
+
+        q = sql.SQL("SELECT {cols} FROM {tbl}").format(
+            cols=_cols_sql(readable), tbl=sql.Identifier(table))
+        params = []
+        if filters:
+            conds = [sql.SQL("{}::text = %s").format(sql.Identifier(k)) for k in filters]
+            q = q + sql.SQL(" WHERE ") + sql.SQL(" AND ").join(conds)
+            params.extend(str(v) for v in filters.values())
+        q = q + sql.SQL(" ORDER BY {} LIMIT %s OFFSET %s").format(sql.Identifier("id"))
+        params.extend([_clamp_limit(limit), max(0, int(offset))])
+
+        _set_role(cur, role)
+        cur.execute(q, params)
+        return cur.fetchall()
+
+
+def get_object(conn, role, type_api, obj_id):
+    _require_role(role)
+    with conn.transaction():
+        cur = conn.cursor(row_factory=dict_row)
+        table = _object_table(cur, type_api)
+        readable = _readable_columns(cur, table, role)
+        q = sql.SQL("SELECT {cols} FROM {tbl} WHERE {id}::text = %s").format(
+            cols=_cols_sql(readable), tbl=sql.Identifier(table), id=sql.Identifier("id"))
+        _set_role(cur, role)
+        cur.execute(q, (str(obj_id),))
+        row = cur.fetchone()
+        if not row:
+            raise NotFound(f"{type_api} {obj_id} not found")
+        return row
+
+
+def _traversal(link, direction, obj_id):
+    """Return (target_table, where_clause, param) for a link traversal.
+    `direction` is 'forward' (URL type is from_type) or 'reverse'."""
+    fk = link["fk_property"]
+    ft, tt = link["from_table"], link["to_table"]
+    mech, card = link["join_mechanism"], link["cardinality"]
+    p = str(obj_id)
+
+    if mech == "fk_column":
+        if card == "one_to_many":          # FK on TO -> FROM
+            if direction == "forward":     # FROM instance -> its TO rows
+                return tt, sql.SQL("{}::text = %s").format(sql.Identifier(fk)), p
+            return ft, sql.SQL("{id} = (SELECT {fk} FROM {tt} WHERE {id}::text = %s)").format(
+                id=sql.Identifier("id"), fk=sql.Identifier(fk), tt=sql.Identifier(tt)), p
+        if card == "one_to_one":           # FK on FROM -> TO
+            if direction == "forward":     # FROM instance -> its single TO row
+                return tt, sql.SQL("{id} = (SELECT {fk} FROM {ft} WHERE {id}::text = %s)").format(
+                    id=sql.Identifier("id"), fk=sql.Identifier(fk), ft=sql.Identifier(ft)), p
+            return ft, sql.SQL("{}::text = %s").format(sql.Identifier(fk)), p
+
+    if mech == "join_table":
+        jt = link["api_name"]
+        if direction == "forward":         # FROM instance -> TO rows
+            return tt, sql.SQL("{id} IN (SELECT to_id FROM {jt} WHERE from_id::text = %s)").format(
+                id=sql.Identifier("id"), jt=sql.Identifier(jt)), p
+        return ft, sql.SQL("{id} IN (SELECT from_id FROM {jt} WHERE to_id::text = %s)").format(
+            id=sql.Identifier("id"), jt=sql.Identifier(jt)), p
+
+    raise BadRequest(f"unsupported link mechanism: {mech}")
+
+
+def traverse_link(conn, role, type_api, obj_id, lt_api, limit=None, offset=0):
+    _require_role(role)
+    with conn.transaction():
+        cur = conn.cursor(row_factory=dict_row)
+        link = _link(cur, lt_api)
+        if type_api == link["from_api"]:
+            direction = "forward"
+        elif type_api == link["to_api"]:
+            direction = "reverse"
+        else:
+            raise NotFound(f"link {lt_api} does not involve {type_api}")
+
+        target_table, where, param = _traversal(link, direction, obj_id)
+        readable = _readable_columns(cur, target_table, role)
+        q = (sql.SQL("SELECT {cols} FROM {tbl} WHERE ").format(
+                cols=_cols_sql(readable), tbl=sql.Identifier(target_table))
+             + where
+             + sql.SQL(" ORDER BY {} LIMIT %s OFFSET %s").format(sql.Identifier("id")))
+
+        _set_role(cur, role)
+        cur.execute(q, [param, _clamp_limit(limit), max(0, int(offset))])
+        return cur.fetchall()
