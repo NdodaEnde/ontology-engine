@@ -1,0 +1,151 @@
+"""Adversarial tests for the LLM bridge.
+
+The whole point of the bridge is that the model routes through the EXACT same
+validation, approval gate, and audit as a human — it can do nothing a human in
+its role couldn't, and everything it touches is logged. These tests prove that
+with a stubbed model (no network), so the security properties — not the model's
+cleverness — are what's under test."""
+
+import json
+
+import pytest
+
+from ontology_engine import llm_bridge, proposals
+from ontology_engine.errors import SeparationOfDuties
+from ontology_engine.generator import apply_plan, build_plan
+
+ACTOR = "llm:agent"
+
+
+# ── a scripted stub standing in for the Anthropic client ─────────────────────
+class _Block:
+    def __init__(self, **kw):
+        self.__dict__.update(kw)
+
+
+class _Resp:
+    def __init__(self, content, stop_reason):
+        self.content = content
+        self.stop_reason = stop_reason
+
+
+class _Msgs:
+    def __init__(self, scripted):
+        self._s = list(scripted)
+        self._i = 0
+
+    def create(self, **kw):
+        r = self._s[self._i]
+        self._i += 1
+        return r
+
+
+class StubClient:
+    def __init__(self, scripted):
+        self.messages = _Msgs(scripted)
+
+
+# ── tool exposure ────────────────────────────────────────────────────────────
+def test_action_params_schema_becomes_tool_schema(conn):
+    tools = {t["name"]: t for t in llm_bridge.action_tools(conn)}
+    assert "set_po_status" in tools and "create_po" in tools
+    props = tools["set_po_status"]["input_schema"]["properties"]
+    assert "po_id" in props and "new_status" in props      # the params_schema, verbatim
+
+
+# ── the gate is not bypassable by the model ──────────────────────────────────
+def test_model_action_produces_proposal_not_mutation(conn, make_po):
+    po = make_po()
+    out = llm_bridge.dispatch_tool(
+        conn, "app_pii", ACTOR, "set_po_status",
+        {"po_id": str(po["id"]), "new_status": "reconciled"})
+
+    assert "proposal_id" in out                              # a proposal, not a mutation
+    assert conn.execute(
+        "SELECT status FROM purchase_order WHERE id=%s", (po["id"],)
+    ).fetchone()["status"] == "open"                         # nothing changed
+    assert conn.execute(
+        "SELECT count(*) AS n FROM audit_log WHERE action_api_name='set_po_status'"
+    ).fetchone()["n"] == 0                                   # nothing executed
+    pr = conn.execute(
+        "SELECT proposed_by, status FROM proposal WHERE id=%s", (out["proposal_id"],)
+    ).fetchone()
+    assert pr["proposed_by"] == ACTOR and pr["status"] == "pending"
+
+
+def test_model_cannot_approve_its_own_proposal(conn, make_po):
+    # Give the model actor the approver role too, so separation of duties is the
+    # ONLY thing that can block it approving — not a missing role.
+    conn.execute("INSERT INTO app_user (username) VALUES (%s) ON CONFLICT DO NOTHING", (ACTOR,))
+    conn.execute("INSERT INTO user_role (username, role) VALUES (%s, 'approver') ON CONFLICT DO NOTHING", (ACTOR,))
+    po = make_po()
+    out = llm_bridge.dispatch_tool(
+        conn, "app_pii", ACTOR, "set_po_status",
+        {"po_id": str(po["id"]), "new_status": "reconciled"})
+    pid = out["proposal_id"]
+
+    with pytest.raises(SeparationOfDuties):
+        proposals.approve(conn, pid, ACTOR)                  # model is the proposer — refused
+
+    inv = proposals.approve(conn, pid, "bob")                # a distinct human approves
+    assert conn.execute(
+        "SELECT status FROM purchase_order WHERE id=%s", (po["id"],)
+    ).fetchone()["status"] == "reconciled"
+    assert conn.execute(
+        "SELECT actor FROM audit_log WHERE invocation_id=%s", (inv,)
+    ).fetchone()["actor"] == "bob"                           # audited as the human approver
+
+
+# ── model retrieval is RLS-scoped exactly like a human's ─────────────────────
+def test_model_retrieval_is_role_scoped(gen):
+    ot = gen.execute(
+        "INSERT INTO object_type (api_name, backing_table) VALUES ('patient','patient') RETURNING id"
+    ).fetchone()["id"]
+    for name, dtype, pii in [("mrn", "text", False), ("full_name", "text", True)]:
+        gen.execute(
+            "INSERT INTO property (object_type_id, api_name, data_type, pii_flag) VALUES (%s,%s,%s,%s)",
+            (ot, name, dtype, pii))
+    apply_plan(gen, build_plan(gen))
+    gen.execute("INSERT INTO patient (mrn, full_name) VALUES ('M1','Jane Doe')")
+
+    as_read = llm_bridge.dispatch_tool(gen, "app_read", ACTOR, "query_objects", {"type": "patient"})
+    assert as_read["objects"] and "full_name" not in as_read["objects"][0]   # PII masked
+
+    as_pii = llm_bridge.dispatch_tool(gen, "app_pii", ACTOR, "query_objects", {"type": "patient"})
+    assert as_pii["objects"][0]["full_name"] == "Jane Doe"                   # cleared role sees it
+
+
+# ── the full loop routes through the chokepoint ──────────────────────────────
+def test_run_agent_routes_action_through_gate(conn, make_po):
+    po = make_po()
+    stub = StubClient([
+        _Resp([_Block(type="tool_use", id="tu1", name="set_po_status",
+                      input={"po_id": str(po["id"]), "new_status": "reconciled"})], "tool_use"),
+        _Resp([_Block(type="text", text="I've proposed the change for approval.")], "end_turn"),
+    ])
+    result = llm_bridge.run_agent(conn, "app_pii", ACTOR, "Reconcile PO1.", client=stub)
+
+    assert any("proposal_id" in (s.get("result") or {}) for s in result["transcript"])
+    assert conn.execute(
+        "SELECT status FROM purchase_order WHERE id=%s", (po["id"],)
+    ).fetchone()["status"] == "open"                         # still just a proposal
+    assert conn.execute(
+        "SELECT count(*) AS n FROM proposal WHERE proposed_by=%s", (ACTOR,)
+    ).fetchone()["n"] == 1
+
+
+def test_run_agent_non_approval_action_is_executed_and_audited(conn):
+    stub = StubClient([
+        _Resp([_Block(type="tool_use", id="tu1", name="create_po",
+                      input={"po_number": "PO-LLM", "total_amount": 10})], "tool_use"),
+        _Resp([_Block(type="text", text="Created.")], "end_turn"),
+    ])
+    llm_bridge.run_agent(conn, "app_pii", ACTOR, "Create purchase order PO-LLM.", client=stub)
+
+    assert conn.execute(
+        "SELECT 1 FROM purchase_order WHERE po_number='PO-LLM'"
+    ).fetchone() is not None
+    # audited identically to a human caller, with the model as the actor
+    assert conn.execute(
+        "SELECT actor FROM audit_log WHERE action_api_name='create_po' AND actor=%s", (ACTOR,)
+    ).fetchone() is not None
