@@ -1,0 +1,9 @@
+code,description,valid_primary,is_asterisk,is_dagger,age_min,age_max,sex
+I10,Essential (primary) hypertension,1,0,0,,,A
+E11.9,Type 2 diabetes mellitus without complications,1,0,0,,,A
+J45.9,Asthma unspecified,1,0,0,,,A
+R51,Headache,1,0,0,,,A
+O80,Single spontaneous delivery,1,0,0,12,55,F
+P07.3,Other preterm newborn,1,0,0,0,0,A
+G63,Polyneuropathy in diseases classified elsewhere,0,1,0,,,A
+E14.9,Unspecified diabetes mellitus,1,0,1,,,A

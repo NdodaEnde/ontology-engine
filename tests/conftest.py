@@ -68,7 +68,7 @@ def gen(conn):
     def _clean():
         for r in conn.execute("SELECT backing_table FROM generated_table").fetchall():
             conn.execute(f'DROP TABLE IF EXISTS "{r["backing_table"]}" CASCADE')
-        for t in ("widget", "gizmo", "patient", "gadget", "enrollment",
+        for t in ("widget", "gizmo", "patient", "prescription", "gadget", "enrollment",
                   "employee", "department", "person", "passport", "student", "course"):
             conn.execute(f'DROP TABLE IF EXISTS "{t}" CASCADE')
         conn.execute("TRUNCATE generated_table, schema_migration")
