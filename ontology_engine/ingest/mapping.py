@@ -11,6 +11,7 @@ should have been a date is a data-quality bug you will not find for months.
 import datetime
 import decimal
 import json
+import re
 import uuid
 from dataclasses import dataclass
 
@@ -153,8 +154,24 @@ def _parse_date(value: str):
 
 
 def _parse_ts(value: str):
+    """ISO first, then the compact all-digit forms. Compact timestamps are not
+    an HL7 quirk — flat-file exports emit them just as often — so handling them
+    here keeps the knowledge in coercion rather than in one adapter."""
     text = str(value).strip().replace("Z", "+00:00")
-    return datetime.datetime.fromisoformat(text)
+    try:
+        return datetime.datetime.fromisoformat(text)
+    except ValueError:
+        pass
+    # Compact all-digit forms: YYYYMMDD[HHMM[SS]], with any fractional seconds
+    # or timezone offset trimmed off the end.
+    body = re.split(r"[+-]", text, maxsplit=1)[0].split(".")[0]
+    for fmt, width in (("%Y%m%d%H%M%S", 14), ("%Y%m%d%H%M", 12), ("%Y%m%d", 8)):
+        if len(body) >= width:
+            try:
+                return datetime.datetime.strptime(body[:width], fmt)
+            except ValueError:
+                continue
+    raise ValueError(f"unrecognised timestamp format: {value!r}")
 
 
 def map_record(raw: dict, mapping: Mapping) -> dict:

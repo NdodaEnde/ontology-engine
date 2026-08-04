@@ -50,12 +50,17 @@ and GP-network pilots. Deployment decision: **hosted by us in af-south-1**.
   Ingest is deliberately NOT written to `audit_log`: that store answers "who *decided*
   to change this?", and 100k nightly sync rows would drown it.
 
+- ~~HL7 v2 adapter~~ — **built** (`ontology_engine/ingest/hl7v2.py`), and it needed
+  **zero pipeline changes**, which is the adapter contract proving itself. Handles the
+  three things that break naive parsers: separators read from MSH-2 (not assumed),
+  MSH's off-by-one, and \r / \n / \r\n terminators. Plus MLLP framing, escape
+  sequences, message-type filtering, and `record_segment` for one-record-per-OBX.
+  **Known limit:** repeating FIELDS (`~`) expose the whole field but component
+  addressing reads the first repetition; repeating SEGMENTS are fully addressable
+  as `SEG(n)-f`. Extend when a client feed needs it.
+
 ### Next, in order
-1. **HL7 v2 adapter** — the ingest core is done and adapter-shaped, so this is a reader
-   that yields dicts (ADT/ORU first) plus a message-type→feed convention. No pipeline
-   changes; `test_a_new_adapter_needs_no_core_change` is the proof of that contract.
-   FHIR later; direct read-replica is nearly free (same mapping path, different reader).
-2. **Real auth** — replaces the `X-Role` / `X-Actor` header stand-ins in
+1. **Real auth** — replaces the `X-Role` / `X-Actor` header stand-ins in
    `ontology_engine/runtime/app.py`. Until this lands the API MUST NOT be publicly
    exposed: a caller can currently claim any identity. Single trusted issuer is enough
    (we host), so this is JWT verification -> role + actor claims, nothing federated.

@@ -9,6 +9,10 @@ from .adapters import get_adapter, register_adapter, registered_adapters
 from .mapping import load_mapping, load_source, map_record
 from .pipeline import run_report, sync
 
+# Importing the module registers its adapter by name, the same way importing a
+# pack registers its domain functions.
+from . import hl7v2  # noqa: E402,F401  (side-effect import: registers 'hl7v2')
+
 __all__ = [
     "sync", "run_report",
     "register_adapter", "get_adapter", "registered_adapters",
