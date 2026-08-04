@@ -34,13 +34,17 @@ that skips it. Reads keep using the database as the enforcer; writes use the
 governance store. Neither trusts the HTTP layer.
 """
 
+import importlib
 import os
+import pathlib
 
 import psycopg
 from fastapi import Body, FastAPI, Header, HTTPException, Query, Request
+from fastapi.responses import FileResponse, RedirectResponse
 from psycopg.rows import dict_row
 
 from .. import engine, proposals
+from ..functions import _REGISTRY
 from ..errors import (
     AlreadyDecided,
     LockTimeout,
@@ -59,6 +63,29 @@ app = FastAPI(title="Ontology Runtime")
 DB_URL = os.environ.get(
     "DATABASE_URL", "postgresql://postgres:postgres@127.0.0.1:54322/postgres"
 )
+
+
+def load_packs(spec: str = None) -> list:
+    """Import the packs this deployment serves, registering their domain functions.
+
+    A pack's action_type rows live in the DATABASE, but the implementations are
+    registered by an import side-effect in THIS process. Without this the server
+    happily accepts and stores a proposal, then fails with UnknownFunction at
+    approval time — the mutation half of every gated action is dead, and no test
+    that imports packs directly will notice.
+
+    Failure is at BOOT, not at request time: a deployment configured for a pack
+    it cannot import is broken, and should refuse to start rather than serve a
+    surface that 500s on the one call that matters.
+    """
+    spec = os.environ.get("OE_PACKS", "") if spec is None else spec
+    modules = [m.strip() for m in spec.split(",") if m.strip()]
+    for module in modules:
+        importlib.import_module(module)
+    return modules
+
+
+LOADED_PACKS = load_packs()
 
 # Error -> HTTP status. Each entry is a failure mode a caller must be able to
 # tell apart from the others:
@@ -120,6 +147,29 @@ def _with_conn(fn):
         return _run(lambda: fn(conn))
     finally:
         conn.close()
+
+
+# ── the console ──────────────────────────────────────────────────────────────
+CONSOLE = pathlib.Path(__file__).parent / "console.html"
+
+
+@app.get("/", include_in_schema=False)
+def root():
+    return RedirectResponse("/console")
+
+
+@app.get("/console", include_in_schema=False)
+def console():
+    """A single self-contained page, no build step and no dependencies. It calls
+    the same JSON endpoints any client would, which keeps the API honest: if the
+    console can do it, an integrator can."""
+    return FileResponse(CONSOLE, media_type="text/html")
+
+
+# ── reads: the ontology's shape ──────────────────────────────────────────────
+@app.get("/types")
+def list_types():
+    return _with_conn(repo.list_types)
 
 
 # ── reads: objects ───────────────────────────────────────────────────────────
@@ -228,7 +278,11 @@ def get_invocation(invocation_id: str):
 
 @app.get("/health")
 def health():
-    """Liveness + database reachability, for the af-south-1 load balancer."""
+    """Liveness + database reachability + which packs this process serves.
+
+    Packs are reported because "the server is up" and "the server can execute
+    this tenant's actions" are different facts, and only the second one matters
+    to whoever is on call."""
     try:
         conn = _conn()
         try:
@@ -237,4 +291,5 @@ def health():
             conn.close()
     except Exception as e:
         raise HTTPException(status_code=503, detail=f"database unreachable: {e}")
-    return {"status": "ok"}
+    return {"status": "ok", "packs": LOADED_PACKS,
+            "functions": sorted(_REGISTRY)}

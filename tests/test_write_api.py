@@ -254,5 +254,40 @@ def test_action_catalogue_exposes_governance_posture():
     assert catalogue["create_po"]["requires_approval"] is False
 
 
-def test_health_reports_database_reachability():
-    assert client.get("/health").json() == {"status": "ok"}
+def test_health_reports_database_reachability_and_loaded_packs():
+    body = client.get("/health").json()
+    assert body["status"] == "ok"
+    assert "packs" in body and "functions" in body
+
+
+# ── pack loading: found by RUNNING the server, not by the suite ──────────────
+# The tests import packs directly via conftest, so every one of them passed
+# while the real server had no way to load a pack at all: it accepted and stored
+# a proposal, then 500'd at approval time. The mutation half of every gated
+# action was dead in production and green in CI.
+def test_load_packs_registers_domain_functions():
+    from ontology_engine.functions import _REGISTRY
+    from ontology_engine.runtime.app import load_packs
+
+    assert load_packs("") == []
+    assert load_packs("packs.healthcare.functions") == ["packs.healthcare.functions"]
+    assert "prescribe" in _REGISTRY
+
+
+def test_misconfigured_pack_fails_at_boot_not_at_approval_time():
+    """A deployment configured for a pack it cannot import is broken. It must
+    refuse to start rather than serve a surface that 500s on the one call that
+    matters."""
+    from ontology_engine.runtime.app import load_packs
+    with pytest.raises(ModuleNotFoundError):
+        load_packs("packs.does_not_exist.functions")
+
+
+def test_unregistered_function_says_the_pack_is_probably_not_imported(conn):
+    """The bare name 'prescribe' sends people hunting in the database, where the
+    row is present and correct. The message must point at the process."""
+    from ontology_engine.errors import UnknownFunction
+    from ontology_engine.functions import get_function
+
+    with pytest.raises(UnknownFunction, match="is its pack imported"):
+        get_function("no_such_function_anywhere")
