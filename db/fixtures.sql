@@ -172,7 +172,93 @@ CREATE TABLE IF NOT EXISTS schema_migration (
 );
 
 -- ----------------------------------------------------------------------------
--- 4. RLS APPLICATION ROLES
+-- 4. INGEST  (reading from the client's existing systems)
+-- ----------------------------------------------------------------------------
+-- The Operating Enterprise sits ABOVE existing systems; ingest is how it reads
+-- them. Declarative, exactly like the rest of the registry: a source system
+-- names an ADAPTER, and a mapping says how one feed populates one object type.
+-- The adapter is the ONLY part that varies per source — everything downstream
+-- (mapping, coercion, natural-key upsert, provenance, rejects) is one shared
+-- path, so adding an adapter costs days rather than weeks.
+
+CREATE TABLE IF NOT EXISTS source_system (
+    id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    api_name    text UNIQUE NOT NULL,       -- 'hospital_pas', 'gp_billing_export'
+    adapter     text NOT NULL,              -- registered adapter name ('flat_file', ...)
+    config      jsonb NOT NULL DEFAULT '{}',-- adapter-specific (path, delimiter, ...)
+    description text
+);
+
+-- One feed from one source populates one object type.
+-- natural_key: the property api_names that IDENTIFY a source record. This is
+--   what makes re-running a feed idempotent — the same source row updates its
+--   existing object instead of duplicating it. Without it, every nightly sync
+--   would double the table.
+-- field_map: {source field -> property api_name}. Unmapped source fields are
+--   ignored, so a client adding a column to their export cannot break ingest.
+CREATE TABLE IF NOT EXISTS source_mapping (
+    id               uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    source_system_id uuid NOT NULL REFERENCES source_system(id) ON DELETE CASCADE,
+    object_type_id   uuid NOT NULL REFERENCES object_type(id) ON DELETE CASCADE,
+    feed             text NOT NULL,          -- stream / file / message type
+    natural_key      jsonb NOT NULL,         -- ["property_api_name", ...]
+    field_map        jsonb NOT NULL,         -- {"SOURCE_COL": "property_api_name"}
+    UNIQUE (source_system_id, feed)
+);
+
+-- PROVENANCE + IDEMPOTENCY LEDGER. One row per source record we have ever seen.
+-- (target_table, target_id) is a polymorphic soft ref, same convention as
+-- audit_log: the target is any generated table, so it cannot carry a real FK.
+--
+-- WHY THIS IS NOT audit_log: audit_log answers "who DECIDED to change this?" —
+-- it is the record of governed, human- or model-initiated mutations. Ingest is
+-- machine synchronisation, not a decision. Writing 100k nightly sync rows into
+-- audit_log would drown the governance trail it exists to provide. Both remain
+-- queryable for a subject-access request; they answer different questions.
+CREATE TABLE IF NOT EXISTS ingest_record (
+    id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    source_system text NOT NULL,
+    feed          text NOT NULL,
+    natural_key   text NOT NULL,             -- canonical serialization of the NK values
+    target_table  text NOT NULL,             -- polymorphic soft ref (no FK)
+    target_id     text NOT NULL,
+    source_hash   text NOT NULL,             -- change detection: same hash => no write
+    first_seen    timestamptz NOT NULL DEFAULT now(),
+    last_seen     timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (source_system, feed, natural_key)
+);
+CREATE INDEX IF NOT EXISTS ingest_record_target_idx ON ingest_record (target_table, target_id);
+
+-- REJECT QUEUE. A record that fails mapping or validation must NOT vanish
+-- silently — at a pilot you have to be able to say "1,204 rows arrived without
+-- a file number, here they are". Silent drops are how ingest loses trust.
+CREATE TABLE IF NOT EXISTS ingest_reject (
+    id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    run_id        uuid,
+    source_system text NOT NULL,
+    feed          text NOT NULL,
+    natural_key   text,                      -- null when the NK itself was unusable
+    payload       jsonb NOT NULL,            -- the raw source record, as received
+    reason        text NOT NULL,
+    rejected_at   timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS ingest_reject_run_idx ON ingest_reject (run_id);
+
+-- RUN LEDGER — did last night's sync run, and what did it do?
+CREATE TABLE IF NOT EXISTS ingest_run (
+    id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    source_system text NOT NULL,
+    feed          text NOT NULL,
+    started_at    timestamptz NOT NULL DEFAULT now(),
+    finished_at   timestamptz,
+    status        text NOT NULL DEFAULT 'running'
+                      CHECK (status IN ('running','succeeded','failed')),
+    counts        jsonb NOT NULL DEFAULT '{}',  -- read/inserted/updated/unchanged/rejected
+    error         text
+);
+
+-- ----------------------------------------------------------------------------
+-- 5. RLS APPLICATION ROLES
 -- ----------------------------------------------------------------------------
 -- Two database roles drive row-level security + column-level PII masking on
 -- generated tables. Roles are CLUSTER-global, so they are created idempotently

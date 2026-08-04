@@ -42,13 +42,19 @@ and GP-network pilots. Deployment decision: **hosted by us in af-south-1**.
   `action_type.proposer_role`, enforced in core on BOTH initiation paths (propose +
   direct execute), so no HTTP or LLM caller can route around it.
 
+- ~~Ingest core + first adapter~~ — **built** (`ontology_engine/ingest/`).
+  Registry-declared `source_system` + `source_mapping`; one shared path does mapping,
+  coercion, natural-key upsert, provenance (`ingest_record`), rejects (`ingest_reject`)
+  and a run ledger (`ingest_run`). `flat_file` adapter ships. `sync(..., dry_run=True)`
+  reports what a client's export would do without touching data — the week-2 tool.
+  Ingest is deliberately NOT written to `audit_log`: that store answers "who *decided*
+  to change this?", and 100k nightly sync rows would drown it.
+
 ### Next, in order
-1. **Ingest / source connectors** — the biggest gap; nothing can read a client system
-   today, so a pilot cannot reach week 2. Design: generic ingest core (source declaration,
-   field mapping, staging, upsert by natural key, reject queue, provenance) with pluggable
-   adapters. **Flat-file/SFTP first, HL7 v2 second**; FHIR later; direct read-replica is
-   nearly free once flat-file lands (same mapping path). The adapter must be the only
-   part that varies — core stays pure mechanism.
+1. **HL7 v2 adapter** — the ingest core is done and adapter-shaped, so this is a reader
+   that yields dicts (ADT/ORU first) plus a message-type→feed convention. No pipeline
+   changes; `test_a_new_adapter_needs_no_core_change` is the proof of that contract.
+   FHIR later; direct read-replica is nearly free (same mapping path, different reader).
 2. **Real auth** — replaces the `X-Role` / `X-Actor` header stand-ins in
    `ontology_engine/runtime/app.py`. Until this lands the API MUST NOT be publicly
    exposed: a caller can currently claim any identity. Single trusted issuer is enough

@@ -1,0 +1,188 @@
+"""The sync pipeline — the one path every adapter feeds into.
+
+    read (adapter) -> map + coerce -> natural key -> upsert -> provenance
+
+Three properties this is built around:
+
+IDEMPOTENT. A feed re-run must converge, not duplicate. `ingest_record` is keyed
+UNIQUE on (source_system, feed, natural_key), so the second run finds the row it
+wrote the first time and updates that object rather than inserting a twin. This
+is the same state-based contract the schema generator holds: run it twice, get
+the same world.
+
+CHANGE-DETECTING. The hash is computed over the MAPPED record, not the raw one,
+so a client reordering columns or adding an unmapped field does not produce a
+storm of no-op updates. Unchanged records cost one SELECT and a `last_seen`
+touch.
+
+PER-RECORD ATOMIC. Each source record is its own transaction covering both the
+target write and its provenance row — they commit together or not at all, so the
+ledger can never claim to have ingested something it did not. One malformed
+record is rejected and the run carries on; a run of 100k good rows is not lost
+to one bad one.
+"""
+
+import hashlib
+import json
+
+from psycopg import sql
+from psycopg.rows import dict_row
+from psycopg.types.json import Json
+
+from ..errors import RecordRejected
+from .adapters import get_adapter
+from .mapping import load_mapping, load_source, map_record, natural_key_of
+
+COUNT_KEYS = ("read", "inserted", "updated", "unchanged", "rejected")
+
+
+def _hash(mapped: dict) -> str:
+    return hashlib.sha256(
+        json.dumps({k: str(v) for k, v in sorted(mapped.items())},
+                   separators=(",", ":")).encode()
+    ).hexdigest()
+
+
+# --- run ledger --------------------------------------------------------------
+def _start_run(conn, source, feed):
+    return conn.execute(
+        "INSERT INTO ingest_run (source_system, feed) VALUES (%s,%s) RETURNING id",
+        (source, feed)).fetchone()["id"]
+
+
+def _finish_run(conn, run_id, status, counts, error=None):
+    conn.execute(
+        "UPDATE ingest_run SET status=%s, counts=%s, error=%s, finished_at=now() WHERE id=%s",
+        (status, Json(counts), error, run_id))
+
+
+def _reject(conn, run_id, source, feed, natural_key, payload, reason):
+    conn.execute(
+        """INSERT INTO ingest_reject
+               (run_id, source_system, feed, natural_key, payload, reason)
+           VALUES (%s,%s,%s,%s,%s,%s)""",
+        (run_id, source, feed, natural_key, Json(payload), reason))
+
+
+# --- the target write --------------------------------------------------------
+def _insert_object(cur, table, mapped):
+    cols = [c for c in mapped if mapped[c] is not None]
+    if not cols:
+        raise RecordRejected("record maps to no non-empty properties")
+    stmt = sql.SQL("INSERT INTO {} ({}) VALUES ({}) RETURNING id").format(
+        sql.Identifier(table),
+        sql.SQL(", ").join(sql.Identifier(c) for c in cols),
+        sql.SQL(", ").join(sql.Placeholder() for _ in cols),
+    )
+    cur.execute(stmt, [mapped[c] for c in cols])
+    return cur.fetchone()["id"]
+
+
+def _update_object(cur, table, target_id, mapped):
+    """Every mapped property is written, including the ones that became None —
+    a value cleared at the source must clear here too, or the ontology silently
+    keeps asserting something the source no longer says."""
+    stmt = sql.SQL("UPDATE {} SET {} WHERE id::text = %s").format(
+        sql.Identifier(table),
+        sql.SQL(", ").join(
+            sql.SQL("{} = {}").format(sql.Identifier(c), sql.Placeholder()) for c in mapped),
+    )
+    cur.execute(stmt, [*mapped.values(), str(target_id)])
+    return cur.rowcount
+
+
+def _existing(cur, source, feed, natural_key):
+    cur.execute(
+        """SELECT id, target_id, source_hash FROM ingest_record
+            WHERE source_system=%s AND feed=%s AND natural_key=%s""",
+        (source, feed, natural_key))
+    return cur.fetchone()
+
+
+def _upsert(conn, source, mapping, mapped, natural_key, digest, dry_run):
+    """Return one of: inserted | updated | unchanged."""
+    cur = conn.cursor(row_factory=dict_row)
+    prior = _existing(cur, source.api_name, mapping.feed, natural_key)
+
+    if prior and prior["source_hash"] == digest:
+        if not dry_run:
+            cur.execute("UPDATE ingest_record SET last_seen=now() WHERE id=%s", (prior["id"],))
+        return "unchanged"
+
+    if dry_run:
+        return "updated" if prior else "inserted"
+
+    if prior:
+        # The provenance row can outlive its object if someone deleted the row
+        # out from under us. Fall through to a fresh insert rather than
+        # reporting a silent no-op update.
+        if _update_object(cur, mapping.backing_table, prior["target_id"], mapped):
+            cur.execute(
+                "UPDATE ingest_record SET source_hash=%s, last_seen=now() WHERE id=%s",
+                (digest, prior["id"]))
+            return "updated"
+
+    target_id = _insert_object(cur, mapping.backing_table, mapped)
+    cur.execute(
+        """INSERT INTO ingest_record
+               (source_system, feed, natural_key, target_table, target_id, source_hash)
+           VALUES (%s,%s,%s,%s,%s,%s)
+           ON CONFLICT (source_system, feed, natural_key) DO UPDATE
+               SET target_id = EXCLUDED.target_id,
+                   source_hash = EXCLUDED.source_hash,
+                   last_seen = now()""",
+        (source.api_name, mapping.feed, natural_key,
+         mapping.backing_table, str(target_id), digest))
+    return "inserted"
+
+
+# --- the entry point ---------------------------------------------------------
+def sync(conn, source_api_name: str, feed: str, *, dry_run: bool = False) -> dict:
+    """Run one feed from one source. Returns {run_id, counts, status}.
+
+    dry_run reads, maps, coerces and files rejects, but writes nothing to the
+    target tables. It is the first thing to run at a client site: it turns "your
+    export is fine, surely" into a per-field list of what actually fails, before
+    anyone's data is touched.
+    """
+    source = load_source(conn, source_api_name)
+    mapping = load_mapping(conn, source, feed)      # raises on a bad mapping, before any run
+    adapter = get_adapter(source.adapter)
+
+    run_id = _start_run(conn, source_api_name, feed)
+    counts = dict.fromkeys(COUNT_KEYS, 0)
+
+    try:
+        for raw in adapter.read(source.config, feed):
+            counts["read"] += 1
+            natural_key = None
+            try:
+                # One record = one transaction covering BOTH the object write and
+                # its provenance row, so the ledger can never drift from reality.
+                with conn.transaction():
+                    mapped = map_record(raw, mapping)
+                    natural_key = natural_key_of(mapped, mapping)
+                    outcome = _upsert(conn, source, mapping, mapped,
+                                      natural_key, _hash(mapped), dry_run)
+                counts[outcome] += 1
+            except RecordRejected as e:
+                _reject(conn, run_id, source_api_name, feed, natural_key, raw, str(e))
+                counts["rejected"] += 1
+    except Exception as e:                          # adapter blew up mid-stream
+        _finish_run(conn, run_id, "failed", counts, str(e))
+        raise
+
+    _finish_run(conn, run_id, "succeeded", counts)
+    return {"run_id": run_id, "counts": counts, "status": "succeeded", "dry_run": dry_run}
+
+
+def run_report(conn, run_id):
+    """What a run did, plus every record it refused and why — the artifact you
+    walk a client through in pilot week 2."""
+    cur = conn.cursor(row_factory=dict_row)
+    cur.execute("SELECT * FROM ingest_run WHERE id = %s", (run_id,))
+    run = cur.fetchone()
+    cur.execute(
+        "SELECT natural_key, reason, payload FROM ingest_reject WHERE run_id = %s "
+        "ORDER BY rejected_at", (run_id,))
+    return {"run": run, "rejects": cur.fetchall()}
