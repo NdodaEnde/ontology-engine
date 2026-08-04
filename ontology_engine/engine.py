@@ -26,7 +26,7 @@ from psycopg.types.json import Json
 
 from .errors import LockTimeout
 from .functions import Mutation, get_function
-from .registry import load_action_type
+from .registry import authorize_proposer, load_action_type
 from .validate import validate_params
 
 DEFAULT_LOCK_TIMEOUT_MS = int(os.environ.get("OE_LOCK_TIMEOUT_MS", "3000"))
@@ -112,6 +112,8 @@ def execute(conn, action_api_name, params, actor, lock_timeout_ms=DEFAULT_LOCK_T
     at = load_action_type(conn, action_api_name)
     validate_params(params, at.params_schema)
     with conn.transaction():
+        # Direct execution IS initiation — same authorization gate as propose().
+        authorize_proposer(conn.cursor(), at, actor)
         return _run(conn, at, params, actor, lock_timeout_ms)
 
 

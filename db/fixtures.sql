@@ -61,8 +61,11 @@ CREATE TABLE IF NOT EXISTS action_type (
     function_ref     text NOT NULL,                     -- registered pack function name
     requires_approval boolean NOT NULL DEFAULT true,    -- true => proposal, not mutation
     approver_role    text,                              -- THE escape valve: who may approve (declarative)
+    proposer_role    text,                              -- who may INITIATE (propose/execute); null = unrestricted
     side_effect      text
 );
+-- migrate older baselines that predate action-level proposer authorization
+ALTER TABLE action_type ADD COLUMN IF NOT EXISTS proposer_role text;
 
 -- ----------------------------------------------------------------------------
 -- 2. GOVERNANCE FIXTURES

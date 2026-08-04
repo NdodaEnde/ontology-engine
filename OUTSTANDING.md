@@ -30,11 +30,35 @@ so picking the work back up doesn't require re-deriving the context.
   `MITTable.from_csv(<official file>, column_map=...)`. Engine logic shouldn't need changes;
   only the data + the column mapping + sign-off.
 
-## Engine — smaller deferred slices (no external dependency)
-- Write-through REST endpoints (POST actions via the action engine) — runtime is read-only today.
+## Road to production (priority order, set 2026-08-04)
+
+Target: horizontal platform + healthcare pack production-ready, ahead of hospital-group
+and GP-network pilots. Deployment decision: **hosted by us in af-south-1**.
+
+### Done
+- ~~Write-through REST endpoints (POST actions via the action engine)~~ — **built**.
+  `POST /actions/{api_name}`, proposal inbox, approve/reject, audit trail, `/health`.
+- ~~Action-level authorization by role (who may even *propose*)~~ — **built**.
+  `action_type.proposer_role`, enforced in core on BOTH initiation paths (propose +
+  direct execute), so no HTTP or LLM caller can route around it.
+
+### Next, in order
+1. **Ingest / source connectors** — the biggest gap; nothing can read a client system
+   today, so a pilot cannot reach week 2. Design: generic ingest core (source declaration,
+   field mapping, staging, upsert by natural key, reject queue, provenance) with pluggable
+   adapters. **Flat-file/SFTP first, HL7 v2 second**; FHIR later; direct read-replica is
+   nearly free once flat-file lands (same mapping path). The adapter must be the only
+   part that varies — core stays pure mechanism.
+2. **Real auth** — replaces the `X-Role` / `X-Actor` header stand-ins in
+   `ontology_engine/runtime/app.py`. Until this lands the API MUST NOT be publicly
+   exposed: a caller can currently claim any identity. Single trusted issuer is enough
+   (we host), so this is JWT verification -> role + actor claims, nothing federated.
+3. **Thin app kit** — object browser, proposal inbox, audit trail. Three screens, no more.
+4. **Ops hardening** — hosted deploy, connection pooling, structured logging, secrets,
+   backup/restore + migration-fleet runbooks.
+
+### Still deferred (no external dependency)
 - A real LLM run against the Anthropic API (bridge is proven offline with a stub; needs `ANTHROPIC_API_KEY`).
-- Action-level authorization by role (who may even *propose* an action), beyond the approval gate.
 - Finer RLS row-level scoping (per-actor row filters; today RLS is intra-client + PII column masking).
-- Real auth replacing the runtime's `X-Role` header stand-in.
-- React app kit (the last spec module; not started).
-- Hosted Supabase deploy (currently local Postgres via `supabase start`; upgrade is a connection-string + deploy, not a port).
+- POPIA evidence pack: PII register, lawful-basis handling, retention policy. The
+  subject-access-request *query* already works (`GET /audit?target_type=&target_id=`).

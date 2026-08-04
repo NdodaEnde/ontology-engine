@@ -39,9 +39,13 @@ VALUES
      '{"type":"object","required":["po_id"],
        "properties":{"po_id":{"type":"string"}},"additionalProperties":false}',
      'fail_after_mutate', false, NULL, 'Test: mutates then fails')
+-- Every declared column is restated on conflict: a pack is DECLARATIVE, so
+-- re-running it must converge the row to what the pack says, never leave a
+-- previously-set column (e.g. proposer_role) lingering from an earlier state.
 ON CONFLICT (api_name) DO UPDATE SET
     params_schema     = EXCLUDED.params_schema,
     function_ref      = EXCLUDED.function_ref,
     requires_approval = EXCLUDED.requires_approval,
     approver_role     = EXCLUDED.approver_role,
+    proposer_role     = EXCLUDED.proposer_role,
     side_effect       = EXCLUDED.side_effect;
