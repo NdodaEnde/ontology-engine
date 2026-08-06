@@ -1,0 +1,27 @@
+# TLS is not optional. A bearer token over plaintext is a bearer token given
+# away, and every request this platform serves carries one.
+#
+# Caddy obtains and renews Let's Encrypt certificates automatically, provided
+# OE_DOMAIN resolves to this machine and ports 80 and 443 are reachable.
+
+{$OE_DOMAIN} {
+	encode zstd gzip
+
+	# The API is not published to the host; this is the only way in.
+	reverse_proxy api:8000
+
+	header {
+		# The console loads no third-party anything by design, so the policy can
+		# be strict enough to actually mean something.
+		Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'"
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "same-origin"
+		-Server
+	}
+
+	log {
+		output file /data/access.log
+		format json
+	}
+}

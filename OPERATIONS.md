@@ -38,19 +38,48 @@ Postgres log while the app looks fine.
 
 ## Deploying
 
+Everything needed is in `deploy/`.
+
 ```bash
-docker build -t ontology-engine:$(git rev-parse --short HEAD) .
-docker run -d --name oe \
-  -e OE_ENV=production \
-  -e DATABASE_URL='postgresql://…' \
-  -e OE_JWT_SECRET="$(openssl rand -base64 48)" \
-  -e OE_PACKS=packs.healthcare.functions \
-  -p 8000:8000 ontology-engine:$(git rev-parse --short HEAD)
+cd deploy
+cp .env.example .env            # fill it in; openssl rand -base64 48 for secrets
+./deploy.sh                     # pulls, starts, waits for health
 ```
+
+Three containers on one machine: Caddy (the only thing exposed, terminates TLS),
+the API, and Postgres. **Neither the API nor Postgres is published to the host**,
+so a misconfigured host firewall cannot expose them — reaching the database means
+being on the machine.
 
 One image serves every tenant; the database and packs are configuration. Never
 bake a client into an image — onboarding would need a rebuild, and the wrong
 image could reach the wrong hospital.
+
+### Onboarding a client
+
+```bash
+python scripts/provision_tenant.py \
+    --admin-url postgresql://postgres:…@localhost:5432/postgres \
+    --database clinix \
+    --pack packs.healthcare \
+    --user luzuko --roles pii_cleared,approver
+```
+
+Creates the database, applies the baseline fixtures, loads the pack, runs the
+generator, and creates the first user. **Idempotent** — re-running is also the
+single-tenant upgrade path.
+
+### Backups
+
+`deploy/backup.sh` in cron:
+
+```
+0 2 * * * /opt/ontology/deploy/backup.sh >> /var/log/oe-backup.log 2>&1
+```
+
+It writes to `deploy/backups/` on the host and prunes after 14 days. **That is
+not off-machine storage** — copy it somewhere else, or a lost machine is a lost
+client.
 
 **Rotating `OE_JWT_SECRET` signs everyone out.** There is no key-rollover
 window yet, so rotate during a quiet period and expect users to log in again.

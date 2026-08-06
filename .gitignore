@@ -11,3 +11,7 @@ supabase/.temp/
 
 # OS / editor
 .DS_Store
+
+# Deployment secrets and local state — never commit
+deploy/.env
+deploy/backups/

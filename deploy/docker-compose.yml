@@ -1,0 +1,79 @@
+# Stage 1 / stage 2 deployment: one machine, three containers.
+#
+# This is genuinely enough for the first two or three clients. A single Postgres
+# server holding one database per client IS database-per-client — physical
+# separation, no shared table with a customer column — not a compromise on the
+# way to something better.
+#
+#   caddy     the only thing exposed to the internet; terminates TLS
+#   api       the runtime; reachable ONLY on the compose network
+#   postgres  the databases; reachable ONLY on the compose network
+#
+# Note what has no `ports:` mapping. Postgres and the API are not published to
+# the host at all, so a misconfigured host firewall cannot expose them. Reaching
+# the database means being on the machine.
+
+name: ontology
+
+services:
+  postgres:
+    image: postgres:15
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: postgres
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # Backups land on the host so a lost container is not a lost backup.
+      - ./backups:/backups
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    command:
+      # replicas × OE_POOL_MAX must stay under this, with headroom for
+      # migrations, a backup job, and one human with psql during an incident.
+      - "postgres"
+      - "-c"
+      - "max_connections=100"
+
+  api:
+    image: ${OE_IMAGE:-ontology-engine:latest}
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      OE_ENV: production
+      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD}@postgres:5432/${OE_TENANT_DB:?set OE_TENANT_DB in .env}
+      OE_JWT_SECRET: ${OE_JWT_SECRET:?set OE_JWT_SECRET in .env}
+      OE_PACKS: ${OE_PACKS:?set OE_PACKS in .env}
+      OE_POOL_MAX: ${OE_POOL_MAX:-10}
+      OE_LOG_LEVEL: ${OE_LOG_LEVEL:-INFO}
+    # OE_ENV=production means this container REFUSES to start if any of the
+    # above is missing. A failed deploy is cheaper than a replica quietly
+    # signing tokens nobody else accepts.
+    logging:
+      driver: json-file
+      options: { max-size: "20m", max-file: "5" }
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on: [api]
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      OE_DOMAIN: ${OE_DOMAIN:?set OE_DOMAIN in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data          # certificates — losing this re-issues them
+      - caddy_config:/config
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:
