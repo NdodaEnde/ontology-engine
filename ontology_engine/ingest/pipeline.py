@@ -31,7 +31,9 @@ from psycopg.types.json import Json
 
 from ..errors import RecordRejected
 from .adapters import get_adapter
-from .mapping import load_mapping, load_source, map_record, natural_key_of
+from .mapping import (
+    load_mapping, load_source, map_record, natural_key_of, resolve_links,
+)
 
 COUNT_KEYS = ("read", "inserted", "updated", "unchanged", "rejected")
 
@@ -78,16 +80,24 @@ def _insert_object(cur, table, mapped):
     return cur.fetchone()["id"]
 
 
-def _update_object(cur, table, target_id, mapped):
-    """Every mapped property is written, including the ones that became None —
-    a value cleared at the source must clear here too, or the ontology silently
-    keeps asserting something the source no longer says."""
+def _update_object(cur, table, target_id, mapped, update_mode="replace"):
+    """replace: write every mapped field, including the ones that became None —
+    a value cleared in a FULL EXPORT must clear here too, or the ontology keeps
+    asserting something the source no longer says.
+
+    merge: skip the empty ones. Correct for EVENT STREAMS, where each message is
+    a partial view of the object. An HL7 A03 discharge carries no admit time,
+    and replacing would blank the admission it is completing."""
+    columns = {k: v for k, v in mapped.items()
+               if update_mode == "replace" or v is not None}
+    if not columns:
+        return 1                       # nothing new to say; the row still exists
     stmt = sql.SQL("UPDATE {} SET {} WHERE id::text = %s").format(
         sql.Identifier(table),
         sql.SQL(", ").join(
-            sql.SQL("{} = {}").format(sql.Identifier(c), sql.Placeholder()) for c in mapped),
+            sql.SQL("{} = {}").format(sql.Identifier(c), sql.Placeholder()) for c in columns),
     )
-    cur.execute(stmt, [*mapped.values(), str(target_id)])
+    cur.execute(stmt, [*columns.values(), str(target_id)])
     return cur.rowcount
 
 
@@ -116,7 +126,8 @@ def _upsert(conn, source, mapping, mapped, natural_key, digest, dry_run):
         # The provenance row can outlive its object if someone deleted the row
         # out from under us. Fall through to a fresh insert rather than
         # reporting a silent no-op update.
-        if _update_object(cur, mapping.backing_table, prior["target_id"], mapped):
+        if _update_object(cur, mapping.backing_table, prior["target_id"], mapped,
+                          mapping.update_mode):
             cur.execute(
                 "UPDATE ingest_record SET source_hash=%s, last_seen=now() WHERE id=%s",
                 (digest, prior["id"]))
@@ -162,6 +173,10 @@ def sync(conn, source_api_name: str, feed: str, *, dry_run: bool = False) -> dic
                 with conn.transaction():
                     mapped = map_record(raw, mapping)
                     natural_key = natural_key_of(mapped, mapping)
+                    # Resolved FKs are folded in BEFORE hashing, so a record
+                    # re-pointed at a different parent counts as changed.
+                    mapped.update(resolve_links(
+                        conn.cursor(row_factory=dict_row), raw, mapping))
                     outcome = _upsert(conn, source, mapping, mapped,
                                       natural_key, _hash(mapped), dry_run)
                 counts[outcome] += 1

@@ -106,13 +106,19 @@ def split_messages(text: str):
 
 
 def _field_keys(seg_id: str, index: int, raw: str, delims: Delimiters, prefix: str):
-    """Yield (key, value) for a whole field plus its components."""
+    """Yield (key, value) for a whole field plus its components.
+
+    Component keys are emitted even when the field has only ONE component, so
+    `PV1-19.1` resolves whether the interface sent `V900` or `V900^^CLINIX`.
+    Emitting them only for multi-component fields makes a mapping depend on how
+    richly a particular sender happens to populate a field — the same mapping
+    would then work against one hospital's interface and silently produce empty
+    values against another's.
+    """
     yield f"{prefix}-{index}", unescape(raw, delims)
     first_repetition = raw.split(delims.repetition)[0]
-    components = first_repetition.split(delims.component)
-    if len(components) > 1:
-        for position, component in enumerate(components, start=1):
-            yield f"{prefix}-{index}.{position}", unescape(component, delims)
+    for position, component in enumerate(first_repetition.split(delims.component), start=1):
+        yield f"{prefix}-{index}.{position}", unescape(component, delims)
 
 
 def parse_segment(line: str, delims: Delimiters, prefix: str) -> dict:

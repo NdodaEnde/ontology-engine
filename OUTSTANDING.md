@@ -77,10 +77,26 @@ and GP-network pilots. Deployment decision: **hosted by us in af-south-1**.
   real `DATABASE_URL`. Dockerfile + `OPERATIONS.md` (deploy, sizing, migrations,
   backup/restore, incident triage).
 
+- ~~Healthcare pack breadth (capacity + activity)~~ — **built**. `ward`, `bed`,
+  `encounter` object types with `patient_encounters`, `ward_encounters`,
+  `bed_encounters`, `ward_beds`; ADT field maps and `install_adt_source()`.
+  **Nothing on ward/bed/encounter is personally identifying** except
+  `discharge_disposition` — so occupancy, length of stay and turn-aways can all be
+  computed by an `app_read` analyst who cannot see whose admissions they are. That is
+  the POPIA answer for the Clinix bed-scenario pilot.
+
+  Two core gaps this exposed and closed:
+  - **`source_mapping.link_map`** — ingest could not populate links at all, so a feed
+    could only ever produce disconnected islands of objects.
+  - **`source_mapping.update_mode`** (`replace` | `merge`) — ADT is an event stream;
+    an A03 discharge carries no admit time, and replace semantics blanked the
+    admission it was completing.
+
 ### Next, in order
-1. **Healthcare pack breadth** — clinical object types for hospital groups and GP
-   networks (Encounter, Provider, Practice). Wants a real client export to shape it
-   rather than being guessed.
+1. **Bed-occupancy scenario model** (Clinix pilot) — occupancy by ward/day, LOS
+   distributions, arrival patterns, and a "add N beds to ward X" projection. Domain
+   logic, so it belongs in the healthcare pack. If pilots 2 and 3 also want scenario
+   modelling, THEN extract a core mechanism — not before seeing it twice.
 2. **POPIA evidence pack** — PII register, lawful-basis handling, retention policy.
    The subject-access-request *query* already works (`GET /audit?target_type=&target_id=`).
 

@@ -12,17 +12,86 @@ SA ID and medical-aid number are personal identifiers; clinical fields are
 special-personal. Fields marked pii are masked from the general (app_read) role.
 """
 
+import json
+
 from psycopg.rows import dict_row
 
 # (api_name, data_type, required, indexed, pii)
 PATIENT_PROPERTIES = [
     ("file_number",        "text",    True,  True,  False),   # practice id — not personal
-    ("full_name",          "text",    True,  False, True),    # personal
+    ("full_name",          "text",    False, False, True),    # personal
+    # HL7 carries the name in components, and a field_map is 1:1 with no
+    # expressions, so surname/given are separate properties rather than a
+    # concatenation the mapping cannot express.
+    ("surname",            "text",    False, False, True),    # personal
+    ("given_name",         "text",    False, False, True),    # personal
     ("sa_id",              "text",    False, True,  True),    # personal identifier
     ("date_of_birth",      "date",    False, False, True),    # personal
     ("sex",                "text",    False, False, False),
     ("medical_aid_number", "text",    False, False, True),    # personal identifier
 ]
+
+# ── capacity + activity: the objects a bed-occupancy model needs ────────────
+#
+# POPIA NOTE, and it is the reason this shape works for a first engagement:
+# NOTHING on ward, bed or encounter is personally identifying. Admission and
+# discharge times, ward, bed and discipline are OPERATIONAL facts. Identity sits
+# behind `patient`, whose identifying columns are masked from the general role.
+# So an analyst with app_read can compute occupancy, length of stay and
+# turn-aways across the whole hospital WITHOUT ever being able to see who any of
+# it was. That is a genuinely strong answer to "what will your people see?".
+#
+# discharge_disposition is the exception — died / transferred / home is a
+# clinical outcome, so it is masked.
+WARD_PROPERTIES = [
+    ("ward_code",     "text",    True,  True,  False),   # natural key
+    ("name",          "text",    False, False, False),
+    ("discipline",    "text",    False, True,  False),   # service line, not a diagnosis
+    ("bed_capacity",  "integer", False, False, False),
+]
+
+BED_PROPERTIES = [
+    ("bed_number",    "text",    True,  True,  False),
+    ("active",        "boolean", False, False, False),
+]
+
+ENCOUNTER_PROPERTIES = [
+    ("encounter_number",     "text",      True,  True,  False),  # HL7 visit number
+    ("admitted_at",          "timestamp", False, True,  False),
+    ("discharged_at",        "timestamp", False, True,  False),
+    ("patient_class",        "text",      False, False, False),  # I / O / E
+    ("admission_type",       "text",      False, False, False),  # elective / emergency
+    ("discipline",           "text",      False, True,  False),
+    ("discharge_disposition", "text",     False, False, True),   # clinical outcome
+]
+
+# ── ADT field maps — the pack's knowledge of what HL7 positions MEAN ─────────
+# A deployment supplies WHERE the messages are; the pack supplies what PV1-44 is.
+ADT_PATIENT_FIELDS = {
+    "PID-3.1": "file_number",
+    "PID-5.1": "surname",
+    "PID-5.2": "given_name",
+    "PID-7":   "date_of_birth",
+    "PID-8":   "sex",
+    "PID-19":  "sa_id",
+}
+
+ADT_ENCOUNTER_FIELDS = {
+    "PV1-19.1": "encounter_number",
+    "PV1-2":    "patient_class",
+    "PV1-4":    "admission_type",
+    "PV1-10":   "discipline",
+    "PV1-44":   "admitted_at",
+    "PV1-45":   "discharged_at",
+    "PV1-36":   "discharge_disposition",
+}
+
+# PV1-3 is the assigned patient location: point-of-care ^ room ^ bed.
+ADT_ENCOUNTER_LINKS = {
+    "PID-3.1":  {"link": "patient_encounters", "match": "file_number"},
+    "PV1-3.1":  {"link": "ward_encounters", "match": "ward_code", "optional": True},
+    "PV1-3.3":  {"link": "bed_encounters", "match": "bed_number", "optional": True},
+}
 
 # prescription is clinical data — special-personal — so every content field is pii
 PRESCRIPTION_PROPERTIES = [
@@ -77,18 +146,38 @@ def load(conn):
     for p in PRESCRIPTION_PROPERTIES:
         _upsert_property(cur, presc_id, *p)
 
-    # patient 1 -> many prescriptions: FK column on the prescription (many) side.
+    ward_id = _upsert_object_type(cur, "ward", "ward")
+    for p in WARD_PROPERTIES:
+        _upsert_property(cur, ward_id, *p)
+
+    bed_id = _upsert_object_type(cur, "bed", "bed")
+    for p in BED_PROPERTIES:
+        _upsert_property(cur, bed_id, *p)
+
+    enc_id = _upsert_object_type(cur, "encounter", "encounter")
+    for p in ENCOUNTER_PROPERTIES:
+        _upsert_property(cur, enc_id, *p)
+
+    # Every link puts its FK on the MANY side, which is also the side ingest
+    # writes — an encounter carries patient_id, ward_id and bed_id, so an ADT
+    # feed can resolve all three from one message.
     # link_type has no unique key on api_name, so delete-then-insert for idempotency.
-    cur.execute("DELETE FROM link_type WHERE api_name='patient_prescriptions'")
-    cur.execute(
-        "INSERT INTO link_type (api_name, from_type, to_type, cardinality, join_mechanism, fk_property) "
-        "VALUES ('patient_prescriptions', %s, %s, 'one_to_many', 'fk_column', 'patient_id')",
-        (patient_id, presc_id))
+    for api_name, from_id, to_id, fk in (
+        ("patient_prescriptions", patient_id, presc_id, "patient_id"),
+        ("patient_encounters",    patient_id, enc_id,   "patient_id"),
+        ("ward_beds",             ward_id,    bed_id,   "ward_id"),
+        ("ward_encounters",       ward_id,    enc_id,   "ward_id"),
+        ("bed_encounters",        bed_id,     enc_id,   "bed_id"),
+    ):
+        cur.execute("DELETE FROM link_type WHERE api_name = %s", (api_name,))
+        cur.execute(
+            "INSERT INTO link_type (api_name, from_type, to_type, cardinality, "
+            "join_mechanism, fk_property) VALUES (%s,%s,%s,'one_to_many','fk_column',%s)",
+            (api_name, from_id, to_id, fk))
 
     # the prescribe action — clinical, but left non-gated here so the test can show
     # the validators enforced directly in the write path (a real deployment would
     # set requires_approval=True and route through propose/approve).
-    import json
     cur.execute(
         "INSERT INTO action_type (api_name, applies_to_type, params_schema, function_ref, "
         "requires_approval, approver_role, side_effect) "
@@ -97,3 +186,51 @@ def load(conn):
         "ON CONFLICT (api_name) DO UPDATE SET params_schema=EXCLUDED.params_schema, "
         "function_ref=EXCLUDED.function_ref",
         (json.dumps(PRESCRIBE_PARAMS_SCHEMA),))
+
+
+def install_adt_source(conn, api_name, config, *, adapter="hl7v2"):
+    """Declare an ADT feed for this deployment.
+
+    The split matters: the PACK knows that PV1-44 is the admission time and that
+    PV1-3.1 is the ward — that knowledge is the same at every hospital. The
+    DEPLOYMENT knows where the messages land. Baking a path into the pack would
+    make the vertical asset un-reusable; re-deriving the field map per client
+    would make every engagement a research project.
+
+    Two feeds read the SAME messages, because one ADT message describes both a
+    patient and a visit. Ingest `patients` first: `encounters` resolves its
+    patient link by file number, and a link that cannot resolve is rejected
+    rather than silently orphaned.
+
+    update_mode='merge' on both, because ADT is an EVENT STREAM. An A03
+    discharge carries no admission time; under replace semantics it would blank
+    the admission it is completing.
+    """
+    cur = conn.cursor(row_factory=dict_row)
+    cur.execute(
+        "INSERT INTO source_system (api_name, adapter, config, description) "
+        "VALUES (%s,%s,%s,'HL7 v2 ADT feed') "
+        "ON CONFLICT (api_name) DO UPDATE SET adapter=EXCLUDED.adapter, config=EXCLUDED.config "
+        "RETURNING id", (api_name, adapter, json.dumps(config)))
+    source_id = cur.fetchone()["id"]
+
+    for feed, object_type, natural_key, fields, links in (
+        ("patients",   "patient",   ["file_number"],      ADT_PATIENT_FIELDS,   {}),
+        ("encounters", "encounter", ["encounter_number"], ADT_ENCOUNTER_FIELDS,
+         ADT_ENCOUNTER_LINKS),
+    ):
+        ot = cur.execute("SELECT id FROM object_type WHERE api_name=%s",
+                         (object_type,)).fetchone()["id"]
+        cur.execute(
+            """INSERT INTO source_mapping
+                   (source_system_id, object_type_id, feed, natural_key, field_map,
+                    link_map, update_mode)
+               VALUES (%s,%s,%s,%s,%s,%s,'merge')
+               ON CONFLICT (source_system_id, feed) DO UPDATE SET
+                   natural_key = EXCLUDED.natural_key,
+                   field_map   = EXCLUDED.field_map,
+                   link_map    = EXCLUDED.link_map,
+                   update_mode = EXCLUDED.update_mode""",
+            (source_id, ot, feed, json.dumps(natural_key), json.dumps(fields),
+             json.dumps(links)))
+    return source_id

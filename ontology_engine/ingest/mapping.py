@@ -15,6 +15,8 @@ import re
 import uuid
 from dataclasses import dataclass
 
+from psycopg import sql
+
 from psycopg.rows import dict_row
 
 from ..errors import RecordRejected, UnknownSource
@@ -32,6 +34,21 @@ class SourceSystem:
 
 
 @dataclass
+class LinkResolution:
+    """One source field that resolves to a related object's id.
+
+    Computed at mapping-load time from link_map plus the registry, so a
+    malformed link declaration is one clear error before the run rather than an
+    identical failure on every record."""
+    source_field: str
+    fk_column: str            # the generated FK column on THIS object's table
+    target_table: str         # where to look the related object up
+    match_column: str         # which column of the target to match on
+    link: str
+    optional: bool = False
+
+
+@dataclass
 class Mapping:
     feed: str
     object_type: str          # object_type api_name
@@ -39,6 +56,12 @@ class Mapping:
     natural_key: list         # property api_names
     field_map: dict           # {source field: property api_name}
     properties: dict          # {property api_name: (data_type, required)}
+    update_mode: str = "replace"   # 'replace' for full exports, 'merge' for event streams
+    links: list = None        # [LinkResolution, ...]
+
+    def __post_init__(self):
+        if self.links is None:
+            self.links = []
 
 
 def load_source(conn, api_name: str) -> SourceSystem:
@@ -55,7 +78,7 @@ def load_source(conn, api_name: str) -> SourceSystem:
 def load_mapping(conn, source: SourceSystem, feed: str) -> Mapping:
     cur = conn.cursor(row_factory=dict_row)
     cur.execute(
-        """SELECT sm.feed, sm.natural_key, sm.field_map,
+        """SELECT sm.feed, sm.natural_key, sm.field_map, sm.link_map, sm.update_mode,
                   ot.api_name AS object_type, ot.backing_table, ot.id AS object_type_id
              FROM source_mapping sm
              JOIN object_type ot ON ot.id = sm.object_type_id
@@ -96,8 +119,103 @@ def load_mapping(conn, source: SourceSystem, feed: str) -> Mapping:
     return Mapping(
         feed=row["feed"], object_type=row["object_type"], backing_table=row["backing_table"],
         natural_key=list(row["natural_key"]), field_map=dict(row["field_map"]),
-        properties=properties,
+        properties=properties, update_mode=row["update_mode"],
+        links=_load_links(cur, row.get("link_map") or {},
+                          row["object_type_id"], row["object_type"]),
     )
+
+
+def _load_links(cur, link_map: dict, object_type_id, object_type_name) -> list:
+    """Turn link_map declarations into resolvable LinkResolutions.
+
+    Every failure here is a MAPPING error and is raised before the run starts.
+    Deferring these to record time would reject all 100,000 rows with the same
+    message and make a one-line declaration bug look like bad source data."""
+    out = []
+    for source_field, spec in link_map.items():
+        if not isinstance(spec, dict) or "link" not in spec or "match" not in spec:
+            raise UnknownSource(
+                f"link_map[{source_field!r}] needs both 'link' and 'match'")
+
+        cur.execute(
+            """SELECT lt.api_name, lt.cardinality, lt.join_mechanism, lt.fk_property,
+                      lt.from_type, lt.to_type,
+                      f.api_name AS from_name, f.backing_table AS from_table,
+                      t.api_name AS to_name, t.backing_table AS to_table
+                 FROM link_type lt
+                 JOIN object_type f ON f.id = lt.from_type
+                 JOIN object_type t ON t.id = lt.to_type
+                WHERE lt.api_name = %s""", (spec["link"],))
+        link = cur.fetchone()
+        if link is None:
+            raise UnknownSource(
+                f"link_map[{source_field!r}] names unknown link {spec['link']!r}")
+        if link["join_mechanism"] != "fk_column":
+            raise UnknownSource(
+                f"link {spec['link']!r} uses a join table; ingest can only set a "
+                "foreign-key column, so a many-to-many link cannot be populated this way")
+
+        # The FK must live on the table we are ingesting INTO. For one_to_many
+        # that is the 'many' side; for one_to_one it is the 'from' side.
+        if link["to_type"] == object_type_id and link["cardinality"] == "one_to_many":
+            target_table, target_name = link["from_table"], link["from_name"]
+        elif link["from_type"] == object_type_id and link["cardinality"] == "one_to_one":
+            target_table, target_name = link["to_table"], link["to_name"]
+        else:
+            raise UnknownSource(
+                f"link {spec['link']!r} does not put a foreign key on {object_type_name!r}: "
+                f"it is {link['cardinality']} from {link['from_name']!r} to {link['to_name']!r}, "
+                f"so the key lives on the other side — map it from that feed instead")
+
+        cur.execute(
+            "SELECT 1 FROM property p JOIN object_type o ON o.id = p.object_type_id "
+            "WHERE o.backing_table = %s AND p.api_name = %s", (target_table, spec["match"]))
+        if cur.fetchone() is None:
+            raise UnknownSource(
+                f"link_map[{source_field!r}] matches on {spec['match']!r}, which is not "
+                f"a property of {target_name!r}")
+
+        out.append(LinkResolution(
+            source_field=source_field, fk_column=link["fk_property"],
+            target_table=target_table, match_column=spec["match"],
+            link=spec["link"], optional=bool(spec.get("optional"))))
+    return out
+
+
+def resolve_links(cur, raw: dict, mapping: Mapping) -> dict:
+    """{fk_column: related object id} for one source record.
+
+    An unresolved link is REJECTED rather than silently nulled: a link that
+    quietly fails to resolve produces an ontology full of orphans that still
+    looks like it imported cleanly. Declare "optional": true where a missing
+    relationship is genuinely expected."""
+    resolved = {}
+    for link in mapping.links:
+        value = raw.get(link.source_field)
+        if isinstance(value, str):
+            value = value.strip()
+
+        if value in (None, ""):
+            if link.optional:
+                resolved[link.fk_column] = None
+                continue
+            raise RecordRejected(
+                f"link {link.link!r}: source field {link.source_field!r} is empty")
+
+        cur.execute(
+            sql.SQL("SELECT id FROM {} WHERE {}::text = %s").format(
+                sql.Identifier(link.target_table), sql.Identifier(link.match_column)),
+            (str(value),))
+        row = cur.fetchone()
+        if row is None:
+            if link.optional:
+                resolved[link.fk_column] = None
+                continue
+            raise RecordRejected(
+                f"link {link.link!r}: no {link.target_table} with "
+                f"{link.match_column} = {value!r} — is that feed ingested first?")
+        resolved[link.fk_column] = row["id"]
+    return resolved
 
 
 # --- coercion ----------------------------------------------------------------

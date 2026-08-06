@@ -208,8 +208,31 @@ CREATE TABLE IF NOT EXISTS source_mapping (
     feed             text NOT NULL,          -- stream / file / message type
     natural_key      jsonb NOT NULL,         -- ["property_api_name", ...]
     field_map        jsonb NOT NULL,         -- {"SOURCE_COL": "property_api_name"}
+    -- link_map: how a source field RESOLVES to a related object.
+    --   {"PID-3.1": {"link": "patient_encounters", "match": "file_number"}}
+    -- reads as: look up the object at the far end of `patient_encounters` whose
+    -- `file_number` equals this source value, and set the link's FK column to it.
+    -- Without this, a feed can only ever produce disconnected islands of objects
+    -- — and an ontology whose whole claim is relationships would be importing
+    -- exactly the fragmentation it exists to remove.
+    -- Add "optional": true to null the FK instead of rejecting when no match is
+    -- found (an admission whose patient has not arrived in the patient feed yet).
+    link_map         jsonb NOT NULL DEFAULT '{}',
+    -- update_mode: what an UPDATE does with a mapped field that arrived empty.
+    --   replace (default) — write the NULL. Correct for a FULL EXPORT: a value
+    --     cleared at the source must clear here, or the ontology keeps asserting
+    --     something the source no longer says.
+    --   merge — leave the existing value alone. Correct for EVENT STREAMS, where
+    --     each message is a partial view: an HL7 A03 discharge carries no admit
+    --     time, and replace semantics would blank the admission it is completing.
+    -- Getting this wrong destroys data quietly, which is why it is declared per
+    -- feed rather than guessed from the adapter.
+    update_mode      text NOT NULL DEFAULT 'replace'
+                         CHECK (update_mode IN ('replace','merge')),
     UNIQUE (source_system_id, feed)
 );
+ALTER TABLE source_mapping ADD COLUMN IF NOT EXISTS link_map jsonb NOT NULL DEFAULT '{}';
+ALTER TABLE source_mapping ADD COLUMN IF NOT EXISTS update_mode text NOT NULL DEFAULT 'replace';
 
 -- PROVENANCE + IDEMPOTENCY LEDGER. One row per source record we have ever seen.
 -- (target_table, target_id) is a polymorphic soft ref, same convention as
