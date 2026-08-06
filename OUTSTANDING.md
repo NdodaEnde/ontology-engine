@@ -97,8 +97,19 @@ and GP-network pilots. Deployment decision: **hosted by us in af-south-1**.
    distributions, arrival patterns, and a "add N beds to ward X" projection. Domain
    logic, so it belongs in the healthcare pack. If pilots 2 and 3 also want scenario
    modelling, THEN extract a core mechanism — not before seeing it twice.
-2. **POPIA evidence pack** — PII register, lawful-basis handling, retention policy.
-   The subject-access-request *query* already works (`GET /audit?target_type=&target_id=`).
+- ~~POPIA evidence pack~~ — **built**. `POPIA.md` (responsible-party/operator split,
+  the eight conditions, s19 safeguards, and an honest gap list), a **generated**
+  register at `GET /privacy/register`, and subject access at
+  `GET /privacy/subject/{type}/{id}`.
+
+  **It found a real leak.** `audit_log.before_state`/`after_state` and
+  `proposal.proposed_params` hold the values column masking removes from the object
+  tables, and the governance tables have no RLS — so an uncleared caller could read a
+  masked `drug_text` straight out of the audit trail. Now redacted on every path;
+  `action_type.pii_params` lets a pack declare which parameters are personal.
+
+  **Needs your legal sign-off before any client data arrives:** deletion (s24) versus
+  the append-only audit log. See the gap list in `POPIA.md`.
 
 ### Still deferred (no external dependency)
 - A real LLM run against the Anthropic API (bridge is proven offline with a stub; needs `ANTHROPIC_API_KEY`).

@@ -62,10 +62,17 @@ CREATE TABLE IF NOT EXISTS action_type (
     requires_approval boolean NOT NULL DEFAULT true,    -- true => proposal, not mutation
     approver_role    text,                              -- THE escape valve: who may approve (declarative)
     proposer_role    text,                              -- who may INITIATE (propose/execute); null = unrestricted
+    -- Parameter names that carry PERSONAL INFORMATION. Cannot be derived from
+    -- properties: an action's inputs are not necessarily an object's columns.
+    -- Drives redaction of proposal.proposed_params for callers without PII
+    -- clearance — the proposal store would otherwise expose exactly what column
+    -- masking removes from the object tables.
+    pii_params       jsonb NOT NULL DEFAULT '[]',
     side_effect      text
 );
 -- migrate older baselines that predate action-level proposer authorization
 ALTER TABLE action_type ADD COLUMN IF NOT EXISTS proposer_role text;
+ALTER TABLE action_type ADD COLUMN IF NOT EXISTS pii_params jsonb NOT NULL DEFAULT '[]';
 
 -- ----------------------------------------------------------------------------
 -- 2. GOVERNANCE FIXTURES

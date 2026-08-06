@@ -115,6 +115,11 @@ PRESCRIBE_PARAMS_SCHEMA = {
     "additionalProperties": False,
 }
 
+# Which prescribe parameters carry personal information. A proposal stores these
+# verbatim, so without this declaration the approval inbox would expose exactly
+# what column masking removes from the prescription table.
+PRESCRIBE_PII_PARAMS = ["drug_text", "icd10_code", "patient_id"]
+
 
 def _upsert_object_type(cur, api_name, backing_table):
     cur.execute(
@@ -180,12 +185,12 @@ def load(conn):
     # set requires_approval=True and route through propose/approve).
     cur.execute(
         "INSERT INTO action_type (api_name, applies_to_type, params_schema, function_ref, "
-        "requires_approval, approver_role, side_effect) "
-        "VALUES ('prescribe', NULL, %s, 'prescribe', false, NULL, "
+        "requires_approval, approver_role, pii_params, side_effect) "
+        "VALUES ('prescribe', NULL, %s, 'prescribe', false, NULL, %s, "
         "'Prescribe a medication for a patient (NAPPI-resolved, MIT-validated)') "
         "ON CONFLICT (api_name) DO UPDATE SET params_schema=EXCLUDED.params_schema, "
-        "function_ref=EXCLUDED.function_ref",
-        (json.dumps(PRESCRIBE_PARAMS_SCHEMA),))
+        "function_ref=EXCLUDED.function_ref, pii_params=EXCLUDED.pii_params",
+        (json.dumps(PRESCRIBE_PARAMS_SCHEMA), json.dumps(PRESCRIBE_PII_PARAMS)))
 
 
 def install_adt_source(conn, api_name, config, *, adapter="hl7v2"):

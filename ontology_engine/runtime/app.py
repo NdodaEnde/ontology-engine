@@ -49,7 +49,7 @@ import time
 from fastapi import Body, Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse, RedirectResponse
 
-from .. import auth, engine, proposals
+from .. import auth, engine, privacy, proposals
 from ..errors import (
     AlreadyDecided,
     LockTimeout,
@@ -348,12 +348,13 @@ def list_proposals(claims: auth.Claims = Depends(current_claims),
                    proposed_by: str = Query(default=None),
                    limit: int = Query(default=None), offset: int = Query(default=0)):
     return _with_conn(
-        lambda c: gov.list_proposals(c, status, action, proposed_by, limit, offset))
+        lambda c: gov.list_proposals(c, claims.db_role, status, action, proposed_by,
+                                     limit, offset))
 
 
 @app.get("/proposals/{proposal_id}")
 def get_proposal(proposal_id: str, claims: auth.Claims = Depends(current_claims)):
-    return _with_conn(lambda c: gov.get_proposal(c, proposal_id))
+    return _with_conn(lambda c: gov.get_proposal(c, claims.db_role, proposal_id))
 
 
 @app.post("/proposals/{proposal_id}/approve")
@@ -384,12 +385,39 @@ def list_audit(claims: auth.Claims = Depends(current_claims),
                action: str = Query(default=None), actor: str = Query(default=None),
                limit: int = Query(default=None), offset: int = Query(default=0)):
     return _with_conn(lambda c: gov.list_audit(
-        c, invocation_id, target_type, target_id, action, actor, limit, offset))
+        c, claims.db_role, invocation_id, target_type, target_id, action, actor,
+        limit, offset))
 
 
 @app.get("/audit/{invocation_id}")
 def get_invocation(invocation_id: str, claims: auth.Claims = Depends(current_claims)):
-    return _with_conn(lambda c: gov.get_invocation(c, invocation_id))
+    return _with_conn(lambda c: gov.get_invocation(c, claims.db_role, invocation_id))
+
+
+# ── privacy: the POPIA surface ───────────────────────────────────────────────
+@app.get("/privacy/register")
+def personal_data_register(claims: auth.Claims = Depends(current_claims)):
+    """What personal information this deployment holds, generated from the same
+    flags the schema generator used to decide what to mask — so the register
+    cannot drift from what the database actually enforces."""
+    return _with_conn(privacy.personal_data_register)
+
+
+@app.get("/privacy/subject/{type}/{obj_id}")
+def subject_access(type: str, obj_id: str,
+                   claims: auth.Claims = Depends(current_claims)):
+    """Everything held about one data subject: the record, what links to it,
+    every change ever made, and where it came from.
+
+    Requires PII clearance. A subject-access request returns unredacted personal
+    information by definition, so answering one is itself a privileged act — and
+    it is logged like any other."""
+    if not claims.has(auth.PII_ROLE):
+        raise HTTPException(
+            status_code=403,
+            detail=f"answering a subject access request requires the "
+                   f"{auth.PII_ROLE!r} role")
+    return _with_conn(lambda c: privacy.subject_access_report(c, type, obj_id))
 
 
 # ── operations ───────────────────────────────────────────────────────────────

@@ -40,6 +40,7 @@ the guarantee, not demonstrate the happy path.
 | A caller cannot claim identity or clearance; revocation is immediate | `test_auth.py` |
 | Re-running an ingest feed converges, it does not duplicate | `test_ingest.py` |
 | A new ingest adapter needs no pipeline change | `test_ingest_hl7v2.py` |
+| Masking holds on the audit and approval paths, not just the object path | `test_privacy.py` |
 
 ## Two rules that shape everything
 
@@ -81,7 +82,8 @@ export OE_PACKS=packs.healthcare.functions
 | `OE_POOL_MAX` | Connections per process (default 10). `replicas × this` must stay under Postgres' `max_connections` |
 
 Deployment, pool sizing, migrations, backup/restore and incident triage are in
-[`OPERATIONS.md`](OPERATIONS.md). A `Dockerfile` is included; one image serves
+[`OPERATIONS.md`](OPERATIONS.md); the data-protection position for a client's
+Information Officer is in [`POPIA.md`](POPIA.md). A `Dockerfile` is included; one image serves
 every tenant, with the database and packs supplied as configuration.
 
 ## Verifying

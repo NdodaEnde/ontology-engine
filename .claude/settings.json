@@ -1,7 +1,15 @@
 {
   "permissions": {
     "allow": [
-      "Bash(unzip -o -q Ontology_Engine_Build_Spec.docx -d /private/tmp/claude-501/-Users-luzuko-Palantir-Ontology/86fed875-d961-481d-bb18-b1ec8705a29a/scratchpad/docx_extract)"
+      "Bash(unzip -o -q Ontology_Engine_Build_Spec.docx -d /private/tmp/claude-501/-Users-luzuko-Palantir-Ontology/86fed875-d961-481d-bb18-b1ec8705a29a/scratchpad/docx_extract)",
+      "Bash(rm -rf ~/Library/Caches/* 2>/dev/null; echo \"Caches cleared.\"; df -h /System/Volumes/Data | tail -1)",
+      "Bash(docker image *)",
+      "Bash(docker volume *)",
+      "Bash(cd /Users/luzuko/Downloads/agents-ai-engineer-production-ready-architectures)",
+      "Bash(mdls -name kMDItemNumberOfPages \"agents-ai-engineer-production-ready-architectures.pdf\")"
+    ],
+    "additionalDirectories": [
+      "/Users/luzuko/Library/Caches"
     ]
   },
   "hooks": {

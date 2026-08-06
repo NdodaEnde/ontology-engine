@@ -1,19 +1,28 @@
 """Read access to the governance store — the approval inbox and the audit trail.
 
 Separate from repository.py on purpose. repository.py reads GENERATED object
-tables, so it must SET LOCAL ROLE and let RLS + column privileges decide what
-the caller sees. The governance tables are fixtures, not generated: they carry
-no PII columns and no RLS policies, so they are read as the connection user.
+tables and lets RLS plus column privileges decide what the caller sees. The
+governance tables are fixtures with no RLS, so they are read as the connection
+user — which means the masking the database would have applied has to be applied
+HERE instead.
 
-What they DO carry is the evidence a regulator asks for. `list_audit` is the
-query behind a POPIA subject-access request ("everything that touched this
-record"), which is why it filters on (target_type, target_id) — the polymorphic
-soft reference the action engine writes.
+That is not theoretical. `audit_log.before_state` / `after_state` are JSON
+snapshots of the rows that changed, and `proposal.proposed_params` holds action
+inputs. Both carry the very values column masking removes from the object
+tables, so before this every caller could read a masked `drug_text` straight out
+of the audit trail. Masking that holds on one path and not another is not
+masking. Every read here therefore takes the caller's db_role and redacts.
+
+`list_audit` is also the query behind a subject-access request ("everything that
+touched this record"), which is why it filters on (target_type, target_id) — the
+polymorphic soft reference the action engine writes.
 """
 
 from psycopg import sql
 from psycopg.rows import dict_row
 
+from .. import privacy
+from ..auth import PII_DB_ROLE
 from .repository import DEFAULT_LIMIT, MAX_LIMIT, BadRequest, NotFound
 
 PROPOSAL_STATUSES = ("pending", "approved", "rejected")
@@ -40,7 +49,29 @@ def _paged(cur, base, params, limit, offset):
 
 
 # --- proposals: the approval inbox -------------------------------------------
-def list_proposals(conn, status=None, action=None, proposed_by=None, limit=None, offset=0):
+def _redact_proposals(conn, rows, db_role):
+    if db_role == PII_DB_ROLE:
+        return rows
+    personal = privacy.personal_params(conn)
+    for row in rows:
+        row["proposed_params"] = privacy.redact(
+            row["proposed_params"], personal.get(row["action_api_name"], set()))
+    return rows
+
+
+def _redact_audit(conn, rows, db_role):
+    if db_role == PII_DB_ROLE:
+        return rows
+    personal = privacy.personal_properties(conn)
+    for row in rows:
+        fields = personal.get(row["target_type"], set())
+        row["before_state"] = privacy.redact(row["before_state"], fields)
+        row["after_state"] = privacy.redact(row["after_state"], fields)
+    return rows
+
+
+def list_proposals(conn, db_role, status=None, action=None, proposed_by=None,
+                   limit=None, offset=0):
     """Pending proposals are the approver's work queue; the decided ones are the
     record of who sanctioned what."""
     if status is not None and status not in PROPOSAL_STATUSES:
@@ -61,10 +92,11 @@ def list_proposals(conn, status=None, action=None, proposed_by=None, limit=None,
     if where:
         base += sql.SQL(" WHERE ") + sql.SQL(" AND ").join(where)
     base += sql.SQL(" ORDER BY proposed_at DESC, id DESC")
-    return _paged(conn.cursor(row_factory=dict_row), base, params, limit, offset)
+    rows = _paged(conn.cursor(row_factory=dict_row), base, params, limit, offset)
+    return _redact_proposals(conn, rows, db_role)
 
 
-def get_proposal(conn, proposal_id):
+def get_proposal(conn, db_role, proposal_id):
     cur = conn.cursor(row_factory=dict_row)
     try:
         cur.execute("SELECT * FROM proposal WHERE id = %s", (proposal_id,))
@@ -73,11 +105,11 @@ def get_proposal(conn, proposal_id):
     row = cur.fetchone()
     if row is None:
         raise NotFound(f"no proposal {proposal_id}")
-    return row
+    return _redact_proposals(conn, [row], db_role)[0]
 
 
 # --- audit: the mutation trail -----------------------------------------------
-def list_audit(conn, invocation_id=None, target_type=None, target_id=None,
+def list_audit(conn, db_role, invocation_id=None, target_type=None, target_id=None,
                action=None, actor=None, limit=None, offset=0):
     """Filtering on (target_type, target_id) answers 'what has ever happened to
     this object?' — the subject-access-request query."""
@@ -96,17 +128,18 @@ def list_audit(conn, invocation_id=None, target_type=None, target_id=None,
         base += sql.SQL(" WHERE ") + sql.SQL(" AND ").join(where)
     base += sql.SQL(" ORDER BY created_at DESC, id DESC")
     try:
-        return _paged(conn.cursor(row_factory=dict_row), base, params, limit, offset)
+        rows = _paged(conn.cursor(row_factory=dict_row), base, params, limit, offset)
+        return _redact_audit(conn, rows, db_role)
     except Exception as e:
         if invocation_id:                           # malformed uuid
             raise BadRequest(f"invalid invocation id: {invocation_id}") from e
         raise
 
 
-def get_invocation(conn, invocation_id):
+def get_invocation(conn, db_role, invocation_id):
     """All audit rows sharing one invocation_id — a multi-object action
     reassembled into the single logical event it was."""
-    rows = list_audit(conn, invocation_id=invocation_id, limit=MAX_LIMIT)
+    rows = list_audit(conn, db_role, invocation_id=invocation_id, limit=MAX_LIMIT)
     if not rows:
         raise NotFound(f"no audit rows for invocation {invocation_id}")
     return rows
