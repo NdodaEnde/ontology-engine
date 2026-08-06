@@ -25,6 +25,9 @@
             --line:#31313a; --accent:#7aa3e8; --warn:#e0a060; --danger:#e08080; --ok:#7cc496; }
   }
   * { box-sizing:border-box; }
+  /* An author `display` rule outranks the UA stylesheet's [hidden]{display:none},
+     so `nav.hidden = true` silently does nothing without this. */
+  [hidden] { display:none !important; }
   body { margin:0; background:var(--bg); color:var(--ink);
          font:14px/1.5 system-ui,-apple-system,Segoe UI,sans-serif; }
   header { display:flex; flex-wrap:wrap; gap:12px; align-items:center;
@@ -78,19 +81,23 @@
     <button data-tab="proposals">Proposals</button>
     <button data-tab="audit">Audit</button>
   </nav>
-  <div class="ident">
-    <label>role
-      <select id="role">
-        <option value="app_read">app_read</option>
-        <option value="app_pii">app_pii</option>
-      </select>
-    </label>
-    <label>actor <input type="text" id="actor" value="alice"></label>
-  </div>
+  <div class="ident" id="ident"></div>
 </header>
 
 <main>
   <div id="msg"></div>
+
+  <!-- ── Sign in ─────────────────────────────────────────────────────── -->
+  <section id="tab-login" hidden>
+    <div class="panel" style="max-width:360px">
+      <div class="row"><strong>Sign in</strong></div>
+      <div class="row"><label>username <input type="text" id="lu" autocomplete="username"></label></div>
+      <div class="row"><label>password <input type="password" id="lp" autocomplete="current-password"></label></div>
+      <div class="row"><button id="login">Sign in</button></div>
+      <p class="hint">What you can see and do is decided by the roles granted to
+        your account, not by anything this page sends.</p>
+    </div>
+  </section>
 
   <!-- ── Objects ─────────────────────────────────────────────────────── -->
   <section id="tab-objects">
@@ -161,33 +168,83 @@ const el = (t, a = {}, ...kids) => {
   return n;
 };
 
-// --- identity, remembered across reloads -----------------------------------
-const IDENT = JSON.parse(localStorage.getItem('ident') || '{"role":"app_read","actor":"alice"}');
-$('#role').value = IDENT.role; $('#actor').value = IDENT.actor;
-const saveIdent = () => {
-  IDENT.role = $('#role').value; IDENT.actor = $('#actor').value;
-  localStorage.setItem('ident', JSON.stringify(IDENT));
-};
-$('#role').onchange = () => { saveIdent(); loadObjects(); };
-$('#actor').onchange = saveIdent;
+// --- identity ----------------------------------------------------------------
+// The page holds a bearer token and nothing else. It cannot describe itself to
+// the server — no role to pick, no actor to type. What this user may see and do
+// is decided server-side from the roles granted to their account, so the worst a
+// tampered page can do is ask questions it will be refused.
+let TOKEN = localStorage.getItem('token') || '';
+let ME = null;
 
 function say(text, kind) {
   $('#msg').replaceChildren(text ? el('div', { class: 'msg ' + (kind || '') }, text) : '');
 }
 
 async function api(path, opts = {}) {
-  const res = await fetch(path, {
-    ...opts,
-    headers: { 'Content-Type': 'application/json',
-               'X-Role': IDENT.role, 'X-Actor': IDENT.actor, ...(opts.headers || {}) },
-  });
+  const headers = { 'Content-Type': 'application/json', ...(opts.headers || {}) };
+  if (TOKEN) headers['Authorization'] = 'Bearer ' + TOKEN;
+  const res = await fetch(path, { ...opts, headers });
   const body = await res.json().catch(() => ({}));
-  // The API's status codes carry meaning — surface them rather than a generic
-  // failure, because 403 (policy), 409 (someone else decided) and 503 (busy,
-  // retry) call for three different reactions from whoever is looking.
+
+  // A 401 means the token expired, or the account was disabled, or a role was
+  // revoked — all of which should drop the session rather than leave the page
+  // showing stale data it can no longer refresh.
+  if (res.status === 401) { signOut(); throw new Error('your session has ended — sign in again'); }
+  // Other statuses carry meaning worth surfacing: 403 (policy), 409 (someone
+  // else decided), 503 (busy, retry) call for three different reactions.
   if (!res.ok) throw new Error(`${res.status} · ${body.detail || res.statusText}`);
   return body.data;
 }
+
+function renderIdentity() {
+  if (!ME) { $('#ident').replaceChildren(); return; }
+  const cleared = ME.db_role === 'app_pii';
+  $('#ident').replaceChildren(
+    el('span', {}, ME.username),
+    el('span', { class: 'tag' + (cleared ? ' pii' : '') },
+       cleared ? 'PII-cleared' : 'general access'),
+    ...(ME.roles.length ? [el('span', { class: 'hint' }, ME.roles.join(', '))] : []),
+    el('button', { class: 'act', onclick: signOut }, 'sign out'));
+}
+
+function showLogin(message) {
+  ME = null;
+  renderIdentity();
+  document.querySelector('nav').hidden = true;
+  for (const n of ['objects', 'proposals', 'audit']) $('#tab-' + n).hidden = true;
+  $('#tab-login').hidden = false;
+  if (message) say(message, 'err');
+  $('#lu').focus();
+}
+
+function signOut() {
+  TOKEN = '';
+  localStorage.removeItem('token');
+  showLogin();
+}
+
+async function signIn() {
+  const username = $('#lu').value.trim(), password = $('#lp').value;
+  if (!username || !password) return say('username and password are required', 'err');
+  try {
+    const res = await fetch('/auth/token', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, password }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) return say(body.detail || 'sign in failed', 'err');
+
+    TOKEN = body.data.access_token;
+    localStorage.setItem('token', TOKEN);
+    $('#lp').value = '';
+    await start();
+  } catch (e) { say(e.message, 'err'); }
+}
+
+$('#login').onclick = signIn;
+$('#lp').addEventListener('keydown', e => { if (e.key === 'Enter') signIn(); });
+// ?user= prefills the sign-in box for a demo; it grants nothing on its own.
+$('#lu').value = new URLSearchParams(location.search).get('user') || '';
 
 function table(rows, columns, render, tight = []) {
   if (!rows || !rows.length) return el('div', { class: 'empty' }, 'nothing to show');
@@ -234,9 +291,9 @@ function describeType(t) {
   if (!t) return '';
   const pii = t.properties.filter(p => p.pii).map(p => p.api_name);
   if (!pii.length) return `${t.properties.length} properties · no PII`;
-  return IDENT.role === 'app_pii'
-    ? `PII visible to this role: ${pii.join(', ')}`
-    : `masked for this role: ${pii.join(', ')}`;
+  return ME && ME.db_role === 'app_pii'
+    ? `PII visible to you: ${pii.join(', ')}`
+    : `masked for your account: ${pii.join(', ')}`;
 }
 
 async function loadObjects() {
@@ -342,9 +399,22 @@ async function loadAudit() {
 }
 $('#aload').onclick = loadAudit;
 
-loadTypes()
-  .then(() => showTab(location.hash.slice(1)))
-  .catch(e => say(e.message, 'err'));
+async function start() {
+  if (!TOKEN) return showLogin();
+  try {
+    ME = await api('/auth/me');
+  } catch {
+    return showLogin();          // api() already cleared an expired session
+  }
+  renderIdentity();
+  say('');
+  $('#tab-login').hidden = true;
+  document.querySelector('nav').hidden = false;
+  await loadTypes();
+  showTab(location.hash.slice(1));
+}
+
+start();
 </script>
 </body>
 </html>

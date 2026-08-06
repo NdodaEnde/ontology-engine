@@ -1,58 +1,100 @@
-# Ontology Engine — Action Engine reference implementation
+# Ontology Engine
 
-This is the **first** module of the Ontology Engine, built first because it has
-the highest blast radius: everything writes through it. It is runnable reference
-code plus an **adversarial test suite** — the tests, not the prose, are the
-proof that the transaction/concurrency invariants hold.
+A horizontal, registry-plus-generated-tables ontology engine. **Core is pure
+mechanism; vertical packs are pure declaration.** The same engine serves a
+hospital, a GP network or a mine — only the pack changes.
 
-## What this proves
+The claim it has to earn is that data is *governed*: every read is scoped by the
+database, every write passes an approval gate, and everything that happened is
+recorded in the same transaction that made it happen.
 
-| # | Invariant | Test file |
-|---|-----------|-----------|
-| 1 | Mutation + audit row commit together or roll back together | `test_transaction_atomicity.py` |
-| 2 | Exactly-once execution under concurrent approval (no double-run) | `test_exactly_once.py` |
-| 3 | Params re-validated against current state at approval time | `test_revalidation.py` |
-| 4 | proposer ≠ approver, and approver must hold the required role | `test_separation_of_duties.py` |
-| 5 | Audit log is append-only, enforced at the DB level | `test_append_only_audit.py` |
-| 6 | Deterministic lock ordering (no deadlock) + clean `lock_timeout` | `test_lock_ordering_and_timeout.py` |
+## The six modules
 
-## Layout
+| Module | What it does | Where |
+|---|---|---|
+| **Registry** | The ontology as data: object types, properties, links, actions | `db/fixtures.sql` |
+| **Schema generator** | Registry → real tables, declaratively and risk-gated, with RLS and PII masking | `ontology_engine/generator/` |
+| **Object runtime** | Registry-driven read API; role-scoped through RLS | `ontology_engine/runtime/` |
+| **Action engine** | The write side: `FOR UPDATE`, approval gate, exactly-once, append-only audit | `ontology_engine/engine.py` |
+| **Ingest** | Reads the client's existing systems; flat-file and HL7 v2 adapters | `ontology_engine/ingest/` |
+| **LLM bridge** | Actions-as-tools and scoped retrieval, through the *same* gate and audit as a human | `ontology_engine/llm_bridge.py` |
 
-```
-db/fixtures.sql        baseline / per-tenant version anchor: registry tables,
-                       audit_log, proposal store, append-only trigger, roles
-ontology_engine/       core (pure mechanism): engine, proposals, registry, ...
-packs/demo/            a tiny demo pack (stub object tables + domain functions)
-tests/                 the adversarial suite
-```
+Governance is woven through all of them rather than bolted on: authentication
+(`auth.py`), the proposal store, and the audit log.
 
-`db/fixtures.sql` is the identical SQL that the schema generator will later lay
-down in *every* tenant database before it reads a pack. The demo pack's
-`objects.sql` stands in for generator output so the engine has real tables to
-lock and mutate.
+## The invariants, and the tests that prove them
+
+The tests, not the prose, are the proof. All are adversarial — they try to break
+the guarantee, not demonstrate the happy path.
+
+| Invariant | Test |
+|---|---|
+| Mutation + audit row commit together or roll back together | `test_transaction_atomicity.py` |
+| Exactly-once execution under concurrent approval | `test_exactly_once.py` |
+| Params re-validated against current state at approval time | `test_revalidation.py` |
+| proposer ≠ approver, and the approver holds the required role | `test_separation_of_duties.py` |
+| Audit log is append-only, enforced by the database | `test_append_only_audit.py` |
+| Deterministic lock ordering, clean `lock_timeout` | `test_lock_ordering_and_timeout.py` |
+| PII masking holds at the HTTP layer | `test_runtime.py` |
+| A gated action reached over HTTP mutates **nothing** | `test_write_api.py` |
+| A caller cannot claim identity or clearance; revocation is immediate | `test_auth.py` |
+| Re-running an ingest feed converges, it does not duplicate | `test_ingest.py` |
+| A new ingest adapter needs no pipeline change | `test_ingest_hl7v2.py` |
+
+## Two rules that shape everything
+
+**Core never names a domain.** `ontology_engine/` must not import or reference
+NAPPI, healthcare, or any vertical. Domain logic lives in `packs/` and is
+referenced *by name* through the registry. If domain logic leaks into core, the
+horizontal thesis is broken.
+
+**Tenancy is database-per-client.** There is no `client_id` column anywhere;
+isolation is physical. RLS therefore only ever expresses intra-client role and
+PII concerns.
 
 ## Run it
 
 ```bash
-# 1. Local Postgres (free, full fidelity — needs Docker running)
-supabase init       # once, if supabase/ doesn't exist
-supabase start      # boots Postgres on 127.0.0.1:54322
+supabase start                     # local Postgres on 127.0.0.1:54322 (needs Docker)
+python3 -m venv .venv && ./.venv/bin/pip install -r requirements.txt
 
-# 2. Python deps
-python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-
-# 3. Run the proof
 export DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres
-pytest
+./.venv/bin/pytest                 # or: bash scripts/verify.sh
 ```
 
-`DATABASE_URL` defaults to the Supabase-local connection string, so the export
-is optional if you used `supabase start`.
+Serve the API and console:
+
+```bash
+export OE_JWT_SECRET=$(python3 -c "import secrets;print(secrets.token_urlsafe(48))")
+export OE_PACKS=packs.healthcare.functions
+./.venv/bin/python -m uvicorn ontology_engine.runtime.app:app --port 8077
+# console at http://127.0.0.1:8077/console
+```
+
+| Variable | Meaning |
+|---|---|
+| `DATABASE_URL` | This tenant's database |
+| `OE_PACKS` | Comma-separated pack modules to import. **Without it, gated actions accept proposals and then fail at approval time** — the implementations register by import side-effect. |
+| `OE_JWT_SECRET` | Token signing key. If unset, a random per-process secret is generated: tokens then break on restart and across replicas, which is deliberate — there is no hardcoded default to leak. |
+| `OE_LOCK_TIMEOUT_MS` | Row-lock timeout (default 3000) |
+
+## Verifying
+
+`bash scripts/verify.sh` is the gate: static checks always run; the runtime and
+test layers warn and skip if Postgres is down, so the hook never traps you when
+Docker isn't up. See `VERIFY.md`.
+
+**Running the app is not optional.** A green suite has already missed a bug that
+one `curl` against a live server caught — the tests imported packs directly, so
+they never noticed the server had no way to load one.
 
 ## Why local Postgres and not SQLite
 
-SQLite has no `SELECT … FOR UPDATE` (it serializes all writers), no RLS, and no
-`lock_timeout` — so it cannot host the proof for this module. The deferred cost
-is *hosted* Supabase; Postgres itself runs locally for free. Moving to hosted
-later is a connection-string change, not a port.
+SQLite has no `SELECT … FOR UPDATE`, no RLS, and no `lock_timeout` — it cannot
+host the proof. Postgres runs locally for free; moving to a hosted instance is a
+connection-string change, not a port.
+
+## Status
+
+See `OUTSTANDING.md` for what is built, what is next, and what is blocked on
+licensing (the NAPPI catalogue) or clinical sign-off (the ICD-10 MIT encoding).

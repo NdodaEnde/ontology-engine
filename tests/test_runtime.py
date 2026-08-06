@@ -7,6 +7,7 @@ API serves them with nothing hardcoded."""
 
 from fastapi.testclient import TestClient
 
+from ontology_engine.auth import PII_ROLE
 from ontology_engine.generator import apply_plan, build_plan
 from ontology_engine.runtime.app import app
 
@@ -37,64 +38,87 @@ def _link(conn, api_name, from_api, to_api, cardinality, mechanism, fk_property=
 
 
 # ── PII masking at the API layer (the headline invariant) ────────────────────
-def test_list_masks_pii_for_general_role(gen):
+def test_list_masks_pii_for_general_role(gen, bearer):
     _obj(gen, "patient", "patient", [("mrn", "text", False), ("full_name", "text", True)])
     apply_plan(gen, build_plan(gen))
     gen.execute("INSERT INTO patient (mrn, full_name) VALUES ('M1','Jane'), ('M2','Bob')")
 
-    # PII-cleared role sees full_name
-    r = client.get("/objects/patient", headers={"x-role": "app_pii"})
+    # Two different PEOPLE, not one person asking twice: clearance is granted in
+    # the database now, so it would still be held on a second call.
+    r = client.get("/objects/patient", headers=bearer("doctor", PII_ROLE))
     assert r.status_code == 200
     assert all("full_name" in row for row in r.json()["data"])
 
-    # general role: full_name is absent from every row (masked), mrn present
-    r = client.get("/objects/patient", headers={"x-role": "app_read"})
+    # general access: full_name is absent from every row (masked), mrn present
+    r = client.get("/objects/patient", headers=bearer("clerk"))
     assert r.status_code == 200
     rows = r.json()["data"]
     assert len(rows) == 2
     assert all("full_name" not in row and "mrn" in row for row in rows)
 
 
-def test_filter_works_and_is_guarded(gen):
+def test_filter_works_and_is_guarded(gen, bearer):
     _obj(gen, "patient", "patient", [("mrn", "text", False), ("full_name", "text", True)])
     apply_plan(gen, build_plan(gen))
     gen.execute("INSERT INTO patient (mrn, full_name) VALUES ('M1','Jane'), ('M2','Bob')")
 
-    r = client.get("/objects/patient", params={"mrn": "M1"}, headers={"x-role": "app_read"})
+    r = client.get("/objects/patient", params={"mrn": "M1"}, headers=bearer("alice"))
     assert r.status_code == 200
     data = r.json()["data"]
     assert len(data) == 1 and data[0]["mrn"] == "M1"
 
     # unknown column -> 400
-    assert client.get("/objects/patient", params={"nope": "x"}).status_code == 400
+    assert client.get("/objects/patient", params={"nope": "x"}, headers=bearer("alice")).status_code == 400
     # filtering on a PII column you cannot read -> 403 (no oracle for PII values)
     assert client.get("/objects/patient", params={"full_name": "Jane"},
-                      headers={"x-role": "app_read"}).status_code == 403
+                      headers=bearer("alice")).status_code == 403
 
 
-def test_unknown_type_and_missing_id(gen):
+def test_unknown_type_and_missing_id(gen, bearer):
     _obj(gen, "patient", "patient", [("mrn", "text", False)])
     apply_plan(gen, build_plan(gen))
-    assert client.get("/objects/does_not_exist").status_code == 404
-    assert client.get("/objects/patient/00000000-0000-0000-0000-000000000000").status_code == 404
+    assert client.get("/objects/does_not_exist", headers=bearer("alice")).status_code == 404
+    assert client.get("/objects/patient/00000000-0000-0000-0000-000000000000", headers=bearer("alice")).status_code == 404
 
 
-def test_get_single(gen):
+def test_get_single(gen, bearer):
     _obj(gen, "patient", "patient", [("mrn", "text", False)])
     apply_plan(gen, build_plan(gen))
     pid = gen.execute("INSERT INTO patient (mrn) VALUES ('M9') RETURNING id").fetchone()["id"]
-    r = client.get(f"/objects/patient/{pid}", headers={"x-role": "app_pii"})
+    r = client.get(f"/objects/patient/{pid}", headers=bearer("alice", PII_ROLE))
     assert r.status_code == 200 and r.json()["data"]["mrn"] == "M9"
 
 
-def test_unknown_role_is_forbidden(gen):
+def test_a_token_cannot_invent_clearance(gen, bearer):
+    """The old surface let a caller send `X-Role: app_pii` and be believed. Now
+    clearance is derived from granted roles, so carrying unrelated — or entirely
+    made up — roles gets you exactly the general view."""
+    _obj(gen, "patient", "patient", [("mrn", "text", False), ("full_name", "text", True)])
+    apply_plan(gen, build_plan(gen))
+    gen.execute("INSERT INTO patient (mrn, full_name) VALUES ('M1','Jane')")
+
+    for invented in ("root", "app_pii", "superuser", "admin"):
+        rows = client.get("/objects/patient",
+                          headers=bearer("mallory", invented)).json()["data"]
+        assert "full_name" not in rows[0], f"{invented!r} bought PII access"
+        assert rows[0]["mrn"] == "M1"
+
+    # only the role the engine actually recognises opens it
+    rows = client.get("/objects/patient", headers=bearer("alice", PII_ROLE)).json()["data"]
+    assert rows[0]["full_name"] == "Jane"
+
+
+def test_reads_require_authentication(gen, bearer):
     _obj(gen, "patient", "patient", [("mrn", "text", False)])
     apply_plan(gen, build_plan(gen))
-    assert client.get("/objects/patient", headers={"x-role": "root"}).status_code == 403
+    assert client.get("/objects/patient").status_code == 401
+    assert client.get("/objects/patient", headers={"Authorization": "Bearer nonsense"}).status_code == 401
+    assert client.get("/objects/patient", headers={"Authorization": "Basic abc"}).status_code == 401
+    assert client.get("/objects/patient", headers=bearer("alice")).status_code == 200
 
 
 # ── link traversal through the API ───────────────────────────────────────────
-def test_traverse_one_to_many(gen):
+def test_traverse_one_to_many(gen, bearer):
     _obj(gen, "department", "department", [("name", "text", False)])
     _obj(gen, "employee", "employee", [("name", "text", False)])
     _link(gen, "dept_employees", "department", "employee",
@@ -105,13 +129,13 @@ def test_traverse_one_to_many(gen):
     gen.execute("INSERT INTO employee (name, department_id) VALUES ('Dr A',%s),('Dr B',%s)", (dept, dept))
     gen.execute("INSERT INTO employee (name, department_id) VALUES ('Lone',NULL)")
 
-    r = client.get(f"/objects/department/{dept}/links/dept_employees", headers={"x-role": "app_read"})
+    r = client.get(f"/objects/department/{dept}/links/dept_employees", headers=bearer("alice"))
     assert r.status_code == 200
     names = sorted(row["name"] for row in r.json()["data"])
     assert names == ["Dr A", "Dr B"]            # only this department's employees
 
 
-def test_traverse_many_to_many(gen):
+def test_traverse_many_to_many(gen, bearer):
     _obj(gen, "student", "student", [("name", "text", False)])
     _obj(gen, "course", "course", [("title", "text", False)])
     _link(gen, "enrollment", "student", "course", "many_to_many", "join_table")
@@ -123,13 +147,13 @@ def test_traverse_many_to_many(gen):
     gen.execute("INSERT INTO course (title) VALUES ('Unrelated')")
     gen.execute("INSERT INTO enrollment (from_id, to_id) VALUES (%s,%s),(%s,%s)", (sam, c1, sam, c2))
 
-    r = client.get(f"/objects/student/{sam}/links/enrollment", headers={"x-role": "app_read"})
+    r = client.get(f"/objects/student/{sam}/links/enrollment", headers=bearer("alice"))
     assert r.status_code == 200
     titles = sorted(row["title"] for row in r.json()["data"])
     assert titles == ["Anatomy", "Physiology"]   # not 'Unrelated'
 
 
-def test_traverse_link_not_involving_type_404(gen):
+def test_traverse_link_not_involving_type_404(gen, bearer):
     _obj(gen, "department", "department", [("name", "text", False)])
     _obj(gen, "employee", "employee", [("name", "text", False)])
     _link(gen, "dept_employees", "department", "employee",
@@ -137,4 +161,4 @@ def test_traverse_link_not_involving_type_404(gen):
     apply_plan(gen, build_plan(gen))
     dept = gen.execute("INSERT INTO department (name) VALUES ('X') RETURNING id").fetchone()["id"]
     # 'patient' isn't an end of this link
-    assert client.get(f"/objects/patient/{dept}/links/dept_employees").status_code == 404
+    assert client.get(f"/objects/patient/{dept}/links/dept_employees", headers=bearer("alice")).status_code == 404

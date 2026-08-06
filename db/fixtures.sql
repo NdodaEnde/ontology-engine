@@ -77,6 +77,11 @@ ALTER TABLE action_type ADD COLUMN IF NOT EXISTS proposer_role text;
 CREATE TABLE IF NOT EXISTS app_user (
     username text PRIMARY KEY
 );
+-- Credentials. password_hash is scrypt (see ontology_engine/auth.py); a NULL
+-- means the account cannot log in at all, which is the correct default for a
+-- row created by a role grant rather than by provisioning a person.
+ALTER TABLE app_user ADD COLUMN IF NOT EXISTS password_hash text;
+ALTER TABLE app_user ADD COLUMN IF NOT EXISTS disabled boolean NOT NULL DEFAULT false;
 
 CREATE TABLE IF NOT EXISTS user_role (
     username text NOT NULL REFERENCES app_user(username) ON DELETE CASCADE,

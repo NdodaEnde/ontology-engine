@@ -15,13 +15,23 @@ Two headline invariants:
 import pytest
 from fastapi.testclient import TestClient
 
+from ontology_engine import auth
 from ontology_engine.runtime.app import app
 
 client = TestClient(app)
 
-ALICE = {"x-actor": "alice"}      # proposer; no roles
-BOB = {"x-actor": "bob"}          # holds 'approver'
-CAROL = {"x-actor": "carol"}      # no roles at all
+
+def _hdr(username):
+    """Identity only. Authority is whatever user_role grants that name — which
+    is why granting a role mid-test takes effect on the very next call."""
+    return {"Authorization": "Bearer " + auth.issue_token(username)}
+
+# Identities as the API now sees them: a signed token, not a claimed header.
+# The roles here mirror what conftest granted in the database, because a token
+# is only ever minted from real grants at login.
+ALICE = _hdr("alice")                 # proposer; no roles
+BOB = _hdr("bob")                     # conftest grants it 'approver'
+CAROL = _hdr("carol")                 # no roles at all
 
 
 def _post(path, body=None, headers=None):
@@ -208,13 +218,13 @@ def test_proposal_inbox_filters_by_status(conn):
     pid = _post("/actions/set_po_status",
                 {"po_id": str(po["id"]), "new_status": "reconciled"}, ALICE).json()["data"]["proposal_id"]
 
-    pending = client.get("/proposals", params={"status": "pending"}).json()["data"]
+    pending = client.get("/proposals", params={"status": "pending"}, headers=ALICE).json()["data"]
     assert [str(p["id"]) for p in pending] == [pid]
 
     _post(f"/proposals/{pid}/approve", None, BOB)
-    assert client.get("/proposals", params={"status": "pending"}).json()["data"] == []
-    assert len(client.get("/proposals", params={"status": "approved"}).json()["data"]) == 1
-    assert client.get("/proposals", params={"status": "bogus"}).status_code == 400
+    assert client.get("/proposals", params={"status": "pending"}, headers=ALICE).json()["data"] == []
+    assert len(client.get("/proposals", params={"status": "approved"}, headers=ALICE).json()["data"]) == 1
+    assert client.get("/proposals", params={"status": "bogus"}, headers=ALICE).status_code == 400
 
 
 def test_audit_trail_answers_what_ever_touched_this_object(conn):
@@ -225,13 +235,13 @@ def test_audit_trail_answers_what_ever_touched_this_object(conn):
                 {"po_id": str(po["id"]), "new_status": "reconciled"}, ALICE).json()["data"]["proposal_id"]
     _post(f"/proposals/{pid}/approve", None, BOB)
 
-    r = client.get("/audit", params={"target_type": "purchase_order", "target_id": str(po["id"])})
+    r = client.get("/audit", params={"target_type": "purchase_order", "target_id": str(po["id"])}, headers=ALICE)
     assert r.status_code == 200
     trail = r.json()["data"]
     assert {row["action_api_name"] for row in trail} == {"create_po", "set_po_status"}
     assert {row["actor"] for row in trail} == {"alice", "bob"}
     # partial target filter is rejected rather than silently ignored
-    assert client.get("/audit", params={"target_type": "purchase_order"}).status_code == 400
+    assert client.get("/audit", params={"target_type": "purchase_order"}, headers=ALICE).status_code == 400
 
 
 def test_multi_object_action_reassembles_under_one_invocation(conn, make_po, make_delivery):
@@ -242,22 +252,30 @@ def test_multi_object_action_reassembles_under_one_invocation(conn, make_po, mak
                 ALICE).json()["data"]["proposal_id"]
     invocation_id = _post(f"/proposals/{pid}/approve", None, BOB).json()["data"]["invocation_id"]
 
-    rows = client.get(f"/audit/{invocation_id}").json()["data"]
+    rows = client.get(f"/audit/{invocation_id}", headers=ALICE).json()["data"]
     assert len(rows) == 2
     assert {r["target_type"] for r in rows} == {"purchase_order", "delivery"}
 
 
 def test_action_catalogue_exposes_governance_posture():
-    catalogue = {a["api_name"]: a for a in client.get("/actions").json()["data"]}
+    catalogue = {a["api_name"]: a for a in client.get("/actions", headers=ALICE).json()["data"]}
     assert catalogue["set_po_status"]["requires_approval"] is True
     assert catalogue["set_po_status"]["approver_role"] == "approver"
     assert catalogue["create_po"]["requires_approval"] is False
 
 
-def test_health_reports_database_reachability_and_loaded_packs():
+def test_liveness_is_public_but_says_nothing_about_the_deployment():
+    """The load balancer cannot hold a token, so /health is public — and
+    therefore must not enumerate what this deployment contains."""
     body = client.get("/health").json()
+    assert body == {"status": "ok"}
+
+
+def test_deployment_inventory_is_behind_auth():
+    assert client.get("/health/detail").status_code == 401
+    body = client.get("/health/detail", headers=ALICE).json()["data"]
     assert body["status"] == "ok"
-    assert "packs" in body and "functions" in body
+    assert "packs" in body and "functions" in body and "warnings" in body
 
 
 # ── pack loading: found by RUNNING the server, not by the suite ──────────────

@@ -7,7 +7,7 @@ from psycopg.rows import dict_row
 
 # Importing the pack registers its domain functions by name.
 import packs.demo.functions  # noqa: F401
-from ontology_engine import engine
+from ontology_engine import auth, engine
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 DB_URL = os.environ.get(
@@ -43,6 +43,10 @@ def clean(schema):
                   "source_mapping, source_system CASCADE")
         for u in ("alice", "bob", "carol"):
             c.execute("INSERT INTO app_user (username) VALUES (%s)", (u,))
+        # NB: no passwords here. scrypt is deliberately slow, and setting three
+        # of them before every test would add that cost to the whole suite for
+        # the handful of tests that actually log in — those use the `passwords`
+        # fixture instead.
         # bob is the only approver; alice proposes; carol has no role.
         c.execute("INSERT INTO user_role (username, role) VALUES ('bob', 'approver')")
     yield
@@ -53,6 +57,37 @@ def conn():
     c = psycopg.connect(DB_URL, autocommit=True, row_factory=dict_row)
     yield c
     c.close()
+
+
+@pytest.fixture
+def passwords(conn):
+    """Give the standard users a password. Only the login tests need this."""
+    for u in ("alice", "bob", "carol"):
+        auth.set_password(conn, u, f"{u}-password")
+    return {u: f"{u}-password" for u in ("alice", "bob", "carol")}
+
+
+@pytest.fixture
+def bearer(conn):
+    """Auth headers for an API call.
+
+    Mints a token directly rather than going through the login endpoint: these
+    tests are about what a caller may DO once identified, and routing every one
+    of them through a password check would slow the suite (scrypt is
+    deliberately expensive) without testing anything extra. The login path has
+    its own tests in test_auth.py.
+
+    Roles passed here are GRANTED in the database, because that is the only
+    place authority lives — the token carries identity alone. A test can
+    therefore grant a nonsense role and prove it buys nothing."""
+    def _bearer(username="alice", *roles):
+        conn.execute("INSERT INTO app_user (username) VALUES (%s) ON CONFLICT DO NOTHING",
+                     (username,))
+        for role in roles:
+            conn.execute("INSERT INTO user_role (username, role) VALUES (%s,%s) "
+                         "ON CONFLICT DO NOTHING", (username, role))
+        return {"Authorization": "Bearer " + auth.issue_token(username)}
+    return _bearer
 
 
 @pytest.fixture

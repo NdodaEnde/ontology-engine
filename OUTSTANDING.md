@@ -59,17 +59,37 @@ and GP-network pilots. Deployment decision: **hosted by us in af-south-1**.
   addressing reads the first repetition; repeating SEGMENTS are fully addressable
   as `SEG(n)-f`. Extend when a client feed needs it.
 
+- ~~Thin app kit~~ — **built** (`ontology_engine/runtime/console.html`). Three screens,
+  one file, no build step, no external requests. Plus `GET /types` for the shape.
+
+- ~~Real auth~~ — **built** (`ontology_engine/auth.py`). Bearer tokens, scrypt passwords,
+  `pii_cleared` as a granted role. `X-Role` / `X-Actor` are gone: a caller can no longer
+  claim identity or clearance. Authority is read live from `user_role` on EVERY request,
+  so revoking a role or disabling an account takes effect on the next call rather than
+  at token expiry — "we revoked it, but not for another twelve hours" is not an answer
+  a hospital accepts.
+
 ### Next, in order
-1. **Real auth** — replaces the `X-Role` / `X-Actor` header stand-ins in
-   `ontology_engine/runtime/app.py`. Until this lands the API MUST NOT be publicly
-   exposed: a caller can currently claim any identity. Single trusted issuer is enough
-   (we host), so this is JWT verification -> role + actor claims, nothing federated.
-3. **Thin app kit** — object browser, proposal inbox, audit trail. Three screens, no more.
-4. **Ops hardening** — hosted deploy, connection pooling, structured logging, secrets,
-   backup/restore + migration-fleet runbooks.
+1. **Ops hardening** — the last thing before a client site. Hosted deploy, connection
+   pooling (a connection per request will not hold up under load), structured logging,
+   secrets management, **rate limiting on `POST /auth/token`** (deliberately not in the
+   app — it belongs at the edge), backup/restore + migration-fleet runbooks.
+2. **Healthcare pack breadth** — clinical object types for hospital groups and GP
+   networks (Encounter, Provider, Practice). Wants a real client export to shape it
+   rather than being guessed.
+3. **POPIA evidence pack** — PII register, lawful-basis handling, retention policy.
+   The subject-access-request *query* already works (`GET /audit?target_type=&target_id=`).
 
 ### Still deferred (no external dependency)
 - A real LLM run against the Anthropic API (bridge is proven offline with a stub; needs `ANTHROPIC_API_KEY`).
 - Finer RLS row-level scoping (per-actor row filters; today RLS is intra-client + PII column masking).
-- POPIA evidence pack: PII register, lawful-basis handling, retention policy. The
-  subject-access-request *query* already works (`GET /audit?target_type=&target_id=`).
+
+### Known gaps worth stating plainly
+- **No password reset or rotation flow.** `auth.set_password()` exists; there is no
+  self-service path, no expiry policy, and no password-strength rule.
+- **No refresh tokens.** A 12h token expires and the user logs in again.
+- **Console stores its token in localStorage** — acceptable while the page loads no
+  third-party scripts (it loads none, by design), but revisit if that ever changes.
+- **The signed-in console view has not been visually verified end-to-end** — driving a
+  headless login needs a browser-automation dependency we do not have. The login screen,
+  every endpoint, and the post-login rendering code were each verified separately.
