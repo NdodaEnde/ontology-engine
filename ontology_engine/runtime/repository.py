@@ -101,6 +101,54 @@ def _require_role(role):
 
 
 # --- public API --------------------------------------------------------------
+def list_types(conn):
+    """The ontology's shape: every object type with its properties and links.
+
+    Registry metadata, not object data, so no role scoping — knowing that a
+    `sa_id` property EXISTS is not the same as being able to read one, and a
+    client needs the shape to render anything at all. `pii` is reported so a UI
+    can say "masked for your role" instead of silently omitting a column, which
+    reads as missing data rather than as a policy doing its job."""
+    cur = conn.cursor(row_factory=dict_row)
+    cur.execute(
+        "SELECT id, api_name, backing_table, title_property, pack_id, description "
+        "FROM object_type ORDER BY api_name")
+    types = {t["id"]: {**t, "properties": [], "links": []} for t in cur.fetchall()}
+
+    cur.execute(
+        "SELECT object_type_id, api_name, data_type, required, indexed, pii_flag "
+        "FROM property ORDER BY api_name")
+    for p in cur.fetchall():
+        owner = types.get(p.pop("object_type_id"))
+        if owner:
+            owner["properties"].append({**p, "pii": p.pop("pii_flag")})
+
+    cur.execute(
+        """SELECT lt.api_name, lt.cardinality, lt.join_mechanism,
+                  lt.from_type, lt.to_type,
+                  f.api_name AS from_name, t.api_name AS to_name
+             FROM link_type lt
+             JOIN object_type f ON f.id = lt.from_type
+             JOIN object_type t ON t.id = lt.to_type
+            ORDER BY lt.api_name""")
+    for link in cur.fetchall():
+        # A link is traversable from EITHER end, so it appears on both types
+        # with the direction that end would travel.
+        for end, other in (("from_type", "to_name"), ("to_type", "from_name")):
+            owner = types.get(link[end])
+            if owner:
+                owner["links"].append({
+                    "api_name": link["api_name"],
+                    "cardinality": link["cardinality"],
+                    "direction": "outbound" if end == "from_type" else "inbound",
+                    "other_type": link[other],
+                })
+
+    for t in types.values():
+        t.pop("id")
+    return list(types.values())
+
+
 def list_objects(conn, role, type_api, filters=None, limit=None, offset=0):
     _require_role(role)
     filters = filters or {}

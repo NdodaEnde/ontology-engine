@@ -47,7 +47,13 @@ def register_function(name: str):
 
 
 def get_function(name: str):
+    """A miss here almost always means the pack providing the function was never
+    imported in THIS process — the registry row exists in the database, but the
+    decorator that registers the implementation never ran. Say so, because the
+    bare name alone sends people looking in the database, which is fine."""
     try:
         return _REGISTRY[name]
     except KeyError as e:
-        raise UnknownFunction(name) from e
+        raise UnknownFunction(
+            f"no domain function registered as {name!r} — is its pack imported "
+            f"in this process? registered: {sorted(_REGISTRY)}") from e

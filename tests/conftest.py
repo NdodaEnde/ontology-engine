@@ -7,7 +7,7 @@ from psycopg.rows import dict_row
 
 # Importing the pack registers its domain functions by name.
 import packs.demo.functions  # noqa: F401
-from ontology_engine import engine
+from ontology_engine import auth, engine
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 DB_URL = os.environ.get(
@@ -17,6 +17,17 @@ DB_URL = os.environ.get(
 
 def _run_sql_file(conn, relpath):
     conn.execute((ROOT / relpath).read_text())
+
+
+@pytest.fixture(scope="session", autouse=True)
+def close_pool_at_exit():
+    """Tests build TestClient at module scope, so the app's lifespan never runs
+    and never closes the pool. Left to the garbage collector, psycopg_pool logs
+    a warning from __del__ during interpreter teardown — noise that looks like a
+    failure. Close it deterministically instead."""
+    yield
+    from ontology_engine.runtime import db
+    db.close_pool()
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -36,8 +47,17 @@ def clean(schema):
     with psycopg.connect(DB_URL, autocommit=True) as c:
         c.execute("TRUNCATE purchase_order, delivery, proposal, audit_log CASCADE")
         c.execute("TRUNCATE app_user, user_role CASCADE")
+        # Governance posture is mutable state too — a test that tightens an
+        # action's proposer_role must not leak that into the next test.
+        c.execute("UPDATE action_type SET proposer_role = NULL")
+        c.execute("TRUNCATE ingest_record, ingest_reject, ingest_run, "
+                  "source_mapping, source_system CASCADE")
         for u in ("alice", "bob", "carol"):
             c.execute("INSERT INTO app_user (username) VALUES (%s)", (u,))
+        # NB: no passwords here. scrypt is deliberately slow, and setting three
+        # of them before every test would add that cost to the whole suite for
+        # the handful of tests that actually log in — those use the `passwords`
+        # fixture instead.
         # bob is the only approver; alice proposes; carol has no role.
         c.execute("INSERT INTO user_role (username, role) VALUES ('bob', 'approver')")
     yield
@@ -48,6 +68,37 @@ def conn():
     c = psycopg.connect(DB_URL, autocommit=True, row_factory=dict_row)
     yield c
     c.close()
+
+
+@pytest.fixture
+def passwords(conn):
+    """Give the standard users a password. Only the login tests need this."""
+    for u in ("alice", "bob", "carol"):
+        auth.set_password(conn, u, f"{u}-password")
+    return {u: f"{u}-password" for u in ("alice", "bob", "carol")}
+
+
+@pytest.fixture
+def bearer(conn):
+    """Auth headers for an API call.
+
+    Mints a token directly rather than going through the login endpoint: these
+    tests are about what a caller may DO once identified, and routing every one
+    of them through a password check would slow the suite (scrypt is
+    deliberately expensive) without testing anything extra. The login path has
+    its own tests in test_auth.py.
+
+    Roles passed here are GRANTED in the database, because that is the only
+    place authority lives — the token carries identity alone. A test can
+    therefore grant a nonsense role and prove it buys nothing."""
+    def _bearer(username="alice", *roles):
+        conn.execute("INSERT INTO app_user (username) VALUES (%s) ON CONFLICT DO NOTHING",
+                     (username,))
+        for role in roles:
+            conn.execute("INSERT INTO user_role (username, role) VALUES (%s,%s) "
+                         "ON CONFLICT DO NOTHING", (username, role))
+        return {"Authorization": "Bearer " + auth.issue_token(username)}
+    return _bearer
 
 
 @pytest.fixture

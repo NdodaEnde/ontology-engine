@@ -30,11 +30,75 @@ so picking the work back up doesn't require re-deriving the context.
   `MITTable.from_csv(<official file>, column_map=...)`. Engine logic shouldn't need changes;
   only the data + the column mapping + sign-off.
 
-## Engine — smaller deferred slices (no external dependency)
-- Write-through REST endpoints (POST actions via the action engine) — runtime is read-only today.
+## Road to production (priority order, set 2026-08-04)
+
+Target: horizontal platform + healthcare pack production-ready, ahead of hospital-group
+and GP-network pilots. Deployment decision: **hosted by us in af-south-1**.
+
+### Done
+- ~~Write-through REST endpoints (POST actions via the action engine)~~ — **built**.
+  `POST /actions/{api_name}`, proposal inbox, approve/reject, audit trail, `/health`.
+- ~~Action-level authorization by role (who may even *propose*)~~ — **built**.
+  `action_type.proposer_role`, enforced in core on BOTH initiation paths (propose +
+  direct execute), so no HTTP or LLM caller can route around it.
+
+- ~~Ingest core + first adapter~~ — **built** (`ontology_engine/ingest/`).
+  Registry-declared `source_system` + `source_mapping`; one shared path does mapping,
+  coercion, natural-key upsert, provenance (`ingest_record`), rejects (`ingest_reject`)
+  and a run ledger (`ingest_run`). `flat_file` adapter ships. `sync(..., dry_run=True)`
+  reports what a client's export would do without touching data — the week-2 tool.
+  Ingest is deliberately NOT written to `audit_log`: that store answers "who *decided*
+  to change this?", and 100k nightly sync rows would drown it.
+
+- ~~HL7 v2 adapter~~ — **built** (`ontology_engine/ingest/hl7v2.py`), and it needed
+  **zero pipeline changes**, which is the adapter contract proving itself. Handles the
+  three things that break naive parsers: separators read from MSH-2 (not assumed),
+  MSH's off-by-one, and \r / \n / \r\n terminators. Plus MLLP framing, escape
+  sequences, message-type filtering, and `record_segment` for one-record-per-OBX.
+  **Known limit:** repeating FIELDS (`~`) expose the whole field but component
+  addressing reads the first repetition; repeating SEGMENTS are fully addressable
+  as `SEG(n)-f`. Extend when a client feed needs it.
+
+- ~~Thin app kit~~ — **built** (`ontology_engine/runtime/console.html`). Three screens,
+  one file, no build step, no external requests. Plus `GET /types` for the shape.
+
+- ~~Real auth~~ — **built** (`ontology_engine/auth.py`). Bearer tokens, scrypt passwords,
+  `pii_cleared` as a granted role. `X-Role` / `X-Actor` are gone: a caller can no longer
+  claim identity or clearance. Authority is read live from `user_role` on EVERY request,
+  so revoking a role or disabling an account takes effect on the next call rather than
+  at token expiry — "we revoked it, but not for another twelve hours" is not an answer
+  a hospital accepts.
+
+- ~~Ops hardening~~ — **built**. Connection pool (`runtime/db.py`) — an authenticated
+  request used to open TWO connections; 60 requests now run on a pool of 1. Structured
+  JSON logging with `X-Request-Id` correlation, and query params logged as NAMES only so
+  `?sa_id=...` never reaches the aggregator. In-process login throttle by username AND
+  address. `OE_ENV=production` refuses to boot without `OE_JWT_SECRET`, `OE_PACKS` and a
+  real `DATABASE_URL`. Dockerfile + `OPERATIONS.md` (deploy, sizing, migrations,
+  backup/restore, incident triage).
+
+### Next, in order
+1. **Healthcare pack breadth** — clinical object types for hospital groups and GP
+   networks (Encounter, Provider, Practice). Wants a real client export to shape it
+   rather than being guessed.
+2. **POPIA evidence pack** — PII register, lawful-basis handling, retention policy.
+   The subject-access-request *query* already works (`GET /audit?target_type=&target_id=`).
+
+### Still deferred (no external dependency)
 - A real LLM run against the Anthropic API (bridge is proven offline with a stub; needs `ANTHROPIC_API_KEY`).
-- Action-level authorization by role (who may even *propose* an action), beyond the approval gate.
 - Finer RLS row-level scoping (per-actor row filters; today RLS is intra-client + PII column masking).
-- Real auth replacing the runtime's `X-Role` header stand-in.
-- React app kit (the last spec module; not started).
-- Hosted Supabase deploy (currently local Postgres via `supabase start`; upgrade is a connection-string + deploy, not a port).
+
+### Known gaps worth stating plainly
+- **No edge rate limiting.** The in-process throttle is per-replica, so it is defence
+  in depth only; a distributed attack needs a limiter in front.
+- **No metrics endpoint.** `/health/detail` is the only telemetry.
+- **No TLS in the container** — run behind a proxy that terminates it.
+- **No automated backup schedule** — `OPERATIONS.md` documents the manual commands.
+- **No password reset or rotation flow.** `auth.set_password()` exists; there is no
+  self-service path, no expiry policy, and no password-strength rule.
+- **No refresh tokens.** A 12h token expires and the user logs in again.
+- **Console stores its token in localStorage** — acceptable while the page loads no
+  third-party scripts (it loads none, by design), but revisit if that ever changes.
+- **The signed-in console view has not been visually verified end-to-end** — driving a
+  headless login needs a browser-automation dependency we do not have. The login screen,
+  every endpoint, and the post-login rendering code were each verified separately.

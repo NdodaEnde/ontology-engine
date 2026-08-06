@@ -16,7 +16,7 @@ from psycopg.rows import dict_row
 
 from . import engine
 from .errors import AlreadyDecided, LockTimeout, NotAuthorized, SeparationOfDuties
-from .registry import load_action_type, user_has_role
+from .registry import authorize_proposer, load_action_type, user_has_role
 
 
 def propose(conn, action_api_name, params, proposed_by, target_type=None, target_id=None):
@@ -29,6 +29,7 @@ def propose(conn, action_api_name, params, proposed_by, target_type=None, target
     engine.validate_params(params, at.params_schema)   # validated at propose time
     with conn.transaction():
         cur = conn.cursor(row_factory=dict_row)
+        authorize_proposer(cur, at, proposed_by)       # may this actor even ask?
         cur.execute(
             """INSERT INTO proposal
                    (action_api_name, target_type, target_id, proposed_params, proposed_by)

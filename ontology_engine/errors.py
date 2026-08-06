@@ -42,3 +42,20 @@ class UnknownAction(OntologyEngineError):
 
 class UnknownFunction(OntologyEngineError):
     pass
+
+
+class UnknownAdapter(OntologyEngineError):
+    """No ingest adapter is registered under the name the source_system declares."""
+
+
+class UnknownSource(OntologyEngineError):
+    """No source_system / source_mapping matches the requested (source, feed)."""
+
+
+class RecordRejected(OntologyEngineError):
+    """ONE source record could not be mapped or coerced.
+
+    Deliberately per-record, not per-run: a single malformed row must not abort a
+    nightly sync of 100k good ones. The pipeline catches this, files the record in
+    ingest_reject with the reason, and carries on.
+    """

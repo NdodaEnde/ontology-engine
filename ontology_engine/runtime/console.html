@@ -1,0 +1,420 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ontology Console</title>
+<!--
+  Deliberately one file, no build step, no dependencies.
+
+  It talks to the same JSON endpoints an integrator would, which keeps the API
+  honest: anything this page can do is reachable without it.
+
+  The identity bar is the demo, not a convenience. Switching app_read -> app_pii
+  and watching PII columns appear is the POPIA story in one click, and it is the
+  database enforcing it — not this page hiding fields.
+-->
+<style>
+  :root {
+    --bg:#fbfbfa; --panel:#fff; --ink:#1b1b19; --muted:#6b6b66; --line:#e3e3df;
+    --accent:#2a5db0; --warn:#a8500f; --danger:#a32e2e; --ok:#2b6b3f;
+    --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#16161a; --panel:#1e1e23; --ink:#ececea; --muted:#9a9a94;
+            --line:#31313a; --accent:#7aa3e8; --warn:#e0a060; --danger:#e08080; --ok:#7cc496; }
+  }
+  * { box-sizing:border-box; }
+  /* An author `display` rule outranks the UA stylesheet's [hidden]{display:none},
+     so `nav.hidden = true` silently does nothing without this. */
+  [hidden] { display:none !important; }
+  body { margin:0; background:var(--bg); color:var(--ink);
+         font:14px/1.5 system-ui,-apple-system,Segoe UI,sans-serif; }
+  header { display:flex; flex-wrap:wrap; gap:12px; align-items:center;
+           padding:10px 16px; border-bottom:1px solid var(--line); background:var(--panel); }
+  h1 { font-size:15px; margin:0 16px 0 0; font-weight:600; letter-spacing:.02em; }
+  nav { display:flex; gap:4px; margin-right:auto; }
+  nav button { background:none; border:1px solid transparent; color:var(--muted);
+               padding:5px 11px; border-radius:6px; cursor:pointer; font-size:13px; }
+  nav button.on { background:var(--bg); border-color:var(--line); color:var(--ink); font-weight:600; }
+  .ident { display:flex; gap:8px; align-items:center; font-size:12px; color:var(--muted); }
+  select, input, button { font:inherit; color:var(--ink); background:var(--panel);
+                          border:1px solid var(--line); border-radius:6px; padding:5px 8px; }
+  input[type=text] { min-width:110px; }
+  main { padding:16px; }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:8px;
+           padding:14px; margin-bottom:14px; }
+  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:10px; }
+  .hint { color:var(--muted); font-size:12px; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { text-align:left; padding:6px 9px; border-bottom:1px solid var(--line);
+           vertical-align:top; }
+  th { color:var(--muted); font-weight:600; font-size:11px; text-transform:uppercase;
+       letter-spacing:.05em; white-space:nowrap; }
+  /* overflow-wrap breaks only when a value genuinely cannot fit; word-break
+     would hyphenate short values like an actor name into "dr.pilla y". */
+  td { font-family:var(--mono); font-size:12px; overflow-wrap:anywhere; }
+  td.tight { white-space:nowrap; }
+  .scroll { overflow-x:auto; }
+  .tag { display:inline-block; padding:1px 6px; border-radius:4px; font-size:11px;
+         font-family:var(--mono); border:1px solid var(--line); }
+  .pii   { color:var(--warn); border-color:var(--warn); }
+  .masked{ color:var(--muted); font-style:italic; font-family:inherit; }
+  .pending{ color:var(--accent); } .approved{ color:var(--ok); } .rejected{ color:var(--danger); }
+  .act { cursor:pointer; padding:3px 9px; font-size:12px; }
+  .act.approve { border-color:var(--ok); color:var(--ok); }
+  .act.reject  { border-color:var(--danger); color:var(--danger); }
+  .msg { padding:8px 11px; border-radius:6px; margin-bottom:10px; font-size:13px;
+         border:1px solid var(--line); }
+  .msg.err { border-color:var(--danger); color:var(--danger); }
+  .msg.ok  { border-color:var(--ok); color:var(--ok); }
+  .empty { color:var(--muted); padding:14px 0; font-style:italic; }
+  code { font-family:var(--mono); font-size:12px; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Ontology Console</h1>
+  <nav>
+    <button data-tab="objects" class="on">Objects</button>
+    <button data-tab="proposals">Proposals</button>
+    <button data-tab="audit">Audit</button>
+  </nav>
+  <div class="ident" id="ident"></div>
+</header>
+
+<main>
+  <div id="msg"></div>
+
+  <!-- ── Sign in ─────────────────────────────────────────────────────── -->
+  <section id="tab-login" hidden>
+    <div class="panel" style="max-width:360px">
+      <div class="row"><strong>Sign in</strong></div>
+      <div class="row"><label>username <input type="text" id="lu" autocomplete="username"></label></div>
+      <div class="row"><label>password <input type="password" id="lp" autocomplete="current-password"></label></div>
+      <div class="row"><button id="login">Sign in</button></div>
+      <p class="hint">What you can see and do is decided by the roles granted to
+        your account, not by anything this page sends.</p>
+    </div>
+  </section>
+
+  <!-- ── Objects ─────────────────────────────────────────────────────── -->
+  <section id="tab-objects">
+    <div class="panel">
+      <div class="row">
+        <label>type <select id="type"></select></label>
+        <label>filter <input type="text" id="fkey" placeholder="property"></label>
+        <label>= <input type="text" id="fval" placeholder="value"></label>
+        <button id="load">Load</button>
+        <span class="hint" id="typehint"></span>
+      </div>
+      <div class="scroll"><div id="objects"></div></div>
+    </div>
+    <div class="panel" id="linkpanel" style="display:none">
+      <div class="row"><strong>Links</strong><span class="hint" id="linkfrom"></span></div>
+      <div class="row" id="links"></div>
+      <div class="scroll"><div id="linked"></div></div>
+    </div>
+  </section>
+
+  <!-- ── Proposals ───────────────────────────────────────────────────── -->
+  <section id="tab-proposals" hidden>
+    <div class="panel">
+      <div class="row">
+        <label>status
+          <select id="pstatus">
+            <option value="pending">pending</option>
+            <option value="approved">approved</option>
+            <option value="rejected">rejected</option>
+            <option value="">all</option>
+          </select>
+        </label>
+        <button id="preload">Refresh</button>
+        <span class="hint">Approving executes the action and writes its audit row in the same transaction.
+          You cannot approve your own proposal.</span>
+      </div>
+      <div class="scroll"><div id="proposals"></div></div>
+    </div>
+  </section>
+
+  <!-- ── Audit ───────────────────────────────────────────────────────── -->
+  <section id="tab-audit" hidden>
+    <div class="panel">
+      <div class="row">
+        <label>action <input type="text" id="aaction" placeholder="any"></label>
+        <label>actor <input type="text" id="aactor" placeholder="any"></label>
+        <label>type <input type="text" id="atype" placeholder="target type"></label>
+        <label>id <input type="text" id="aid" placeholder="target id"></label>
+        <button id="aload">Refresh</button>
+        <span class="hint">Type + id together answer "everything that ever touched this record" — the
+          subject-access-request query.</span>
+      </div>
+      <div class="scroll"><div id="audit"></div></div>
+    </div>
+  </section>
+</main>
+
+<script>
+const $ = s => document.querySelector(s);
+const el = (t, a = {}, ...kids) => {
+  const n = document.createElement(t);
+  for (const [k, v] of Object.entries(a)) {
+    if (k === 'class') n.className = v; else if (k === 'html') n.innerHTML = v;
+    else if (k.startsWith('on')) n.addEventListener(k.slice(2), v);
+    else n.setAttribute(k, v);
+  }
+  for (const kid of kids.flat()) if (kid != null) n.append(kid);
+  return n;
+};
+
+// --- identity ----------------------------------------------------------------
+// The page holds a bearer token and nothing else. It cannot describe itself to
+// the server — no role to pick, no actor to type. What this user may see and do
+// is decided server-side from the roles granted to their account, so the worst a
+// tampered page can do is ask questions it will be refused.
+let TOKEN = localStorage.getItem('token') || '';
+let ME = null;
+
+function say(text, kind) {
+  $('#msg').replaceChildren(text ? el('div', { class: 'msg ' + (kind || '') }, text) : '');
+}
+
+async function api(path, opts = {}) {
+  const headers = { 'Content-Type': 'application/json', ...(opts.headers || {}) };
+  if (TOKEN) headers['Authorization'] = 'Bearer ' + TOKEN;
+  const res = await fetch(path, { ...opts, headers });
+  const body = await res.json().catch(() => ({}));
+
+  // A 401 means the token expired, or the account was disabled, or a role was
+  // revoked — all of which should drop the session rather than leave the page
+  // showing stale data it can no longer refresh.
+  if (res.status === 401) { signOut(); throw new Error('your session has ended — sign in again'); }
+  // Other statuses carry meaning worth surfacing: 403 (policy), 409 (someone
+  // else decided), 503 (busy, retry) call for three different reactions.
+  if (!res.ok) throw new Error(`${res.status} · ${body.detail || res.statusText}`);
+  return body.data;
+}
+
+function renderIdentity() {
+  if (!ME) { $('#ident').replaceChildren(); return; }
+  const cleared = ME.db_role === 'app_pii';
+  $('#ident').replaceChildren(
+    el('span', {}, ME.username),
+    el('span', { class: 'tag' + (cleared ? ' pii' : '') },
+       cleared ? 'PII-cleared' : 'general access'),
+    ...(ME.roles.length ? [el('span', { class: 'hint' }, ME.roles.join(', '))] : []),
+    el('button', { class: 'act', onclick: signOut }, 'sign out'));
+}
+
+function showLogin(message) {
+  ME = null;
+  renderIdentity();
+  document.querySelector('nav').hidden = true;
+  for (const n of ['objects', 'proposals', 'audit']) $('#tab-' + n).hidden = true;
+  $('#tab-login').hidden = false;
+  if (message) say(message, 'err');
+  $('#lu').focus();
+}
+
+function signOut() {
+  TOKEN = '';
+  localStorage.removeItem('token');
+  showLogin();
+}
+
+async function signIn() {
+  const username = $('#lu').value.trim(), password = $('#lp').value;
+  if (!username || !password) return say('username and password are required', 'err');
+  try {
+    const res = await fetch('/auth/token', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, password }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) return say(body.detail || 'sign in failed', 'err');
+
+    TOKEN = body.data.access_token;
+    localStorage.setItem('token', TOKEN);
+    $('#lp').value = '';
+    await start();
+  } catch (e) { say(e.message, 'err'); }
+}
+
+$('#login').onclick = signIn;
+$('#lp').addEventListener('keydown', e => { if (e.key === 'Enter') signIn(); });
+// ?user= prefills the sign-in box for a demo; it grants nothing on its own.
+$('#lu').value = new URLSearchParams(location.search).get('user') || '';
+
+function table(rows, columns, render, tight = []) {
+  if (!rows || !rows.length) return el('div', { class: 'empty' }, 'nothing to show');
+  return el('table', {},
+    el('thead', {}, el('tr', {}, columns.map(c => el('th', {}, c)))),
+    el('tbody', {}, rows.map(r => el('tr', {}, render(r).map((c, i) =>
+      el('td', { class: tight.includes(i) ? 'tight' : '' },
+         c instanceof Node ? c : String(c ?? '')))))));
+}
+
+const fmt = v => v == null ? '' : (typeof v === 'object' ? JSON.stringify(v) : String(v));
+const short = v => { const s = fmt(v); return s.length > 90 ? s.slice(0, 88) + '…' : s; };
+// Audit timestamps arrive with microseconds and an offset; seconds is what a
+// human reading a trail actually needs, and the extra width starved every
+// other column.
+const when = ts => String(ts ?? '').replace('T', ' ').slice(0, 19);
+
+// --- tabs (hash-routed, so a screen can be linked to) -----------------------
+const LOADERS = { objects: loadObjects, proposals: loadProposals, audit: loadAudit };
+
+function showTab(name) {
+  if (!LOADERS[name]) name = 'objects';
+  document.querySelectorAll('nav button')
+    .forEach(x => x.classList.toggle('on', x.dataset.tab === name));
+  for (const n of Object.keys(LOADERS)) $('#tab-' + n).hidden = n !== name;
+  say('');
+  LOADERS[name]();
+}
+
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
+  location.hash = b.dataset.tab;          // hashchange drives the switch
+});
+window.addEventListener('hashchange', () => showTab(location.hash.slice(1)));
+
+// --- Objects ----------------------------------------------------------------
+let TYPES = [];
+
+async function loadTypes() {
+  TYPES = await api('/types');
+  $('#type').replaceChildren(...TYPES.map(t => el('option', { value: t.api_name }, t.api_name)));
+}   // the initial load is driven by showTab, so no fetch happens twice
+
+function describeType(t) {
+  if (!t) return '';
+  const pii = t.properties.filter(p => p.pii).map(p => p.api_name);
+  if (!pii.length) return `${t.properties.length} properties · no PII`;
+  return ME && ME.db_role === 'app_pii'
+    ? `PII visible to you: ${pii.join(', ')}`
+    : `masked for your account: ${pii.join(', ')}`;
+}
+
+async function loadObjects() {
+  const name = $('#type').value;
+  if (!name) return;
+  const type = TYPES.find(t => t.api_name === name);
+  $('#typehint').textContent = describeType(type);
+  $('#linkpanel').style.display = 'none';
+
+  const params = new URLSearchParams();
+  if ($('#fkey').value && $('#fval').value) params.set($('#fkey').value, $('#fval').value);
+  try {
+    const rows = await api(`/objects/${name}?${params}`);
+    const cols = rows.length ? Object.keys(rows[0]) : [];
+    // Columns the type declares but this role cannot read are shown as masked,
+    // so a missing PII column reads as policy rather than as absent data.
+    const hidden = (type?.properties || []).filter(p => !cols.includes(p.api_name));
+    $('#objects').replaceChildren(
+      table(rows, [...cols, ...hidden.map(h => h.api_name)],
+        r => [...cols.map(c => c === 'id'
+                ? el('a', { href: '#', onclick: e => { e.preventDefault(); showLinks(type, r); } }, short(r[c]))
+                : short(r[c])),
+              ...hidden.map(() => el('span', { class: 'masked' }, 'masked'))]));
+    if (hidden.length) $('#typehint').textContent += ' · click an id to traverse links';
+  } catch (e) { say(e.message, 'err'); $('#objects').replaceChildren(); }
+}
+
+function showLinks(type, row) {
+  const links = type?.links || [];
+  $('#linkpanel').style.display = links.length ? 'block' : 'none';
+  $('#linkfrom').textContent = `from ${type.api_name} ${row.id}`;
+  $('#linked').replaceChildren();
+  $('#links').replaceChildren(...links.map(l =>
+    el('button', { class: 'act', onclick: async () => {
+      try {
+        const rows = await api(`/objects/${type.api_name}/${row.id}/links/${l.api_name}`);
+        const cols = rows.length ? Object.keys(rows[0]) : [];
+        $('#linked').replaceChildren(table(rows, cols, r => cols.map(c => short(r[c]))));
+      } catch (e) { say(e.message, 'err'); }
+    } }, `${l.api_name} → ${l.other_type}`)));
+}
+
+$('#load').onclick = loadObjects;
+$('#type').onchange = loadObjects;
+
+// --- Proposals --------------------------------------------------------------
+async function loadProposals() {
+  const status = $('#pstatus').value;
+  try {
+    const rows = await api('/proposals' + (status ? `?status=${status}` : ''));
+    $('#proposals').replaceChildren(table(rows,
+      ['status', 'action', 'params', 'proposed by', 'decided by', 'note', ''],
+      p => [
+        el('span', { class: p.status }, p.status),
+        p.action_api_name,
+        short(p.proposed_params),
+        p.proposed_by,
+        p.decided_by || '',
+        p.decision_note || '',
+        p.status === 'pending' ? el('span', {},
+          el('button', { class: 'act approve', onclick: () => decide(p, 'approve') }, 'approve'),
+          ' ',
+          el('button', { class: 'act reject', onclick: () => decide(p, 'reject') }, 'reject'),
+        ) : '',
+      ]));
+  } catch (e) { say(e.message, 'err'); }
+}
+
+async function decide(p, verb) {
+  let body = {};
+  if (verb === 'reject') {
+    const note = prompt('Reason for rejection (recorded against the decision):');
+    if (!note) return;                       // the API requires a note; do not send an empty one
+    body = { note };
+  }
+  try {
+    const out = await api(`/proposals/${p.id}/${verb}`, { method: 'POST', body: JSON.stringify(body) });
+    say(verb === 'approve'
+      ? `Approved and executed — invocation ${out.invocation_id}`
+      : `Rejected — recorded as a decision with no mutation.`, 'ok');
+    loadProposals();
+  } catch (e) { say(e.message, 'err'); }
+}
+
+$('#preload').onclick = loadProposals;
+$('#pstatus').onchange = loadProposals;
+
+// --- Audit ------------------------------------------------------------------
+async function loadAudit() {
+  const params = new URLSearchParams();
+  for (const [id, key] of [['aaction', 'action'], ['aactor', 'actor'],
+                           ['atype', 'target_type'], ['aid', 'target_id']])
+    if ($('#' + id).value) params.set(key, $('#' + id).value);
+  try {
+    const rows = await api('/audit?' + params);
+    $('#audit').replaceChildren(table(rows,
+      ['when', 'action', 'actor', 'target', 'before', 'after'],
+      r => [when(r.created_at), r.action_api_name, r.actor,
+            `${r.target_type} ${String(r.target_id).slice(0, 8)}`,
+            short(r.before_state), short(r.after_state)],
+      [0, 1, 2, 3]));
+  } catch (e) { say(e.message, 'err'); }
+}
+$('#aload').onclick = loadAudit;
+
+async function start() {
+  if (!TOKEN) return showLogin();
+  try {
+    ME = await api('/auth/me');
+  } catch {
+    return showLogin();          // api() already cleared an expired session
+  }
+  renderIdentity();
+  say('');
+  $('#tab-login').hidden = true;
+  document.querySelector('nav').hidden = false;
+  await loadTypes();
+  showTab(location.hash.slice(1));
+}
+
+start();
+</script>
+</body>
+</html>
