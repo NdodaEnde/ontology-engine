@@ -1,0 +1,138 @@
+# Operations
+
+What an operator needs at 2am, and what has to be true before a client's data
+goes in. Written to be followed under pressure, not read for pleasure.
+
+## Configuration
+
+| Variable | Required in production | Meaning |
+|---|---|---|
+| `DATABASE_URL` | **yes** | This tenant's database. One database per client — never shared. |
+| `OE_JWT_SECRET` | **yes** | Token signing key. Unset ⇒ a per-process random secret, so tokens break on restart and across replicas. |
+| `OE_PACKS` | **yes** | Comma-separated pack modules. Unset ⇒ gated actions are accepted and then fail at approval time. |
+| `OE_ENV` | set to `production` | Makes the three above fatal at boot rather than advisory. |
+| `OE_POOL_MAX` | no (default 10) | Connections per process. See sizing below. |
+| `OE_POOL_TIMEOUT` | no (default 5s) | How long a request waits for a connection before a fast 503. |
+| `OE_LOGIN_MAX_FAILURES` | no (default 8) | Failed logins per 5-minute window before 429. |
+| `OE_LOCK_TIMEOUT_MS` | no (default 3000) | Row-lock timeout in the action engine. |
+| `OE_TOKEN_TTL` | no (default 12h) | Bearer token lifetime. |
+
+**With `OE_ENV=production` the app refuses to start if any required variable is
+missing.** That is deliberate: a deployment signing tokens with a random
+per-process secret appears healthy until a second replica rejects the first
+one's tokens. A failed deploy is cheaper than that outage.
+
+## Sizing the pool
+
+```
+replicas × OE_POOL_MAX  <  postgres max_connections − headroom
+```
+
+Headroom means: migrations, a backup job, and one human with `psql` during an
+incident. If the pool is sized to consume every connection, the first thing you
+lose in a crisis is your ability to look at the database.
+
+Symptoms of undersizing show up in `GET /health/detail` → `pool.waiting` above
+zero. Symptoms of oversizing show up as `FATAL: sorry, too many clients` in the
+Postgres log while the app looks fine.
+
+## Deploying
+
+```bash
+docker build -t ontology-engine:$(git rev-parse --short HEAD) .
+docker run -d --name oe \
+  -e OE_ENV=production \
+  -e DATABASE_URL='postgresql://…' \
+  -e OE_JWT_SECRET="$(openssl rand -base64 48)" \
+  -e OE_PACKS=packs.healthcare.functions \
+  -p 8000:8000 ontology-engine:$(git rev-parse --short HEAD)
+```
+
+One image serves every tenant; the database and packs are configuration. Never
+bake a client into an image — onboarding would need a rebuild, and the wrong
+image could reach the wrong hospital.
+
+**Rotating `OE_JWT_SECRET` signs everyone out.** There is no key-rollover
+window yet, so rotate during a quiet period and expect users to log in again.
+
+## Migrations
+
+The schema generator is state-based: it diffs the registry against the database
+and emits only the delta. Re-running against an unchanged registry is a no-op.
+
+```bash
+# 1. ALWAYS dry-run first, per tenant. Read the plan.
+python -c "from ontology_engine.generator import build_plan; ..."
+# 2. Destructive changes require an explicit flag — they are never implicit.
+#    apply_plan(conn, plan, allow_destructive=True)
+```
+
+Across a fleet: **deterministic order, halt on first failure.** Do not continue
+past a failed tenant to "get the rest done" — a half-migrated fleet is far
+harder to reason about than a fleet stopped at a known tenant.
+
+Take a backup before any migration whose plan contains a `destructive` or
+`needs_backfill` change.
+
+## Backup and restore
+
+Per-tenant, because tenancy is per-database.
+
+```bash
+# Backup — schema and data, custom format so restore can be selective.
+pg_dump --format=custom --file=tenant-$(date +%F).dump "$DATABASE_URL"
+
+# Restore into a NEW database, never over a live one.
+createdb tenant_restore
+pg_restore --dbname=tenant_restore --no-owner tenant-2026-08-06.dump
+```
+
+**A backup you have not restored is not a backup.** Restore one into a scratch
+database on a schedule and run `scripts/verify.sh` against it. The first restore
+you attempt should never be during an incident.
+
+Retention is a POPIA question as much as an operational one: backups contain
+patient data and are subject to the same retention policy as the live database.
+A subject-access or deletion request that ignores backups is not complete.
+
+## Incident triage
+
+Every response carries `X-Request-Id`, and every log line carries the same id
+plus the acting user. Ask the reporter for the id.
+
+```bash
+# What happened to one request
+grep '"request_id": "abc123def456"' /var/log/oe.log
+
+# What a user did — the audit trail is the authority, not the app log
+GET /audit?actor=dr.pillay
+```
+
+| Symptom | Look at |
+|---|---|
+| Slow responses | `/health/detail` → `pool.waiting`, `pool.available` |
+| `503` from an action | Row-lock contention; the same call is safe to retry |
+| `409` from an approval | Someone else decided, or state changed — re-read, do not retry blindly |
+| `500` on a gated action | `OE_PACKS` is probably not set; check `/health/detail` → `functions` |
+| Everyone logged out | `OE_JWT_SECRET` changed or is unset (check `warnings`) |
+| `429` on login | Throttle; per-process, so it resets on restart |
+
+**Logs never contain passwords, tokens, or PII.** Query parameters are logged as
+names only — `?sa_id=…` records `sa_id`, never the value. If you find yourself
+wanting the value to debug something, use the audit trail, which is access-
+controlled, rather than adding it to a log.
+
+## What is still missing
+
+Honest list; none of it is hidden behind a "TODO" in code.
+
+- **No rate limiting at the edge.** The in-process throttle is per-replica and
+  therefore defence in depth only. A distributed attack needs a real edge
+  limiter in front.
+- **No metrics endpoint.** `/health/detail` is the only telemetry; there is no
+  Prometheus surface yet.
+- **No password reset or rotation flow**, and no password-strength rule.
+- **No refresh tokens** — a 12h token expires and the user logs in again.
+- **No automated backup schedule** — the commands above are manual.
+- **No TLS termination in the container.** Run it behind a proxy that does TLS;
+  bearer tokens over plaintext are bearer tokens given away.

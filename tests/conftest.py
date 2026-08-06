@@ -20,6 +20,17 @@ def _run_sql_file(conn, relpath):
 
 
 @pytest.fixture(scope="session", autouse=True)
+def close_pool_at_exit():
+    """Tests build TestClient at module scope, so the app's lifespan never runs
+    and never closes the pool. Left to the garbage collector, psycopg_pool logs
+    a warning from __del__ during interpreter teardown — noise that looks like a
+    failure. Close it deterministically instead."""
+    yield
+    from ontology_engine.runtime import db
+    db.close_pool()
+
+
+@pytest.fixture(scope="session", autouse=True)
 def schema():
     """Lay the baseline fixtures, then the demo pack. Idempotent, so safe to
     re-run across sessions."""

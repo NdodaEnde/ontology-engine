@@ -40,14 +40,14 @@ approver_role plus separation-of-duties on the way through. Reads use the
 database as the enforcer; writes use the governance store. Neither trusts HTTP.
 """
 
+import contextlib
 import importlib
 import os
 import pathlib
+import time
 
-import psycopg
 from fastapi import Body, Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse, RedirectResponse
-from psycopg.rows import dict_row
 
 from .. import auth, engine, proposals
 from ..errors import (
@@ -61,14 +61,29 @@ from ..errors import (
     ValidationError,
 )
 from ..functions import _REGISTRY
+from . import db, ops
 from . import governance as gov
 from . import repository as repo
 
-app = FastAPI(title="Ontology Runtime")
 
-DB_URL = os.environ.get(
-    "DATABASE_URL", "postgresql://postgres:postgres@127.0.0.1:54322/postgres"
-)
+@contextlib.asynccontextmanager
+async def lifespan(_app):
+    """Validate configuration, then open the pool — and close it on the way out
+    so a redeploy does not leave backends stranded on the database."""
+    startup_problems = ops.enforce_config()
+    db.open_pool()
+    ops.emit("info", "runtime started", packs=LOADED_PACKS, env=ops.ENV,
+             pool_max=db.POOL_MAX, config_warnings=len(startup_problems))
+    try:
+        yield
+    finally:
+        db.close_pool()
+        ops.emit("info", "runtime stopped")
+
+
+app = FastAPI(title="Ontology Runtime", lifespan=lifespan)
+
+DB_URL = db.DB_URL
 
 
 def load_packs(spec: str = None) -> list:
@@ -115,11 +130,49 @@ _ERROR_STATUS = (
 )
 
 
+@app.middleware("http")
+async def access_log(request: Request, call_next):
+    """One structured line per request, plus an X-Request-Id the caller can quote.
+
+    Deliberately logs query parameter NAMES and never values: a filter such as
+    ?sa_id=7503145012087 would otherwise copy protected data into the log
+    aggregator, outside every control the engine enforces. Bodies are never
+    logged for the same reason — that is where passwords live.
+    """
+    request.state.request_id = ops.new_request_id()
+    request.state.actor = None
+    started = time.perf_counter()
+
+    try:
+        response = await call_next(request)
+    except Exception:
+        # Log before FastAPI turns this into a bare 500, or the traceback is the
+        # only record and it is not correlated to anything.
+        ops.emit("error", "unhandled exception", request_id=request.state.request_id,
+                 method=request.method, path=request.url.path,
+                 actor=request.state.actor, exc_info=True)
+        raise
+
+    response.headers["X-Request-Id"] = request.state.request_id
+    # Liveness is polled continuously; logging it at INFO buries everything else.
+    level = "debug" if request.url.path == "/health" else "info"
+    ops.emit(level, "request",
+             request_id=request.state.request_id,
+             method=request.method, path=request.url.path,
+             status=response.status_code,
+             duration_ms=round((time.perf_counter() - started) * 1000, 1),
+             actor=request.state.actor,
+             query=ops.safe_query_keys(request))
+    return response
+
+
 def _conn():
-    return psycopg.connect(DB_URL, autocommit=True, row_factory=dict_row)
+    """A pooled connection, as a context manager."""
+    return db.connection()
 
 
-def current_claims(authorization: str = Header(default=None)) -> auth.Claims:
+def current_claims(request: Request,
+                   authorization: str = Header(default=None)) -> auth.Claims:
     """Verify the bearer token, then resolve current authority from the database.
 
     Two steps on purpose. The token proves WHO is calling; `user_role` decides
@@ -138,14 +191,14 @@ def current_claims(authorization: str = Header(default=None)) -> auth.Claims:
         raise HTTPException(status_code=401, detail=str(e),
                             headers={"WWW-Authenticate": "Bearer"})
 
-    conn = _conn()
     try:
-        return auth.resolve_claims(conn, username)
+        with _conn() as conn:
+            claims = auth.resolve_claims(conn, username)
     except auth.AuthError as e:
         raise HTTPException(status_code=401, detail=str(e),
                             headers={"WWW-Authenticate": "Bearer"})
-    finally:
-        conn.close()
+    request.state.actor = claims.username
+    return claims
 
 
 def _run(fn):
@@ -163,16 +216,13 @@ def _run(fn):
 
 
 def _with_conn(fn):
-    conn = _conn()
-    try:
+    with _conn() as conn:
         return _run(lambda: fn(conn))
-    finally:
-        conn.close()
 
 
 # ── auth ─────────────────────────────────────────────────────────────────────
 @app.post("/auth/token")
-def issue_token(body: dict = Body(...)):
+def issue_token(request: Request, body: dict = Body(...)):
     """Exchange a username and password for a bearer token.
 
     NOT rate limited here — that belongs at the edge, and it is listed in
@@ -182,13 +232,24 @@ def issue_token(body: dict = Body(...)):
     if not username or not password:
         raise HTTPException(status_code=400, detail="username and password are required")
 
-    conn = _conn()
+    # Throttle on the pair, and only on failures — see ops.LoginThrottle.
+    keys = (f"user:{username}", f"addr:{request.client.host if request.client else '?'}")
+    if ops.throttle.blocked(*keys):
+        ops.emit("warning", "login throttled", username=username,
+                 request_id=getattr(request.state, "request_id", None))
+        raise HTTPException(status_code=429, detail="too many failed attempts; try again later",
+                            headers={"Retry-After": str(ops.throttle.window)})
     try:
-        claims = auth.authenticate(conn, username, password)
+        with _conn() as conn:
+            claims = auth.authenticate(conn, username, password)
     except auth.AuthError as e:
+        ops.throttle.record_failure(*keys)
+        ops.emit("info", "login failed", username=username,
+                 request_id=getattr(request.state, "request_id", None))
         raise HTTPException(status_code=401, detail=str(e))
-    finally:
-        conn.close()
+    ops.throttle.clear(*keys)
+    ops.emit("info", "login succeeded", username=claims.username, roles=claims.roles,
+             request_id=getattr(request.state, "request_id", None))
 
     return {"data": {
         "access_token": auth.issue_token(claims.username),
@@ -337,11 +398,8 @@ def health():
     """Liveness + database reachability, for the load balancer. Public, and
     deliberately says nothing about what this deployment contains."""
     try:
-        conn = _conn()
-        try:
+        with _conn() as conn:
             conn.execute("SELECT 1")
-        finally:
-            conn.close()
     except Exception as e:
         raise HTTPException(status_code=503, detail=f"database unreachable: {e}")
     return {"status": "ok"}
@@ -352,10 +410,6 @@ def health_detail(claims: auth.Claims = Depends(current_claims)):
     """What this process can actually do. Behind auth because the pack and
     function inventory describes the deployment, and "the server is up" and
     "the server can execute this tenant's actions" are different facts."""
-    warnings = []
-    if auth.SECRET_IS_EPHEMERAL:
-        warnings.append(
-            "OE_JWT_SECRET is unset: tokens are signed with a per-process random "
-            "secret and will not survive a restart or work across replicas")
-    return {"data": {"status": "ok", "packs": LOADED_PACKS,
-                     "functions": sorted(_REGISTRY), "warnings": warnings}}
+    return {"data": {"status": "ok", "env": ops.ENV, "packs": LOADED_PACKS,
+                     "functions": sorted(_REGISTRY), "pool": db.stats(),
+                     "warnings": ops.config_problems()}}

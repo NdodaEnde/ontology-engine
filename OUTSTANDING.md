@@ -69,15 +69,19 @@ and GP-network pilots. Deployment decision: **hosted by us in af-south-1**.
   at token expiry — "we revoked it, but not for another twelve hours" is not an answer
   a hospital accepts.
 
+- ~~Ops hardening~~ — **built**. Connection pool (`runtime/db.py`) — an authenticated
+  request used to open TWO connections; 60 requests now run on a pool of 1. Structured
+  JSON logging with `X-Request-Id` correlation, and query params logged as NAMES only so
+  `?sa_id=...` never reaches the aggregator. In-process login throttle by username AND
+  address. `OE_ENV=production` refuses to boot without `OE_JWT_SECRET`, `OE_PACKS` and a
+  real `DATABASE_URL`. Dockerfile + `OPERATIONS.md` (deploy, sizing, migrations,
+  backup/restore, incident triage).
+
 ### Next, in order
-1. **Ops hardening** — the last thing before a client site. Hosted deploy, connection
-   pooling (a connection per request will not hold up under load), structured logging,
-   secrets management, **rate limiting on `POST /auth/token`** (deliberately not in the
-   app — it belongs at the edge), backup/restore + migration-fleet runbooks.
-2. **Healthcare pack breadth** — clinical object types for hospital groups and GP
+1. **Healthcare pack breadth** — clinical object types for hospital groups and GP
    networks (Encounter, Provider, Practice). Wants a real client export to shape it
    rather than being guessed.
-3. **POPIA evidence pack** — PII register, lawful-basis handling, retention policy.
+2. **POPIA evidence pack** — PII register, lawful-basis handling, retention policy.
    The subject-access-request *query* already works (`GET /audit?target_type=&target_id=`).
 
 ### Still deferred (no external dependency)
@@ -85,6 +89,11 @@ and GP-network pilots. Deployment decision: **hosted by us in af-south-1**.
 - Finer RLS row-level scoping (per-actor row filters; today RLS is intra-client + PII column masking).
 
 ### Known gaps worth stating plainly
+- **No edge rate limiting.** The in-process throttle is per-replica, so it is defence
+  in depth only; a distributed attack needs a limiter in front.
+- **No metrics endpoint.** `/health/detail` is the only telemetry.
+- **No TLS in the container** — run behind a proxy that terminates it.
+- **No automated backup schedule** — `OPERATIONS.md` documents the manual commands.
 - **No password reset or rotation flow.** `auth.set_password()` exists; there is no
   self-service path, no expiry policy, and no password-strength rule.
 - **No refresh tokens.** A 12h token expires and the user logs in again.

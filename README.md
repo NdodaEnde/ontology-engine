@@ -77,6 +77,12 @@ export OE_PACKS=packs.healthcare.functions
 | `OE_PACKS` | Comma-separated pack modules to import. **Without it, gated actions accept proposals and then fail at approval time** — the implementations register by import side-effect. |
 | `OE_JWT_SECRET` | Token signing key. If unset, a random per-process secret is generated: tokens then break on restart and across replicas, which is deliberate — there is no hardcoded default to leak. |
 | `OE_LOCK_TIMEOUT_MS` | Row-lock timeout (default 3000) |
+| `OE_ENV` | Set to `production` to make the three above **fatal at boot** rather than warnings |
+| `OE_POOL_MAX` | Connections per process (default 10). `replicas × this` must stay under Postgres' `max_connections` |
+
+Deployment, pool sizing, migrations, backup/restore and incident triage are in
+[`OPERATIONS.md`](OPERATIONS.md). A `Dockerfile` is included; one image serves
+every tenant, with the database and packs supplied as configuration.
 
 ## Verifying
 
