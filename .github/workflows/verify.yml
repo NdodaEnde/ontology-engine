@@ -1,0 +1,68 @@
+# The gate that makes this a product rather than a notebook.
+#
+# Until now scripts/verify.sh ran only when a human remembered. That is fine for
+# a lab and untenable once a client depends on the thing: the value of an
+# adversarial suite is that it runs when you are tired, in a hurry, or fixing
+# something at 22:00.
+#
+# Runs the SAME script used locally — not a reimplementation of it, which would
+# drift and give two different answers to "is this correct right now?".
+
+name: verify
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    services:
+      postgres:
+        # Match the local Supabase major version so a passing suite here means
+        # the same thing it means on a developer's machine.
+        image: postgres:15
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_USER: postgres
+          POSTGRES_DB: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Install psql
+        # verify.sh applies the fixtures with psql to prove they are idempotent
+        # against a real client, not only through the Python driver.
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends postgresql-client
+
+      - name: Install dependencies
+        run: |
+          python -m venv .venv
+          ./.venv/bin/pip install --upgrade pip
+          ./.venv/bin/pip install -r requirements.txt
+
+      - name: Verify
+        run: bash scripts/verify.sh
+
+      - name: Build the runtime image
+        # A green suite with an unbuildable image is a deploy failure waiting to
+        # happen at the worst moment.
+        run: docker build -t ontology-engine:${{ github.sha }} .
