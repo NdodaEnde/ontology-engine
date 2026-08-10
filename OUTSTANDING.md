@@ -111,6 +111,20 @@ and GP-network pilots. Deployment decision: **hosted by us in af-south-1**.
   **Needs your legal sign-off before any client data arrives:** deletion (s24) versus
   the append-only audit log. See the gap list in `POPIA.md`.
 
+### From the 2026-08-06 review — roadmap, not yet built
+- **DB-enforced audit redaction.** Governance redaction is Python-side and opt-in per
+  call site; the object tables get theirs from Postgres. A redacting VIEW over
+  audit_log/proposal (general role selects the view, pii role the base table) would
+  make the next audit reader — an LLM-bridge tool, an ops script — safe by
+  construction instead of by remembering.
+- **A redacting reject store.** ingest_reject holds raw source records verbatim
+  (full PID segments), and reject-on-unresolved-link increases its volume. Purge
+  after triage is the current mitigation; redaction-at-write is the fix.
+- **Repo split.** ~35MB of pitch decks and investor documents live in this repo's
+  history and are pulled by every CI checkout. Needs a decision on where they move.
+- **.claude/settings.json drift** (uncommitted) pre-approves `rm -rf ~/Library/Caches/*`
+  — revert it or move those grants to user-level settings before it lands in a commit.
+
 ### Still deferred (no external dependency)
 - A real LLM run against the Anthropic API (bridge is proven offline with a stub; needs `ANTHROPIC_API_KEY`).
 - Finer RLS row-level scoping (per-actor row filters; today RLS is intra-client + PII column masking).
