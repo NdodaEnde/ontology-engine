@@ -18,6 +18,8 @@ touched this record"), which is why it filters on (target_type, target_id) — t
 polymorphic soft reference the action engine writes.
 """
 
+import uuid
+
 from psycopg import sql
 from psycopg.rows import dict_row
 
@@ -50,7 +52,9 @@ def _paged(cur, base, params, limit, offset):
 
 # --- proposals: the approval inbox -------------------------------------------
 def _redact_proposals(conn, rows, db_role):
-    if db_role == PII_DB_ROLE:
+    # Empty-first: a polling inbox with nothing pending must not pay a registry
+    # query per poll just to discover there is nothing to redact.
+    if not rows or db_role == PII_DB_ROLE:
         return rows
     personal = privacy.personal_params(conn)
     for row in rows:
@@ -60,7 +64,7 @@ def _redact_proposals(conn, rows, db_role):
 
 
 def _redact_audit(conn, rows, db_role):
-    if db_role == PII_DB_ROLE:
+    if not rows or db_role == PII_DB_ROLE:
         return rows
     personal = privacy.personal_properties(conn)
     for row in rows:
@@ -68,6 +72,16 @@ def _redact_audit(conn, rows, db_role):
         row["before_state"] = privacy.redact(row["before_state"], fields)
         row["after_state"] = privacy.redact(row["after_state"], fields)
     return rows
+
+
+def _validate_uuid(value, what):
+    """Reject malformed ids up front, instead of catching the database error —
+    a wide try around the whole read path once converted a genuine redaction
+    bug into a 400 'invalid id' on a perfectly valid identifier."""
+    try:
+        uuid.UUID(str(value))
+    except (ValueError, AttributeError, TypeError) as e:
+        raise BadRequest(f"invalid {what}: {value}") from e
 
 
 def list_proposals(conn, db_role, status=None, action=None, proposed_by=None,
@@ -97,11 +111,9 @@ def list_proposals(conn, db_role, status=None, action=None, proposed_by=None,
 
 
 def get_proposal(conn, db_role, proposal_id):
+    _validate_uuid(proposal_id, "proposal id")
     cur = conn.cursor(row_factory=dict_row)
-    try:
-        cur.execute("SELECT * FROM proposal WHERE id = %s", (proposal_id,))
-    except Exception as e:                          # malformed uuid
-        raise BadRequest(f"invalid proposal id: {proposal_id}") from e
+    cur.execute("SELECT * FROM proposal WHERE id = %s", (proposal_id,))
     row = cur.fetchone()
     if row is None:
         raise NotFound(f"no proposal {proposal_id}")
@@ -115,6 +127,8 @@ def list_audit(conn, db_role, invocation_id=None, target_type=None, target_id=No
     this object?' — the subject-access-request query."""
     if (target_id is not None) != (target_type is not None):
         raise BadRequest("target_type and target_id must be supplied together")
+    if invocation_id:
+        _validate_uuid(invocation_id, "invocation id")
 
     where, params = [], []
     for col, val in (("invocation_id", invocation_id), ("target_type", target_type),
@@ -127,13 +141,8 @@ def list_audit(conn, db_role, invocation_id=None, target_type=None, target_id=No
     if where:
         base += sql.SQL(" WHERE ") + sql.SQL(" AND ").join(where)
     base += sql.SQL(" ORDER BY created_at DESC, id DESC")
-    try:
-        rows = _paged(conn.cursor(row_factory=dict_row), base, params, limit, offset)
-        return _redact_audit(conn, rows, db_role)
-    except Exception as e:
-        if invocation_id:                           # malformed uuid
-            raise BadRequest(f"invalid invocation id: {invocation_id}") from e
-        raise
+    rows = _paged(conn.cursor(row_factory=dict_row), base, params, limit, offset)
+    return _redact_audit(conn, rows, db_role)
 
 
 def get_invocation(conn, db_role, invocation_id):

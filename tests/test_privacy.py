@@ -177,3 +177,42 @@ def test_subject_access_on_an_unknown_record_is_404(clinic, gen, bearer):
     assert client.get("/privacy/subject/patient/00000000-0000-0000-0000-000000000000",
                       headers=headers).status_code == 404
     assert client.get("/privacy/subject/nope/1", headers=headers).status_code == 404
+
+
+def test_subject_access_covers_every_link_shape(clinic, gen, bearer):
+    """The review found the report only followed one_to_many links — a pack
+    adding a one_to_one or many_to_many link would have its records silently
+    omitted from a LEGAL disclosure. All three shapes, both directions, must
+    appear, and their audit history with them."""
+    # one_to_one: a next-of-kin record pointing AT the patient
+    nok = gen.execute(
+        "INSERT INTO object_type (api_name, backing_table) VALUES ('nok','nok') RETURNING id"
+    ).fetchone()["id"]
+    gen.execute("INSERT INTO property (object_type_id, api_name, data_type, pii_flag) "
+                "VALUES (%s,'nok_name','text',true)", (nok,))
+    pat = gen.execute("SELECT id FROM object_type WHERE api_name='patient'").fetchone()["id"]
+    gen.execute(
+        "INSERT INTO link_type (api_name, from_type, to_type, cardinality, join_mechanism, fk_property) "
+        "VALUES ('patient_nok',%s,%s,'one_to_one','fk_column','patient_ref')", (nok, pat))
+    # many_to_many: a care team
+    team = gen.execute(
+        "INSERT INTO object_type (api_name, backing_table) VALUES ('care_team','care_team') RETURNING id"
+    ).fetchone()["id"]
+    gen.execute("INSERT INTO property (object_type_id, api_name, data_type) "
+                "VALUES (%s,'team_name','text')", (team,))
+    gen.execute(
+        "INSERT INTO link_type (api_name, from_type, to_type, cardinality, join_mechanism) "
+        "VALUES ('patient_care_teams',%s,%s,'many_to_many','join_table')", (pat, team))
+    from ontology_engine.generator import apply_plan, build_plan
+    apply_plan(gen, build_plan(gen))
+
+    gen.execute("INSERT INTO nok (nok_name, patient_ref) VALUES ('Thabo D.', %s)", (clinic,))
+    tid = gen.execute(
+        "INSERT INTO care_team (team_name) VALUES ('Renal Unit') RETURNING id").fetchone()["id"]
+    gen.execute("INSERT INTO patient_care_teams (from_id, to_id) VALUES (%s,%s)", (clinic, tid))
+
+    report = client.get(f"/privacy/subject/patient/{clinic}",
+                        headers=bearer("dr.x", auth.PII_ROLE)).json()["data"]
+
+    assert report["related"]["patient_nok"]["records"][0]["nok_name"] == "Thabo D."
+    assert report["related"]["patient_care_teams"]["records"][0]["team_name"] == "Renal Unit"

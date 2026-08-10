@@ -90,7 +90,11 @@ ADT_ENCOUNTER_FIELDS = {
 ADT_ENCOUNTER_LINKS = {
     "PID-3.1":  {"link": "patient_encounters", "match": "file_number"},
     "PV1-3.1":  {"link": "ward_encounters", "match": "ward_code", "optional": True},
-    "PV1-3.3":  {"link": "bed_encounters", "match": "bed_number", "optional": True},
+    # Bed numbers are only unique WITHIN a ward — bed '1' exists in every ward —
+    # so the match is scoped to the ward this same message resolved. Unscoped,
+    # the lookup would attach the encounter to an arbitrary ward's bed.
+    "PV1-3.3":  {"link": "bed_encounters", "match": "bed_number", "optional": True,
+                 "scope": {"ward_id": "ward_id"}},
 }
 
 # prescription is clinical data — special-personal — so every content field is pii
@@ -238,4 +242,13 @@ def install_adt_source(conn, api_name, config, *, adapter="hl7v2"):
                    update_mode = EXCLUDED.update_mode""",
             (source_id, ot, feed, json.dumps(natural_key), json.dumps(fields),
              json.dumps(links)))
+
+    # Validate NOW, not at the first scheduled sync. load_mapping raises on an
+    # unknown link, a match property that does not exist, a bad scope — and the
+    # moment to hear that is while an engineer is installing, not overnight at
+    # the client when the first sync runs.
+    from ontology_engine.ingest import load_mapping, load_source
+    source = load_source(conn, api_name)
+    for feed in ("patients", "encounters"):
+        load_mapping(conn, source, feed)
     return source_id

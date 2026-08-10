@@ -240,6 +240,16 @@ CREATE TABLE IF NOT EXISTS source_mapping (
 );
 ALTER TABLE source_mapping ADD COLUMN IF NOT EXISTS link_map jsonb NOT NULL DEFAULT '{}';
 ALTER TABLE source_mapping ADD COLUMN IF NOT EXISTS update_mode text NOT NULL DEFAULT 'replace';
+-- The ALTER path must carry the same CHECK as the fresh CREATE, or a tenant
+-- whose baseline predates the column accepts any text — and a typo'd mode
+-- would be interpreted by code. (Code also fail-closes; this is belt-and-braces.)
+DO $$ BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint
+                    WHERE conname = 'source_mapping_update_mode_check') THEN
+        ALTER TABLE source_mapping ADD CONSTRAINT source_mapping_update_mode_check
+            CHECK (update_mode IN ('replace','merge'));
+    END IF;
+END $$;
 
 -- PROVENANCE + IDEMPOTENCY LEDGER. One row per source record we have ever seen.
 -- (target_table, target_id) is a polymorphic soft ref, same convention as

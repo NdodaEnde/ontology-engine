@@ -25,6 +25,7 @@ import getpass
 import importlib
 import pathlib
 import sys
+import urllib.parse
 
 import psycopg
 from psycopg.rows import dict_row
@@ -58,8 +59,16 @@ def create_database(admin_url: str, name: str) -> bool:
 
 
 def tenant_url(admin_url: str, database: str) -> str:
-    head, _, _ = admin_url.rpartition("/")
-    return f"{head}/{database}"
+    """Swap the database in a DSN, PRESERVING everything else.
+
+    A naive rpartition('/') drops query parameters — and ?sslmode=require
+    silently vanishing is not a cosmetic bug: against a managed server it either
+    fails after CREATE DATABASE already succeeded (half-provisioned tenant) or
+    downgrades the connection to plaintext. It also mangles path-less URLs."""
+    parts = urllib.parse.urlsplit(admin_url)
+    if not parts.netloc:
+        raise SystemExit(f"cannot parse admin url {admin_url!r}")
+    return urllib.parse.urlunsplit(parts._replace(path=f"/{database}"))
 
 
 def apply_baseline(conn) -> None:

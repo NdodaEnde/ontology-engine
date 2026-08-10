@@ -47,7 +47,7 @@ def personal_params(conn) -> dict:
     exactly as it declares which properties are personal."""
     cur = conn.cursor(row_factory=dict_row)
     cur.execute("SELECT api_name, pii_params FROM action_type")
-    return {r["api_name"]: set(r["pii_params"] or []) for r in cur.fetchall()}
+    return {r["api_name"]: set(r["pii_params"]) for r in cur.fetchall()}
 
 
 def redact(state, personal) -> dict:
@@ -94,7 +94,7 @@ def personal_data_register(conn) -> dict:
             {"property": row["property"], "data_type": row["data_type"]})
 
     cur.execute("SELECT api_name, pii_params, side_effect FROM action_type "
-                "WHERE pii_params IS NOT NULL AND pii_params <> '[]'::jsonb")
+                "WHERE pii_params <> '[]'::jsonb")
     actions = [{"action": r["api_name"], "personal_parameters": list(r["pii_params"]),
                 "purpose": r["side_effect"]} for r in cur.fetchall()]
 
@@ -127,62 +127,75 @@ def personal_data_register(conn) -> dict:
 
 
 # --- subject access (POPIA s23 / GDPR Art. 15) -------------------------------
-def subject_access_report(conn, type_api: str, obj_id: str) -> dict:
-    """Everything held about one data subject: the record, what links to it, and
-    every change ever made to any of it.
+def _all_pages(fetch_page) -> list:
+    """Drain a paged read completely. A subject-access response is a legal
+    disclosure — a page cap that silently truncates it would be an incomplete
+    answer presented as complete, which is worse than an error."""
+    from .runtime.repository import MAX_LIMIT
 
-    This is the query a subject-access request reduces to, and it is answerable
-    only because the audit trail carries a polymorphic (target_type, target_id)
-    reference — the same soft reference that made the audit log generic makes it
-    searchable by subject."""
+    rows, offset = [], 0
+    while True:
+        page = fetch_page(MAX_LIMIT, offset)
+        rows.extend(page)
+        if len(page) < MAX_LIMIT:
+            return rows
+        offset += MAX_LIMIT
+
+
+def subject_access_report(conn, type_api: str, obj_id: str) -> dict:
+    """Everything held about one data subject: the record, every object linked
+    to it through ANY declared link — every shape, both directions — and every
+    change ever made to any of it.
+
+    Deliberately built on the same repository reads every other caller uses
+    (as the PII-cleared role: the endpoint already requires that clearance).
+    A hand-rolled variant here would silently diverge from the enforced paths
+    as they evolve — and this is the one report where silent divergence becomes
+    a legally incomplete disclosure."""
+    from .auth import PII_DB_ROLE
     from .runtime import repository as repo
 
-    cur = conn.cursor(row_factory=dict_row)
-    table = repo._object_table(cur, type_api)
-    cur.execute(f'SELECT * FROM "{table}" WHERE id::text = %s', (str(obj_id),))
-    subject = cur.fetchone()
-    if subject is None:
-        raise repo.NotFound(f"no {type_api} {obj_id}")
+    subject = repo.get_object(conn, PII_DB_ROLE, type_api, obj_id)
 
-    # Objects that point AT this one, via any declared link.
-    cur.execute(
-        """SELECT lt.api_name, lt.fk_property, lt.cardinality,
-                  t.api_name AS to_type, t.backing_table AS to_table
-             FROM link_type lt
-             JOIN object_type f ON f.id = lt.from_type
-             JOIN object_type t ON t.id = lt.to_type
-            WHERE f.api_name = %s AND lt.join_mechanism = 'fk_column'
-              AND lt.cardinality = 'one_to_many'""", (type_api,))
-    related = {}
-    targets = [(type_api, str(obj_id))]
-    for link in cur.fetchall():
-        cur.execute(
-            f'SELECT * FROM "{link["to_table"]}" WHERE "{link["fk_property"]}"::text = %s',
-            (str(obj_id),))
-        rows = cur.fetchall()
+    # Every link that touches this type, both directions, all three shapes —
+    # the same enumeration the console uses to render traversals.
+    my_links = next(
+        (t["links"] for t in repo.list_types(conn) if t["api_name"] == type_api), [])
+
+    related, targets = {}, [(type_api, str(obj_id))]
+    for link in my_links:
+        rows = _all_pages(lambda limit, offset, _l=link: repo.traverse_link(
+            conn, PII_DB_ROLE, type_api, obj_id, _l["api_name"], limit, offset))
         if rows:
-            related[link["api_name"]] = {"type": link["to_type"], "records": rows}
-            targets.extend((link["to_type"], str(r["id"])) for r in rows)
+            related[link["api_name"]] = {
+                "type": link["other_type"], "direction": link["direction"],
+                "records": rows}
+            targets.extend((link["other_type"], str(r["id"])) for r in rows)
 
-    # Every change to the subject OR anything linked to it.
-    history = []
-    for target_type, target_id in targets:
-        cur.execute(
-            "SELECT created_at, action_api_name, actor, target_type, target_id, "
-            "       before_state, after_state "
-            "FROM audit_log WHERE target_type = %s AND target_id = %s "
-            "ORDER BY created_at", (target_type, target_id))
-        history.extend(cur.fetchall())
-    history.sort(key=lambda r: r["created_at"])
+    cur = conn.cursor(row_factory=dict_row)
+
+    # Every change to the subject OR anything linked to it, one query, ordered
+    # in the database. Paired arrays because psycopg cannot compose a row-value IN.
+    type_names = [t for t, _ in targets]
+    ids = [i for _, i in targets]
+    cur.execute(
+        "SELECT created_at, action_api_name, actor, target_type, target_id, "
+        "       before_state, after_state "
+        "  FROM audit_log "
+        " WHERE (target_type, target_id) IN (SELECT * FROM unnest(%s::text[], %s::text[])) "
+        " ORDER BY created_at, id",
+        (type_names, ids))
+    history = cur.fetchall()
 
     # Where it came from — provenance is part of "what do you hold about me".
-    # Paired arrays rather than a row-value IN, which psycopg cannot compose.
-    tables = [repo._object_table(cur, t) for t, _ in targets]
-    ids = [i for _, i in targets]
+    # ingest_record references the BACKING TABLE; build the map once from the
+    # registry rather than one lookup per related row.
+    cur.execute("SELECT api_name, backing_table FROM object_type")
+    table_of = {r["api_name"]: r["backing_table"] for r in cur.fetchall()}
     cur.execute(
         "SELECT source_system, feed, target_table, first_seen, last_seen FROM ingest_record "
         "WHERE (target_table, target_id) IN (SELECT * FROM unnest(%s::text[], %s::text[]))",
-        (tables, ids))
+        ([table_of.get(t, t) for t in type_names], ids))
     provenance = cur.fetchall()
 
     return {

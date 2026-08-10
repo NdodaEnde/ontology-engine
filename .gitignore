@@ -15,3 +15,6 @@ supabase/.temp/
 # Deployment secrets and local state — never commit
 deploy/.env
 deploy/backups/
+
+# MS Office transient lock files
+~$*

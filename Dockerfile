@@ -22,6 +22,11 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY ontology_engine/ ./ontology_engine/
 COPY packs/ ./packs/
 COPY db/ ./db/
+# scripts/ ships in the image so tenant provisioning can run INSIDE the compose
+# network — the stack deliberately publishes no Postgres port, so the host
+# cannot reach the database and `docker compose run api python scripts/...` is
+# the supported onboarding path.
+COPY scripts/ ./scripts/
 
 # Run unprivileged. Nothing here needs to write to the filesystem.
 RUN useradd --create-home --uid 10001 ontology

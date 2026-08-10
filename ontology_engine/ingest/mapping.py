@@ -13,10 +13,9 @@ import decimal
 import json
 import re
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from psycopg import sql
-
 from psycopg.rows import dict_row
 
 from ..errors import RecordRejected, UnknownSource
@@ -44,8 +43,15 @@ class LinkResolution:
     fk_column: str            # the generated FK column on THIS object's table
     target_table: str         # where to look the related object up
     match_column: str         # which column of the target to match on
+    match_type: str           # its registry data_type — compare natively, keep the index
     link: str
     optional: bool = False
+    # {target column: fk_column of an earlier link in this map}. Constrains the
+    # match to rows already related to something this record resolved — e.g. a
+    # bed matched within the record's ward. Without a scope, a match column that
+    # is only unique per-parent (bed '1' exists in every ward) silently attaches
+    # to an arbitrary parent's row.
+    scope: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -57,11 +63,7 @@ class Mapping:
     field_map: dict           # {source field: property api_name}
     properties: dict          # {property api_name: (data_type, required)}
     update_mode: str = "replace"   # 'replace' for full exports, 'merge' for event streams
-    links: list = None        # [LinkResolution, ...]
-
-    def __post_init__(self):
-        if self.links is None:
-            self.links = []
+    links: list = field(default_factory=list)   # [LinkResolution, ...]
 
 
 def load_source(conn, api_name: str) -> SourceSystem:
@@ -116,6 +118,15 @@ def load_mapping(conn, source: SourceSystem, feed: str) -> Mapping:
             f"mapping for {feed!r} leaves required propert(ies) "
             f"{sorted(unmapped_required)} on {row['object_type']} unmapped")
 
+    # Fail closed in code, not only in the CHECK constraint: a tenant whose
+    # baseline predates the constraint (the ALTER path) can hold any text here,
+    # and _update_object treating a typo as merge would quietly stop clearing
+    # values on a full-export feed.
+    if row["update_mode"] not in ("replace", "merge"):
+        raise UnknownSource(
+            f"mapping for {feed!r} has update_mode {row['update_mode']!r}; "
+            "must be 'replace' or 'merge'")
+
     return Mapping(
         feed=row["feed"], object_type=row["object_type"], backing_table=row["backing_table"],
         natural_key=list(row["natural_key"]), field_map=dict(row["field_map"]),
@@ -168,9 +179,10 @@ def _load_links(cur, link_map: dict, object_type_id, object_type_name) -> list:
                 f"so the key lives on the other side — map it from that feed instead")
 
         cur.execute(
-            "SELECT 1 FROM property p JOIN object_type o ON o.id = p.object_type_id "
+            "SELECT p.data_type FROM property p JOIN object_type o ON o.id = p.object_type_id "
             "WHERE o.backing_table = %s AND p.api_name = %s", (target_table, spec["match"]))
-        if cur.fetchone() is None:
+        match = cur.fetchone()
+        if match is None:
             raise UnknownSource(
                 f"link_map[{source_field!r}] matches on {spec['match']!r}, which is not "
                 f"a property of {target_name!r}")
@@ -178,18 +190,72 @@ def _load_links(cur, link_map: dict, object_type_id, object_type_name) -> list:
         out.append(LinkResolution(
             source_field=source_field, fk_column=link["fk_property"],
             target_table=target_table, match_column=spec["match"],
-            link=spec["link"], optional=bool(spec.get("optional"))))
-    return out
+            match_type=match["data_type"],
+            link=spec["link"], optional=bool(spec.get("optional")),
+            scope=dict(spec.get("scope") or {})))
+
+    _validate_scopes(cur, out)
+    # Unscoped links resolve first, so a scoped link can constrain on their
+    # results. Declaration order cannot be trusted for this — link_map is jsonb,
+    # and jsonb does not preserve key order.
+    return sorted(out, key=lambda l: bool(l.scope))
 
 
-def resolve_links(cur, raw: dict, mapping: Mapping) -> dict:
-    """{fk_column: related object id} for one source record.
+def _validate_scopes(cur, links) -> None:
+    """A scope constrains a match to rows already related to something this
+    record resolved. Both ends are validated here, before the run:
 
-    An unresolved link is REJECTED rather than silently nulled: a link that
-    quietly fails to resolve produces an ontology full of orphans that still
-    looks like it imported cleanly. Declare "optional": true where a missing
-    relationship is genuinely expected."""
-    resolved = {}
+      the KEY must be a real column on the target table (checked against the
+      live schema, because FK columns are generator output, not properties);
+      the VALUE must be the fk_column of another, unscoped link in this map,
+      or the constraint could never have a value to constrain with."""
+    fk_columns = {l.fk_column for l in links}
+    for link in links:
+        for target_col, source_fk in link.scope.items():
+            if source_fk not in fk_columns or source_fk == link.fk_column:
+                raise UnknownSource(
+                    f"link {link.link!r} scope {target_col!r} references {source_fk!r}, "
+                    "which is not the fk column of another link in this mapping")
+            if any(l.fk_column == source_fk and l.scope for l in links):
+                raise UnknownSource(
+                    f"link {link.link!r} scope references {source_fk!r}, which is itself "
+                    "scoped — chains are not supported; scope on an unscoped link")
+            cur.execute(
+                "SELECT 1 FROM information_schema.columns "
+                "WHERE table_schema='public' AND table_name=%s AND column_name=%s",
+                (link.target_table, target_col))
+            if cur.fetchone() is None:
+                raise UnknownSource(
+                    f"link {link.link!r} scope names {target_col!r}, which is not a "
+                    f"column of {link.target_table!r} — has the generator run?")
+
+
+def resolve_links(cur, raw: dict, mapping: Mapping, cache: dict = None) -> tuple:
+    """Resolve this record's links. Returns (resolved, authoritative):
+
+        resolved       {fk_column: related id or None}
+        authoritative  the fk_columns whose source field was PRESENT in this
+                       record — the message actually said something about them
+
+    The distinction is what merge mode needs to be correct. A field ABSENT from
+    a partial message (an A03 with no ward) means "no statement" — merge keeps
+    the old value. A field PRESENT but unresolvable means "the location moved,
+    to somewhere we cannot identify" — and keeping the OLD value would leave the
+    encounter attributed to a ward the patient has left, silently overcounting
+    it. Present-but-unresolvable therefore writes the None even under merge.
+
+    Failure modes, all rejected rather than guessed:
+      required link, field empty or no match  -> reject (feed order, usually)
+      AMBIGUOUS match                         -> reject, even when optional —
+        picking fetchone()'s arbitrary row would attach the record to the wrong
+        parent with no error, which is worse than no attachment at all.
+
+    `cache` (optional, per-run) short-circuits repeated lookups: a feed's link
+    values repeat heavily (a hospital has few wards), and source data is read
+    once per run, so hits cannot go stale within the run."""
+    resolved: dict = {}
+    authoritative: set = set()
+
     for link in mapping.links:
         value = raw.get(link.source_field)
         if isinstance(value, str):
@@ -197,25 +263,72 @@ def resolve_links(cur, raw: dict, mapping: Mapping) -> dict:
 
         if value in (None, ""):
             if link.optional:
-                resolved[link.fk_column] = None
+                resolved[link.fk_column] = None      # no statement made
                 continue
             raise RecordRejected(
                 f"link {link.link!r}: source field {link.source_field!r} is empty")
 
-        cur.execute(
-            sql.SQL("SELECT id FROM {} WHERE {}::text = %s").format(
-                sql.Identifier(link.target_table), sql.Identifier(link.match_column)),
-            (str(value),))
-        row = cur.fetchone()
-        if row is None:
+        authoritative.add(link.fk_column)
+
+        # A scope whose anchor did not resolve cannot constrain anything.
+        scope_values, scope_failed = {}, False
+        for target_col, source_fk in link.scope.items():
+            anchor = resolved.get(source_fk)
+            if anchor is None:
+                scope_failed = True
+                break
+            scope_values[target_col] = anchor
+        if scope_failed:
             if link.optional:
                 resolved[link.fk_column] = None
                 continue
             raise RecordRejected(
+                f"link {link.link!r}: scoped on {sorted(link.scope.values())} "
+                "which did not resolve for this record")
+
+        # Coerce to the match column's declared type and compare natively —
+        # casting the COLUMN to text would defeat the index the registry
+        # declared for exactly this lookup.
+        typed = coerce(value, link.match_type, link.source_field)
+
+        cache_key = (link.target_table, link.match_column, str(typed),
+                     tuple(sorted((k, str(v)) for k, v in scope_values.items())))
+        if cache is not None and cache_key in cache:
+            hit = cache[cache_key]
+        else:
+            conditions = [sql.SQL("{} = %s").format(sql.Identifier(link.match_column))]
+            params = [typed]
+            for target_col, anchor in sorted(scope_values.items()):
+                conditions.append(sql.SQL("{} = %s").format(sql.Identifier(target_col)))
+                params.append(anchor)
+            cur.execute(
+                sql.SQL("SELECT id FROM {} WHERE {} LIMIT 2").format(
+                    sql.Identifier(link.target_table),
+                    sql.SQL(" AND ").join(conditions)),
+                params)
+            rows = cur.fetchall()
+            hit = ("ambiguous" if len(rows) > 1
+                   else rows[0]["id"] if rows else None)
+            if cache is not None:
+                cache[cache_key] = hit
+
+        if hit == "ambiguous":
+            scope_note = (f" within {sorted(scope_values)}" if scope_values else "")
+            raise RecordRejected(
+                f"link {link.link!r}: {link.match_column} = {value!r} matches more "
+                f"than one {link.target_table}{scope_note} — the match is ambiguous, "
+                "so attaching would pick an arbitrary row; scope the link or use a "
+                "unique match column")
+        if hit is None:
+            if link.optional:
+                resolved[link.fk_column] = None      # asserted, but unidentifiable
+                continue
+            raise RecordRejected(
                 f"link {link.link!r}: no {link.target_table} with "
                 f"{link.match_column} = {value!r} — is that feed ingested first?")
-        resolved[link.fk_column] = row["id"]
-    return resolved
+        resolved[link.fk_column] = hit
+
+    return resolved, authoritative
 
 
 # --- coercion ----------------------------------------------------------------

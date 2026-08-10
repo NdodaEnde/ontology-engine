@@ -80,16 +80,22 @@ def _insert_object(cur, table, mapped):
     return cur.fetchone()["id"]
 
 
-def _update_object(cur, table, target_id, mapped, update_mode="replace"):
+def _update_object(cur, table, target_id, mapped, update_mode="replace", force=frozenset()):
     """replace: write every mapped field, including the ones that became None —
     a value cleared in a FULL EXPORT must clear here too, or the ontology keeps
     asserting something the source no longer says.
 
     merge: skip the empty ones. Correct for EVENT STREAMS, where each message is
     a partial view of the object. An HL7 A03 discharge carries no admit time,
-    and replacing would blank the admission it is completing."""
+    and replacing would blank the admission it is completing.
+
+    `force` columns are written even when None under merge. These are link
+    resolutions whose source field WAS present in the message — "the patient
+    moved, to a ward we cannot identify" — where keeping the old value would
+    leave the record attributed to a parent it has left. Absent-from-message
+    and asserted-but-unresolvable must not collapse into the same behaviour."""
     columns = {k: v for k, v in mapped.items()
-               if update_mode == "replace" or v is not None}
+               if update_mode == "replace" or v is not None or k in force}
     if not columns:
         return 1                       # nothing new to say; the row still exists
     stmt = sql.SQL("UPDATE {} SET {} WHERE id::text = %s").format(
@@ -109,9 +115,9 @@ def _existing(cur, source, feed, natural_key):
     return cur.fetchone()
 
 
-def _upsert(conn, source, mapping, mapped, natural_key, digest, dry_run):
+def _upsert(cur, source, mapping, mapped, natural_key, digest, dry_run,
+            authoritative=frozenset()):
     """Return one of: inserted | updated | unchanged."""
-    cur = conn.cursor(row_factory=dict_row)
     prior = _existing(cur, source.api_name, mapping.feed, natural_key)
 
     if prior and prior["source_hash"] == digest:
@@ -127,7 +133,7 @@ def _upsert(conn, source, mapping, mapped, natural_key, digest, dry_run):
         # out from under us. Fall through to a fresh insert rather than
         # reporting a silent no-op update.
         if _update_object(cur, mapping.backing_table, prior["target_id"], mapped,
-                          mapping.update_mode):
+                          mapping.update_mode, force=authoritative):
             cur.execute(
                 "UPDATE ingest_record SET source_hash=%s, last_seen=now() WHERE id=%s",
                 (digest, prior["id"]))
@@ -162,6 +168,11 @@ def sync(conn, source_api_name: str, feed: str, *, dry_run: bool = False) -> dic
 
     run_id = _start_run(conn, source_api_name, feed)
     counts = dict.fromkeys(COUNT_KEYS, 0)
+    # One cursor for the whole run, and a per-run lookup cache: a feed's link
+    # values repeat heavily (a hospital has a handful of wards), and source data
+    # is read once per run, so cache hits cannot go stale within it.
+    cur = conn.cursor(row_factory=dict_row)
+    link_cache: dict = {}
 
     try:
         for raw in adapter.read(source.config, feed):
@@ -175,10 +186,11 @@ def sync(conn, source_api_name: str, feed: str, *, dry_run: bool = False) -> dic
                     natural_key = natural_key_of(mapped, mapping)
                     # Resolved FKs are folded in BEFORE hashing, so a record
                     # re-pointed at a different parent counts as changed.
-                    mapped.update(resolve_links(
-                        conn.cursor(row_factory=dict_row), raw, mapping))
-                    outcome = _upsert(conn, source, mapping, mapped,
-                                      natural_key, _hash(mapped), dry_run)
+                    resolved, authoritative = resolve_links(cur, raw, mapping, link_cache)
+                    mapped.update(resolved)
+                    outcome = _upsert(cur, source, mapping, mapped,
+                                      natural_key, _hash(mapped), dry_run,
+                                      authoritative)
                 counts[outcome] += 1
             except RecordRejected as e:
                 _reject(conn, run_id, source_api_name, feed, natural_key, raw, str(e))

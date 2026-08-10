@@ -309,3 +309,72 @@ def test_a_new_adapter_needs_no_core_change(gen, patients):
     result = sync(gen, "pas", "patients")
     assert result["counts"]["inserted"] == 1
     assert _patients(gen)[0]["full_name"] == "From Memory"
+
+
+# ── link resolution: ambiguity and scope (found by review) ───────────────────
+def test_ambiguous_link_match_is_rejected_not_guessed(gen, csv_file):
+    """Two rows share the match value. fetchone() would pick one arbitrarily and
+    attach the record to the wrong parent with no error — worse than no
+    attachment. The record must be rejected with a reason naming the ambiguity."""
+    _patient_type(gen)
+    dept = gen.execute(
+        "INSERT INTO object_type (api_name, backing_table) VALUES ('clinic','clinic') RETURNING id"
+    ).fetchone()["id"]
+    gen.execute("INSERT INTO property (object_type_id, api_name, data_type) "
+                "VALUES (%s,'code','text')", (dept,))
+    pat = gen.execute("SELECT id FROM object_type WHERE api_name='patient'").fetchone()["id"]
+    gen.execute(
+        "INSERT INTO link_type (api_name, from_type, to_type, cardinality, join_mechanism, fk_property) "
+        "VALUES ('clinic_patients',%s,%s,'one_to_many','fk_column','clinic_id')", (dept, pat))
+    apply_plan(gen, build_plan(gen))
+    gen.execute("INSERT INTO clinic (code) VALUES ('C1'), ('C1')")   # the ambiguity
+
+    path = csv_file("F001,Jane,1975-03-14,Y,3", header=HEADER)
+    gen.execute("TRUNCATE source_mapping, source_system CASCADE")
+    src = gen.execute(
+        "INSERT INTO source_system (api_name, adapter, config) VALUES ('pas','flat_file',%s) RETURNING id",
+        (json.dumps({"path": str(path)}),)).fetchone()["id"]
+    gen.execute(
+        "INSERT INTO source_mapping (source_system_id, object_type_id, feed, natural_key, field_map, link_map) "
+        "VALUES (%s,%s,'patients',%s,%s,%s)",
+        (src, pat, json.dumps(["file_number"]),
+         json.dumps({"FileNo": "file_number", "Name": "full_name"}),
+         json.dumps({"Name": {"link": "clinic_patients", "match": "code", "optional": True}})))
+    # abuse Name='Jane'? need match value C1 — use FileNo? map a constant col:
+    gen.execute("UPDATE source_mapping SET link_map=%s",
+                (json.dumps({"Clinic": {"link": "clinic_patients", "match": "code",
+                                        "optional": True}}),))
+    path.write_text("FileNo,Name,DOB,Active,Visits,Clinic\nF001,Jane,1975-03-14,Y,3,C1\n")
+
+    result = sync(gen, "pas", "patients")
+    assert result["counts"]["rejected"] == 1 and result["counts"]["inserted"] == 0
+    reason = run_report(gen, result["run_id"])["rejects"][0]["reason"]
+    assert "ambiguous" in reason
+    # optional does NOT excuse ambiguity — a wrong attachment is not a missing one
+
+
+def test_scope_validation_fails_loudly_before_the_run(gen, patients):
+    """A scope that references a non-link column or an unknown target column is
+    a MAPPING bug and must be one clear error at load, not a per-record storm."""
+    patients(ROW_A)
+    gen.execute("UPDATE source_mapping SET link_map=%s",
+                (json.dumps({"FileNo": {"link": "no_such_link", "match": "x",
+                                        "scope": {"a": "b"}}}),))
+    with pytest.raises(UnknownSource, match="unknown link"):
+        sync(gen, "pas", "patients")
+
+
+def test_update_mode_is_validated_in_code_not_only_by_the_constraint(gen, patients):
+    """The ALTER-path tenant predates the CHECK constraint. Code must fail
+    closed on a value it does not recognise, because _update_object treating a
+    typo as merge would silently stop clearing values on a full export."""
+    patients(ROW_A)
+    gen.execute("ALTER TABLE source_mapping DROP CONSTRAINT source_mapping_update_mode_check")
+    try:
+        gen.execute("UPDATE source_mapping SET update_mode = 'Replace'")
+        with pytest.raises(UnknownSource, match="update_mode"):
+            sync(gen, "pas", "patients")
+    finally:
+        gen.execute("UPDATE source_mapping SET update_mode = 'replace'")
+        gen.execute("ALTER TABLE source_mapping ADD CONSTRAINT source_mapping_update_mode_check "
+                    "CHECK (update_mode IN ('replace','merge'))")

@@ -253,3 +253,60 @@ def test_link_to_a_property_that_does_not_exist_fails_loudly(clinix, gen):
                 (json.dumps({"PID-3.1": {"link": "patient_encounters", "match": "nope"}}), src))
     with pytest.raises(UnknownSource, match="not a property"):
         sync(gen, "clinix_pas", "encounters")
+
+
+# ── review fixes: bed ambiguity, stale transfers, install validation ─────────
+def test_same_bed_number_in_two_wards_resolves_to_the_right_ward(clinix, gen):
+    """Bed numbers are only unique within a ward. The link is scoped by the ward
+    the same message resolved, so bed '1' in WARD3 and bed '1' in ICU cannot be
+    confused — unscoped, fetchone() would pick arbitrarily and per-bed occupancy
+    would be silently wrong."""
+    ward3 = gen.execute("SELECT id FROM ward WHERE ward_code='WARD3'").fetchone()["id"]
+    icu = gen.execute("SELECT id FROM ward WHERE ward_code='ICU'").fetchone()["id"]
+    for ward in (ward3, icu):
+        gen.execute("INSERT INTO bed (bed_number, ward_id, active) VALUES ('1',%s,true)", (ward,))
+
+    admit = "\r".join([
+        msh("ADT^A01", "M9", "20240320080000"),
+        "PID|1||F009^^^CLINIX^MR||MTHEMBU^ZANELE||19900101|F",
+        pv1({1: "1", 2: "I", 3: "WARD3^1^1", 10: "SUR", 19: "V990",
+             44: "20240320080000"}),
+    ]) + "\r"
+    clinix(admit)
+    sync(gen, "clinix_pas", "patients")
+    result = sync(gen, "clinix_pas", "encounters")
+
+    assert result["counts"]["inserted"] == 1
+    enc = gen.execute("SELECT * FROM encounter WHERE encounter_number='V990'").fetchone()
+    bed = gen.execute("SELECT * FROM bed WHERE id = %s", (enc["bed_id"],)).fetchone()
+    assert bed["ward_id"] == ward3, "attached to the wrong ward's bed"
+
+
+def test_transfer_to_unknown_ward_clears_the_stale_ward(clinix, gen):
+    """The message ASSERTED a location we cannot identify. Keeping the old ward
+    would leave the encounter attributed to a ward the patient has left —
+    occupancy silently overcounts. NULL ('we do not know where they are') is the
+    honest answer, and it must not depend on message arrival order."""
+    clinix(ADMIT)
+    sync(gen, "clinix_pas", "patients")
+    sync(gen, "clinix_pas", "encounters")
+    ward3 = gen.execute("SELECT id FROM ward WHERE ward_code='WARD3'").fetchone()["id"]
+    assert _encounters(gen)[0]["ward_id"] == ward3
+
+    unknown = TRANSFER.replace("ICU^12^12B^CLINIX", "NEWWARD^9^9A^CLINIX")
+    clinix(unknown)
+    sync(gen, "clinix_pas", "encounters")
+
+    enc = _encounters(gen)[0]
+    assert enc["ward_id"] is None, "kept the stale ward after a transfer away from it"
+    # ...while a field genuinely ABSENT from the message still merges (admit
+    # time survives, because the A02 makes no statement about it)
+    assert enc["admitted_at"] is not None
+
+
+def test_install_adt_source_validates_at_install_not_overnight(clinix, gen):
+    """A broken declaration must fail while an engineer is watching the install,
+    not at the first scheduled sync at the client."""
+    gen.execute("DELETE FROM link_type WHERE api_name = 'ward_encounters'")
+    with pytest.raises(UnknownSource, match="ward_encounters"):
+        pack.install_adt_source(gen, "clinix_pas2", {"path": "/tmp/nowhere.hl7"})

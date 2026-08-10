@@ -62,7 +62,11 @@ services:
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped
-    depends_on: [api]
+    depends_on:
+      api:
+        # The image ships its own HEALTHCHECK against /health; gate on it so
+        # caddy never fronts an api that has not actually come up.
+        condition: service_healthy
     ports:
       - "80:80"
       - "443:443"

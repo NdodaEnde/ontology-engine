@@ -57,9 +57,17 @@ image could reach the wrong hospital.
 
 ### Onboarding a client
 
+`deploy.sh` provisions the tenant named in `.env` automatically on every run
+(idempotent, so it doubles as the per-tenant upgrade step). To provision a
+FURTHER tenant, or to create the first user, run the script **inside the compose
+network** — the stack deliberately publishes no Postgres port, so from the host
+shell every `localhost:5432` command gets connection-refused by design:
+
 ```bash
-python scripts/provision_tenant.py \
-    --admin-url postgresql://postgres:…@localhost:5432/postgres \
+cd deploy
+docker compose run --rm --no-deps -e OE_ENV=development api \
+  python scripts/provision_tenant.py \
+    --admin-url postgresql://postgres:$POSTGRES_PASSWORD@postgres:5432/postgres \
     --database clinix \
     --pack packs.healthcare \
     --user luzuko --roles pii_cleared,approver
@@ -67,7 +75,8 @@ python scripts/provision_tenant.py \
 
 Creates the database, applies the baseline fixtures, loads the pack, runs the
 generator, and creates the first user. **Idempotent** — re-running is also the
-single-tenant upgrade path.
+single-tenant upgrade path. (On a dev machine with its own Postgres, the script
+also runs directly from the repo with a reachable `--admin-url`.)
 
 ### Backups
 
@@ -107,13 +116,21 @@ Take a backup before any migration whose plan contains a `destructive` or
 
 Per-tenant, because tenancy is per-database.
 
+All through `docker compose exec`, because Postgres is not reachable from the
+host — that is the point of the topology, and it means the restore drill must
+be rehearsed with THESE commands, not the bare-metal ones:
+
 ```bash
-# Backup — schema and data, custom format so restore can be selective.
-pg_dump --format=custom --file=tenant-$(date +%F).dump "$DATABASE_URL"
+cd deploy
+# Backup — custom format so restore can be selective. (backup.sh does this
+# nightly; this is the manual form.)
+docker compose exec postgres pg_dump -U postgres --format=custom \
+    -d "$OE_TENANT_DB" -f /backups/manual-$(date +%F).dump
 
 # Restore into a NEW database, never over a live one.
-createdb tenant_restore
-pg_restore --dbname=tenant_restore --no-owner tenant-2026-08-06.dump
+docker compose exec postgres createdb -U postgres tenant_restore
+docker compose exec postgres pg_restore -U postgres --dbname=tenant_restore \
+    --no-owner /backups/manual-2026-08-06.dump
 ```
 
 **A backup you have not restored is not a backup.** Restore one into a scratch
@@ -162,6 +179,8 @@ Honest list; none of it is hidden behind a "TODO" in code.
   Prometheus surface yet.
 - **No password reset or rotation flow**, and no password-strength rule.
 - **No refresh tokens** — a 12h token expires and the user logs in again.
-- **No automated backup schedule** — the commands above are manual.
+- **Backups are automated only once the cron entry is installed** — deploy/backup.sh
+  exists but nothing installs its crontab line for you, and it writes to the SAME
+  machine; off-machine copy is still manual.
 - **No TLS termination in the container.** Run it behind a proxy that does TLS;
   bearer tokens over plaintext are bearer tokens given away.
