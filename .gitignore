@@ -18,3 +18,14 @@ deploy/backups/
 
 # MS Office transient lock files
 ~$*
+
+# Marketing / commercial documents do not belong in the engine repo. Root-level
+# patterns only, so pack data files etc. are unaffected. Already-tracked files
+# (Ontology_Engine_Build_Spec.docx — the build spec) stay tracked regardless.
+/*.pdf
+/*.docx
+/*.xlsx
+/*.png
+/*.html
+docs/*.pdf
+docs/*.docx
