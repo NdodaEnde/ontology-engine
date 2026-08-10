@@ -25,19 +25,19 @@ from ontology_engine.ingest.pipeline import run_report
 
 # A realistic ADT^A01 admit. Segments terminated with \r, as the spec requires.
 ADT_A01 = (
-    "MSH|^~\\&|PAS|MILPARK|ONTOLOGY|MEDICDATA|20240314093000||ADT^A01|MSG00001|P|2.5\r"
+    "MSH|^~\\&|PAS|MILPARK|ONTOLOGY|PROGNOLABS|20240314093000||ADT^A01|MSG00001|P|2.5\r"
     "EVN|A01|20240314093000\r"
     "PID|1||F001^^^MILPARK^MR||DLAMINI^JANE^M||19750314|F|||12 MAIN ST^^JOHANNESBURG^GP^2001||0821234567\r"
     "PV1|1|I|WARD3^301^1|||||||SUR||||||||V001\r"
 )
 
 ADT_A08 = (
-    "MSH|^~\\&|PAS|MILPARK|ONTOLOGY|MEDICDATA|20240315101500||ADT^A08|MSG00002|P|2.5\r"
+    "MSH|^~\\&|PAS|MILPARK|ONTOLOGY|PROGNOLABS|20240315101500||ADT^A08|MSG00002|P|2.5\r"
     "PID|1||F002^^^MILPARK^MR||NCUBE^SIPHO^T||19801102|M|||5 OAK AVE^^DURBAN^KZN^4001\r"
 )
 
 ORU_TWO_RESULTS = (
-    "MSH|^~\\&|LAB|MILPARK|ONTOLOGY|MEDICDATA|20240316080000||ORU^R01|MSG00003|P|2.5\r"
+    "MSH|^~\\&|LAB|MILPARK|ONTOLOGY|PROGNOLABS|20240316080000||ORU^R01|MSG00003|P|2.5\r"
     "PID|1||F001^^^MILPARK^MR||DLAMINI^JANE^M||19750314|F\r"
     "OBR|1||LAB123|FBC^Full Blood Count\r"
     "OBX|1|NM|HB^Haemoglobin||12.4|g/dL|12.0-15.0|N|||F\r"
@@ -70,7 +70,7 @@ def test_ordinary_segments_are_not_offset():
 def test_separators_come_from_msh_not_from_assumption():
     """An interface using non-default encoding characters must still parse."""
     exotic = (
-        "MSH!@~\\&!PAS!MILPARK!ONTOLOGY!MEDICDATA!20240314093000!!ADT@A01!MSG9!P!2.5\r"
+        "MSH!@~\\&!PAS!MILPARK!ONTOLOGY!PROGNOLABS!20240314093000!!ADT@A01!MSG9!P!2.5\r"
         "PID!1!!F009@@@MILPARK@MR!!SMITH@JOHN\r"
     )
     flat, _ = parse_message(exotic.strip().split("\r"))

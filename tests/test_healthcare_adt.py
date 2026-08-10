@@ -35,7 +35,7 @@ def pv1(fields: dict) -> str:
 
 
 def msh(event: str, control: str, when: str) -> str:
-    return (f"MSH|^~\\&|PAS|CLINIX|ONTOLOGY|MEDICDATA|{when}||{event}|{control}|P|2.5")
+    return (f"MSH|^~\\&|PAS|CLINIX|ONTOLOGY|PROGNOLABS|{when}||{event}|{control}|P|2.5")
 
 
 # One visit (V900): admitted to Ward 3 bed 301A, transferred to ICU, discharged.

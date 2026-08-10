@@ -13,7 +13,7 @@ Under POPIA (Act 4 of 2013):
 | Role | Who | Meaning |
 |---|---|---|
 | **Responsible party** | **The client** (e.g. the hospital) | Determines why and how personal information is processed. Owns the lawful basis, the retention policy, and the relationship with the data subject. |
-| **Operator** | **MedicData / Progno Labs** | Processes on the responsible party's behalf and on their instruction only (s21). |
+| **Operator** | **Progno Labs** | Processes on the responsible party's behalf and on their instruction only (s21). |
 | **Data subject** | The patient | |
 
 The client remains the responsible party throughout. We never determine the

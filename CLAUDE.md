@@ -1,7 +1,7 @@
 # Ontology Engine — Project Rules
 
 > One-line description: A horizontal, registry-plus-generated-tables ontology
-> engine (MedicData) — core is pure mechanism, vertical packs are pure
+> engine (Progno Labs) — core is pure mechanism, vertical packs are pure
 > declaration. This repo currently holds the action engine (write side) module.
 
 ## Workflow: task → verify → next (NON-NEGOTIABLE)
