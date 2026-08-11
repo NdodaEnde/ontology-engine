@@ -30,11 +30,12 @@ Users (password `demo-password` for all):
 | `dr.mbeki` | clinician | proposes prescriptions |
 | `dr.pillay` | pharmacist | approves them |
 
-**Keep a second terminal open** with this typed and waiting — it is beat 2's
-live moment:
+**Before anyone arrives, run this in a second terminal** — it pauses and
+waits, so beat 2's live moment is a single press of Enter:
 
 ```bash
 ./.venv/bin/python scripts/demo_seed.py --day2
+# "Ready. Press Enter when the room is watching, to deliver tonight's feed ▶"
 ```
 
 **Reset between runs:** re-run step 2 (`--day1`), then restart the server
@@ -95,9 +96,9 @@ the **=** box type `V1003`, click **Load** — one row remains. Click its blue
 Surgical Ward 3. Now — it's the next morning, and the overnight feed
 arrives."*
 
-**Do:** in your second terminal, run the waiting command
-(`demo_seed.py --day2`). Back in the console: click **Load** again, click the
-**id**, click the ward link — **Intensive Care**.
+**Do:** switch to the waiting terminal and **press Enter**. Back in the
+console: click **Load** again, click the **id**, click the ward link —
+**Intensive Care**.
 
 **Say:** *"Same patient, same query — Intensive Care. The transfer was one
 message in last night's feed; nobody typed anything. Clear the filter and load

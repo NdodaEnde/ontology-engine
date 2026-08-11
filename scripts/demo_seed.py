@@ -226,6 +226,12 @@ def main():
         return
 
     if args.day2:
+        # Launch this BEFORE the demo starts; it waits so the mid-demo action
+        # is one keypress in a window that's already open. (Non-interactive
+        # runs — pipes, scripts — skip the pause.)
+        if sys.stdin.isatty():
+            input("Ready. Press Enter when the room is watching, to deliver "
+                  "tonight's feed ▶ ")
         print("Tonight's feed arrives (transfer + two discharges):")
         HL7_PATH.write_text(adt_messages(include_day2=True))
         for feed in ("patients", "encounters"):
