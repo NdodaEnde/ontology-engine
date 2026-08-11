@@ -1,0 +1,172 @@
+# The hospital demo — practice script
+
+Twelve minutes, six beats, one laptop, no internet needed. The stage is six
+patients admitted through a real HL7 feed, one of whom deteriorated and moved
+to ICU. Everything shown is enforced by the engine — nothing is mocked.
+
+## Before every practice run (and before the real thing)
+
+```bash
+# 1. Postgres up (needs Docker Desktop running)
+supabase start
+
+# 2. Build the stage — safe to re-run any time; it resets everything
+export DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres
+./.venv/bin/python scripts/demo_seed.py
+
+# 3. Serve
+export OE_JWT_SECRET=demo-secret OE_PACKS=packs.healthcare.functions
+./.venv/bin/python -m uvicorn ontology_engine.runtime.app:app --port 8077
+```
+
+Open **http://127.0.0.1:8077/console**. Browser zoom 125%. Do-not-disturb on.
+Users (password `demo-password` for all):
+
+| user | is | in the demo |
+|---|---|---|
+| `clerk` | no roles | the analyst — operations, no identities |
+| `dr.mbeki` | clinician | proposes prescriptions |
+| `dr.pillay` | pharmacist | approves them |
+
+**Reset between runs:** re-run step 2. Ten seconds, clean stage.
+
+---
+
+## The script
+
+### Beat 1 — "This is your hospital, an hour after connecting" *(2 min)*
+
+**Do:** sign in as `clerk`. Objects tab → type `encounter`.
+
+**Say:** *"This came straight off an HL7 feed — the same messages your patient
+admin system already sends. Six admissions across three wards: who's in, when
+they arrived, elective or emergency, which ward, which bed. This is the data
+your bed model needs — and notice what's NOT here."*
+
+**Do:** switch type to `patient`.
+
+**Say:** *"This user is an analyst. File number and sex — that's all. Names,
+ID numbers, dates of birth: masked. Not hidden by the screen — withheld by the
+database itself. Your analyst can compute occupancy for the whole hospital
+without ever being able to see whose admissions they are. That's the POPIA
+conversation, mostly over before it starts."*
+
+### Beat 2 — the transfer *(2 min)*
+
+**Do:** back to `encounter`, filter `encounter_number` = `V1003`, click its id,
+then the **ward_encounters → ward** button.
+
+**Say:** *"This patient came into Surgical Ward 3 on the 5th, deteriorated, and
+was moved to ICU on the 7th — and the model knows it. A stay that crosses wards
+is counted in each ward it touched. Spreadsheets built on admission and
+discharge dates attribute all of it to the first ward — that's one of the ways
+averages models drift from reality."*
+
+### Beat 3 — same screen, different clearance *(1.5 min)*
+
+**Do:** sign out. Sign in as `dr.pillay`. Objects → `patient`.
+
+**Say:** *"Same screen, same query — but this is a clinician with PII
+clearance, so now there are names and ID numbers. Nobody chose this in the app.
+Clearance is a role granted to the person, resolved by the database on every
+single request. Revoke it, and it's gone on their very next click — not when
+their session expires."*
+
+### Beat 4 — the approval gate *(3 min)*
+
+**Do:** still `dr.pillay` → Proposals tab. Two pending prescriptions.
+
+**Say:** *"Prescribing here is a governed decision. Dr Mbeki proposed these —
+nothing has been written yet. A proposal is a request, not a change."*
+
+**Do:** sign out, sign in as `clerk`, Proposals, click **approve**. → red error.
+
+**Say:** *"The clerk can't approve — no pharmacist role."*
+
+**Do:** sign in as `dr.mbeki`, approve the same one. → red error.
+
+**Say:** *"And the doctor who proposed it can't approve it either — separation
+of duties, enforced in the engine, not in the screen. No one marks their own
+homework."*
+
+**Do:** sign in as `dr.pillay`, approve it. → green: executed.
+
+**Say:** *"The pharmacist approves — and in that one transaction the drug was
+resolved to its NAPPI code, the diagnosis validated, the prescription written,
+and the audit record committed. All of it together, or none of it."*
+
+### Beat 5 — the audit trail *(2 min)*
+
+**Do:** Audit tab (still `dr.pillay`).
+
+**Say:** *"Who did what, when, what it was before, what it was after — and it
+cannot be edited afterwards, not even by us; the database refuses. Filter by
+one patient and you have 'everything that ever touched this record' — which is
+exactly what a POPIA subject-access request asks for."*
+
+**Do:** sign back in as `clerk`, Audit tab, point at `[redacted]` in the row.
+
+**Say:** *"And even the audit trail respects clearance — the clerk sees THAT a
+prescription changed, but the clinical detail is redacted. Same record, same
+trail, different clearance."*
+
+### Beat 6 — close *(1 min)*
+
+**Say:** *"So that's the platform: your data, read-only, connected into one
+model; access decided by the database; every change approved and audited. For
+the pilot we point exactly this at your admissions history and answer the bed
+question — eight weeks from the day the extract arrives."*
+
+Stop. Ask: **"What would you want to see it do that I haven't shown you?"**
+
+---
+
+## Encores — only if a technical person leans in
+
+**A. Idempotency** *(terminal)* — re-run the feed; nothing duplicates:
+
+```bash
+./.venv/bin/python scripts/demo_seed.py --sync-again
+```
+
+*"Run the night's feed twice, crash halfway, run it again — the model
+converges. Counts say 'unchanged', not 'duplicated'."*
+
+**B. Live revocation** *(the CIO killer)* — while signed in as `dr.pillay`
+with names on screen:
+
+```bash
+psql "$DATABASE_URL" -c "DELETE FROM user_role WHERE username='dr.pillay' AND role='pii_cleared'"
+```
+
+Refresh the patient list — the names are gone, **same session, no re-login**.
+Restore afterwards:
+
+```bash
+psql "$DATABASE_URL" -c "INSERT INTO user_role VALUES ('dr.pillay','pii_cleared')"
+```
+
+**C. The register** — browse to `/privacy/register` (signed in): *"the data
+inventory your Information Officer asks for — generated from the same flags
+that do the masking, so it can't drift from what's enforced."*
+
+---
+
+## If something breaks mid-demo
+
+| Symptom | Fix |
+|---|---|
+| Console shows "session has ended" | Sign in again — tokens are 12h; a reseed mid-run invalidates users, so don't reseed while serving |
+| Red error you didn't script | Read it aloud — every error here is a governance rule firing; narrate it as a feature, because it is |
+| Server dead / connection refused | Re-run step 3 (uvicorn). Check the terminal you started it in |
+| Postgres down | `open -a Docker`, wait, `supabase start`, reseed |
+| Total confusion | Two minutes: kill uvicorn, re-run steps 2–3. Say "let me reset the sandbox" — nobody minds |
+
+## The three sentences to know cold
+
+1. *"Masked means withheld by the database — a bug in our app can't leak what
+   it never receives."*
+2. *"No one marks their own homework — the proposer can never be the
+   approver."*
+3. *"The audit row commits in the same transaction as the change — there is no
+   state where something happened and wasn't recorded."*

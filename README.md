@@ -72,6 +72,10 @@ export OE_PACKS=packs.healthcare.functions
 # console at http://127.0.0.1:8077/console
 ```
 
+A one-command demo stage (six ADT admissions, a ward transfer, gated
+prescriptions) is `scripts/demo_seed.py`; the practice walkthrough is
+[`DEMO.md`](DEMO.md).
+
 | Variable | Meaning |
 |---|---|
 | `DATABASE_URL` | This tenant's database |
