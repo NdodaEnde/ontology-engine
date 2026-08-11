@@ -95,7 +95,13 @@ and GP-network pilots. Deployment decision: **hosted by us in af-south-1**.
 ### Next, in order
 1. **Bed-occupancy scenario model** (Clinix pilot) — occupancy by ward/day, LOS
    distributions, arrival patterns, and a "add N beds to ward X" projection. Domain
-   logic, so it belongs in the healthcare pack. If pilots 2 and 3 also want scenario
+   logic, so it belongs in the healthcare pack.
+   **Scope note (found in demo practice, 2026-08-11):** the encounter holds only its
+   CURRENT ward — a transfer overwrites it, so ward history is lost. The occupancy
+   math needs ward-stay SEGMENTS (ward, from, to) derived from A02 transfer events;
+   without them a stay that crosses wards is attributed to one ward, which is the
+   exact spreadsheet error the pilot exists to correct. Model as an
+   `encounter_ward_stay` child (or event log) when building the scenario model. If pilots 2 and 3 also want scenario
    modelling, THEN extract a core mechanism — not before seeing it twice.
 - ~~POPIA evidence pack~~ — **built**. `POPIA.md` (responsible-party/operator split,
   the eight conditions, s19 safeguards, and an honest gap list), a **generated**

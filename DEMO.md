@@ -60,11 +60,23 @@ the **=** box type `V1003`, click **Load** — one row remains. Click that row's
 blue **id** link; a **Links** panel appears below. Click **ward_encounters →
 ward**: the ICU row appears.
 
-**Say:** *"This patient came into Surgical Ward 3 on the 5th, deteriorated, and
-was moved to ICU on the 7th — and the model knows it. A stay that crosses wards
-is counted in each ward it touched. Spreadsheets built on admission and
-discharge dates attribute all of it to the first ward — that's one of the ways
-averages models drift from reality."*
+**Say** *(pointing at what is actually on screen)*: *"V1003 — admitted the
+evening of the 5th, as an emergency. And where are they right now?"* — click the
+ward link — *"Intensive Care. This patient didn't start there: they came in
+through Surgical Ward 3 and deteriorated, and when the transfer message arrived
+in the feed, the model moved them. What you're looking at is live truth, not
+last month's report."*
+
+**Then the pilot line** *(this is a promise about the build, so say it as
+one)*: *"For the bed question we go one step further — we keep every ward
+movement from your feed, so a stay that crosses wards is counted in each ward
+it touched. Spreadsheet models built on admission and discharge dates give all
+of it to the first ward. That's one of the ways averages drift from reality."*
+
+*(If someone asks "where do I see the Ward 3 history?": "The console shows
+current state; the full ward-by-ward journey is reconstructed from the
+transfer events in your extract — that's part of the pilot's occupancy model,
+and it's exactly why we ask for transfers in the data spec.")*
 
 ### Beat 3 — same screen, different clearance *(1.5 min)*
 
