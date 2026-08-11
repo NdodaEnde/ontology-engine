@@ -1,0 +1,10 @@
+code,name,unit,aliases
+COD,Chemical Oxygen Demand,mg/L,COD
+PH,pH,pH units,pH value
+NH3-N,Ammonia as N,mg/L,ammonia; ammonium; NH4-N
+NO3-N,Nitrate/Nitrite as N,mg/L,nitrate; nitrite
+PO4-P,Ortho-phosphate as P,mg/L,phosphate; orthophosphate
+TSS,Total Suspended Solids,mg/L,suspended solids; SS
+FC,Faecal Coliforms,cfu/100mL,faecal coliform count; E. coli; escherichia coli
+CL2,Free Chlorine,mg/L,chlorine residual; residual chlorine
+EC,Electrical Conductivity,mS/m,conductivity

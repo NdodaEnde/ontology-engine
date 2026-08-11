@@ -1,0 +1,19 @@
+determinand_code,regime,min_value,max_value,unit
+COD,general_limit,,75,mg/L
+COD,special_limit,,30,mg/L
+PH,general_limit,5.5,9.5,pH units
+PH,special_limit,5.5,7.5,pH units
+NH3-N,general_limit,,6,mg/L
+NH3-N,special_limit,,2,mg/L
+NO3-N,general_limit,,15,mg/L
+NO3-N,special_limit,,1.5,mg/L
+PO4-P,general_limit,,10,mg/L
+PO4-P,special_limit,,1,mg/L
+TSS,general_limit,,25,mg/L
+TSS,special_limit,,10,mg/L
+FC,general_limit,,1000,cfu/100mL
+FC,special_limit,,0,cfu/100mL
+CL2,general_limit,,0.25,mg/L
+CL2,special_limit,,0,mg/L
+EC,general_limit,,150,mS/m
+EC,special_limit,,70,mS/m
