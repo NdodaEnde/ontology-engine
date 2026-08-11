@@ -55,8 +55,10 @@ conversation, mostly over before it starts."*
 
 ### Beat 2 — the transfer *(2 min)*
 
-**Do:** back to `encounter`, filter `encounter_number` = `V1003`, click its id,
-then the **ward_encounters → ward** button.
+**Do:** back to `encounter`. In the **filter** box type `encounter_number`, in
+the **=** box type `V1003`, click **Load** — one row remains. Click that row's
+blue **id** link; a **Links** panel appears below. Click **ward_encounters →
+ward**: the ICU row appears.
 
 **Say:** *"This patient came into Surgical Ward 3 on the 5th, deteriorated, and
 was moved to ICU on the 7th — and the model knows it. A stay that crosses wards
