@@ -214,6 +214,7 @@ that do the masking, so it can't drift from what's enforced."*
 | Red error you didn't script | Read it aloud — every error here is a governance rule firing; narrate it as a feature, because it is |
 | Server dead / connection refused | Re-run step 3 (uvicorn). Check the terminal you started it in |
 | Postgres down | `open -a Docker`, wait, `supabase start`, reseed |
+| V1003 already in ICU before you press Enter, or counts like `updated 6, unchanged 3` | The stage was already at day 2 — `--day2` now refuses in this case. Run step 2 (`--day1`), restart the server, relaunch `--day2` |
 | "invalid username or password" | The stage isn't seeded — run step 2. (Historic cause — the test suite sharing the database — is fixed: the demo now has its own) |
 | Total confusion | Two minutes: kill uvicorn, re-run steps 2–3. Say "let me reset the sandbox" — nobody minds |
 

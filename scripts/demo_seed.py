@@ -226,6 +226,19 @@ def main():
         return
 
     if args.day2:
+        # Guard: firing day 2 onto a stage that is ALREADY at day 2 gives the
+        # presenter no visible change and flip-flopping counts — the exact way
+        # a live demo fizzles. Refuse loudly instead.
+        stage = conn.execute("SELECT to_regclass('public.encounter') IS NOT NULL AS ok").fetchone()
+        if not stage["ok"]:
+            raise SystemExit("no stage found — run --day1 first")
+        spoiled = conn.execute(
+            "SELECT discharged_at IS NOT NULL AS d FROM encounter "
+            "WHERE encounter_number = 'V1001'").fetchone()
+        if spoiled and spoiled["d"]:
+            raise SystemExit(
+                "the stage is ALREADY at day 2 (V1001 is discharged, V1003 in ICU).\n"
+                "For the live moment: run --day1, restart the server, then --day2.")
         # Launch this BEFORE the demo starts; it waits so the mid-demo action
         # is one keypress in a window that's already open. (Non-interactive
         # runs — pipes, scripts — skip the pause.)
