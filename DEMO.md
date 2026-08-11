@@ -10,10 +10,10 @@ to ICU. Everything shown is enforced by the engine — nothing is mocked.
 # 1. Postgres up (needs Docker Desktop running)
 supabase start
 
-# 2. Build the stage — safe to re-run any time; it resets everything.
-#    The demo lives in its OWN database (progno_demo), so running the test
-#    suite or the verify gate can never wipe your practice stage.
-./.venv/bin/python scripts/demo_seed.py
+# 2. Build the stage as DAY 1 of the feed: admissions only — V1003 is in
+#    Ward 3, nobody discharged. (The demo lives in its OWN database,
+#    progno_demo, so tests and the verify gate can never wipe it.)
+./.venv/bin/python scripts/demo_seed.py --day1
 
 # 3. Serve — note the DATABASE_URL points at the demo database
 export DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54322/progno_demo
@@ -30,7 +30,38 @@ Users (password `demo-password` for all):
 | `dr.mbeki` | clinician | proposes prescriptions |
 | `dr.pillay` | pharmacist | approves them |
 
-**Reset between runs:** re-run step 2. Ten seconds, clean stage.
+**Keep a second terminal open** with this typed and waiting — it is beat 2's
+live moment:
+
+```bash
+./.venv/bin/python scripts/demo_seed.py --day2
+```
+
+**Reset between runs:** re-run step 2 (`--day1`), then restart the server
+(step 3) so its connections see the fresh tables. Twenty seconds, clean stage.
+
+---
+
+## What this demo is proving — the bridge to the bed decision
+
+The demo does not compute occupancy, deliberately: the occupancy model is the
+pilot, built on Clinix's real history, not on six synthetic patients. What the
+demo proves is the four things that model stands on:
+
+1. **The raw material arrives** — admissions, transfers, discharges, per ward,
+   timestamped, straight off the feed *(beats 1–2)*
+2. **It stays correct** — every record validated, re-runs converge, nothing
+   duplicates *(encore A)*
+3. **It is safe** — the analyst who computes occupancy never sees a name
+   *(beats 1 and 3)*
+4. **It is governed** — changes are approved and audited *(beats 4–5)*
+
+The sentence that ties it together in the room: *"Everything the bed model
+needs is what you just watched flow in — when they arrived, which ward, how
+long, elective or emergency. The pilot points exactly this at two to three
+years of your history and turns it into per-ward occupancy, arrival patterns,
+and length-of-stay distributions — including the peaks your averages hide —
+and then projects the ward you're deciding about."*
 
 ---
 
@@ -56,16 +87,22 @@ conversation, mostly over before it starts."*
 ### Beat 2 — the transfer *(2 min)*
 
 **Do:** back to `encounter`. In the **filter** box type `encounter_number`, in
-the **=** box type `V1003`, click **Load** — one row remains. Click that row's
-blue **id** link; a **Links** panel appears below. Click **ward_encounters →
-ward**: the ICU row appears.
+the **=** box type `V1003`, click **Load** — one row remains. Click its blue
+**id** link; in the **Links** panel click **ward_encounters → ward**:
+**Surgical Ward 3**.
 
-**Say** *(pointing at what is actually on screen)*: *"V1003 — admitted the
-evening of the 5th, as an emergency. And where are they right now?"* — click the
-ward link — *"Intensive Care. This patient didn't start there: they came in
-through Surgical Ward 3 and deteriorated, and when the transfer message arrived
-in the feed, the model moved them. What you're looking at is live truth, not
-last month's report."*
+**Say:** *"V1003 — admitted the evening of the 5th, an emergency, into
+Surgical Ward 3. Now — it's the next morning, and the overnight feed
+arrives."*
+
+**Do:** in your second terminal, run the waiting command
+(`demo_seed.py --day2`). Back in the console: click **Load** again, click the
+**id**, click the ward link — **Intensive Care**.
+
+**Say:** *"Same patient, same query — Intensive Care. The transfer was one
+message in last night's feed; nobody typed anything. Clear the filter and load
+again — two patients discharged overnight as well. This screen is live truth,
+not last month's report."*
 
 **Then the pilot line** *(this is a promise about the build, so say it as
 one)*: *"For the bed question we go one step further — we keep every ward

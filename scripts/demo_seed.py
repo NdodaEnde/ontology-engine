@@ -94,9 +94,10 @@ def pv1(fields):
     return "|".join(parts)
 
 
-def adt_messages() -> str:
-    """Six patients, seven encounter events. V1003 transfers WARD3 -> ICU (the
-    beat to show live); V1001 and V1005 are discharged; the rest are in-house."""
+def adt_messages(include_day2: bool = True) -> str:
+    """Two 'days' of feed. Day 1: six admissions — V1003 is in WARD3. Day 2:
+    V1003 transfers to ICU and two patients discharge. Staging them lets the
+    demo SHOW the movement happening instead of narrating invisible history."""
     patients = [
         # (file_no, surname, given, dob, sex, sa_id)
         ("MP-1001", "DLAMINI", "JANE",    "19750314", "F", "7503145012087"),
@@ -123,7 +124,9 @@ def adt_messages() -> str:
     m.append(admit("D04", patients[3], "V1004", "ICU^1^ICU1",     "E", "CRIT", "20260806031500"))
     m.append(admit("D05", patients[4], "V1005", "MAT^1^M01",      "R", "OBS", "20260807064500"))
     m.append(admit("D06", patients[5], "V1006", "MAT^1^M02",      "E", "OBS", "20260809183000"))
-    # V1003 deteriorates: transfer WARD3 -> ICU (the ward move the demo shows)
+    if not include_day2:
+        return "".join(m)
+    # DAY 2 — V1003 deteriorates: transfer WARD3 -> ICU (the live beat)
     m.append("\r".join([msh("ADT^A02", "D07", "20260807091500"), pid(patients[2]),
                         pv1({1: "1", 2: "I", 3: "ICU^2^ICU2", 4: "E", 10: "CRIT",
                              19: "V1003"})]) + "\r")
@@ -135,6 +138,9 @@ def adt_messages() -> str:
                         pv1({1: "1", 2: "I", 3: "MAT^1^M01", 10: "OBS",
                              19: "V1005", 36: "01", 45: "20260810093000"})]) + "\r")
     return "".join(m)
+
+
+HL7_PATH = pathlib.Path(tempfile.gettempdir()) / "progno_demo_adt.hl7"
 
 
 def reset(conn):
@@ -159,15 +165,12 @@ def seed_reference(conn):
                          (bed, ward))
 
 
-def install_and_sync(conn, show_only=False):
-    hl7 = pathlib.Path(tempfile.gettempdir()) / "progno_demo_adt.hl7"
-    hl7.write_text(adt_messages())
-    pack.install_adt_source(conn, "clinix_pas", {"path": str(hl7)})
+def install_and_sync(conn, include_day2=True):
+    HL7_PATH.write_text(adt_messages(include_day2))
+    pack.install_adt_source(conn, "clinix_pas", {"path": str(HL7_PATH)})
     for feed in ("patients", "encounters"):
         counts = sync(conn, "clinix_pas", feed)["counts"]
         print(f"   sync {feed:11}: {counts}")
-    if show_only:
-        print("   (re-run: everything above should be 'unchanged' — nothing duplicates)")
 
 
 def seed_users(conn):
@@ -203,6 +206,12 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--sync-again", action="store_true",
                    help="no reset; re-run the ADT sync to show idempotency")
+    p.add_argument("--day1", action="store_true",
+                   help="seed the stage with the ADMISSIONS only — V1003 sits in "
+                        "WARD3, nobody discharged. The demo then runs --day2 live.")
+    p.add_argument("--day2", action="store_true",
+                   help="no reset: tonight's feed arrives — the transfer and two "
+                        "discharges. Refresh the console and V1003 has moved to ICU.")
     args = p.parse_args()
 
     ensure_demo_database()
@@ -216,6 +225,15 @@ def main():
         print("   nothing duplicated — the natural key converges.")
         return
 
+    if args.day2:
+        print("Tonight's feed arrives (transfer + two discharges):")
+        HL7_PATH.write_text(adt_messages(include_day2=True))
+        for feed in ("patients", "encounters"):
+            counts = sync(conn, "clinix_pas", feed)["counts"]
+            print(f"   sync {feed:11}: {counts}")
+        print("   refresh the console: V1003 is now in ICU; V1001 and V1005 are discharged.")
+        return
+
     print("Building the demo stage:")
     # Fixtures first: on a freshly created demo database there is nothing to
     # reset yet, and the fixtures are idempotent either way.
@@ -226,7 +244,7 @@ def main():
     print("   pack loaded, tables generated (RLS + masking applied)")
     seed_reference(conn)
     seed_users(conn)
-    install_and_sync(conn)
+    install_and_sync(conn, include_day2=not args.day1)
     seed_governance(conn)
 
     pending = conn.execute(
