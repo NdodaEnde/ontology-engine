@@ -10,11 +10,13 @@ to ICU. Everything shown is enforced by the engine — nothing is mocked.
 # 1. Postgres up (needs Docker Desktop running)
 supabase start
 
-# 2. Build the stage — safe to re-run any time; it resets everything
-export DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres
+# 2. Build the stage — safe to re-run any time; it resets everything.
+#    The demo lives in its OWN database (progno_demo), so running the test
+#    suite or the verify gate can never wipe your practice stage.
 ./.venv/bin/python scripts/demo_seed.py
 
-# 3. Serve
+# 3. Serve — note the DATABASE_URL points at the demo database
+export DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54322/progno_demo
 export OE_JWT_SECRET=demo-secret OE_PACKS=packs.healthcare.functions
 ./.venv/bin/python -m uvicorn ontology_engine.runtime.app:app --port 8077
 ```
@@ -156,10 +158,11 @@ that do the masking, so it can't drift from what's enforced."*
 
 | Symptom | Fix |
 |---|---|
-| Console shows "session has ended" | Sign in again — tokens are 12h; a reseed mid-run invalidates users, so don't reseed while serving |
+| Console shows "session has ended" | Sign in again — a reseed mid-run recreates users, so reset between runs, not during |
 | Red error you didn't script | Read it aloud — every error here is a governance rule firing; narrate it as a feature, because it is |
 | Server dead / connection refused | Re-run step 3 (uvicorn). Check the terminal you started it in |
 | Postgres down | `open -a Docker`, wait, `supabase start`, reseed |
+| "invalid username or password" | The stage isn't seeded — run step 2. (Historic cause — the test suite sharing the database — is fixed: the demo now has its own) |
 | Total confusion | Two minutes: kill uvicorn, re-run steps 2–3. Say "let me reset the sandbox" — nobody minds |
 
 ## The three sentences to know cold

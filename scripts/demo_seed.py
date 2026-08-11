@@ -30,6 +30,7 @@ import os
 import pathlib
 import sys
 import tempfile
+import urllib.parse
 
 import psycopg
 from psycopg.rows import dict_row
@@ -43,8 +44,30 @@ from ontology_engine.generator import apply_plan, build_plan  # noqa: E402
 from ontology_engine.ingest import sync  # noqa: E402
 from packs.healthcare import pack  # noqa: E402
 
-DB = os.environ.get("DATABASE_URL",
-                    "postgresql://postgres:postgres@127.0.0.1:54322/postgres")
+# The demo lives in ITS OWN DATABASE — the same isolation a client tenant gets.
+# The test suite (which the verify gate runs after every working session)
+# truncates users and demo tables in the default database, so sharing it meant
+# the demo stage silently died every time verification ran. Separate database,
+# problem structurally gone.
+ADMIN_URL = os.environ.get("DATABASE_URL",
+                           "postgresql://postgres:postgres@127.0.0.1:54322/postgres")
+DEMO_DB = os.environ.get("OE_DEMO_DB", "progno_demo")
+
+
+def demo_url() -> str:
+    parts = urllib.parse.urlsplit(ADMIN_URL)
+    return urllib.parse.urlunsplit(parts._replace(path=f"/{DEMO_DB}"))
+
+
+def ensure_demo_database():
+    with psycopg.connect(ADMIN_URL, autocommit=True, row_factory=dict_row) as admin:
+        exists = admin.execute("SELECT 1 FROM pg_database WHERE datname = %s",
+                               (DEMO_DB,)).fetchone()
+        if not exists:
+            admin.execute(f'CREATE DATABASE "{DEMO_DB}"')
+            print(f"   created demo database {DEMO_DB!r}")
+
+
 PASSWORD = "demo-password"
 
 WARDS = [  # (code, name, discipline, bed_capacity, beds)
@@ -182,7 +205,8 @@ def main():
                    help="no reset; re-run the ADT sync to show idempotency")
     args = p.parse_args()
 
-    conn = psycopg.connect(DB, autocommit=True, row_factory=dict_row)
+    ensure_demo_database()
+    conn = psycopg.connect(demo_url(), autocommit=True, row_factory=dict_row)
 
     if args.sync_again:
         print("Re-running the ADT feed (no reset):")
@@ -193,8 +217,10 @@ def main():
         return
 
     print("Building the demo stage:")
-    reset(conn)
+    # Fixtures first: on a freshly created demo database there is nothing to
+    # reset yet, and the fixtures are idempotent either way.
     conn.execute(open(ROOT / "db" / "fixtures.sql").read())
+    reset(conn)
     pack.load(conn)
     apply_plan(conn, build_plan(conn))
     print("   pack loaded, tables generated (RLS + masking applied)")
@@ -208,7 +234,7 @@ def main():
     print(f"   proposals pending: {pending}   audit rows: "
           f"{conn.execute('SELECT count(*) AS n FROM audit_log').fetchone()['n']}")
     print(f"""
-✅ demo ready.
+✅ demo ready.  (database: {DEMO_DB} — tests never touch it)
 
    users (password: {PASSWORD})
      clerk       operations view — no personal data
@@ -216,6 +242,7 @@ def main():
      dr.pillay   pharmacist — approves
 
    serve it:
+     export DATABASE_URL={demo_url()}
      export OE_JWT_SECRET=demo-secret OE_PACKS=packs.healthcare.functions
      ./.venv/bin/python -m uvicorn ontology_engine.runtime.app:app --port 8077
 
