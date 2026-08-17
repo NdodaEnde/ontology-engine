@@ -43,11 +43,15 @@ def add_stock(conn, site_id, sku_id, qty, *, days_to_expiry=60, batch="B1", stat
     batch_id = conn.execute(
         "INSERT INTO sc_batch (batch_number, expiry, sku_id) VALUES (%s,%s,%s) RETURNING id",
         (batch, date.today() + timedelta(days=days_to_expiry), sku_id)).fetchone()["id"]
+    site_code = conn.execute("SELECT site_code FROM sc_site WHERE id=%s",
+                             (site_id,)).fetchone()["site_code"]
+    sku_code = conn.execute("SELECT sku_code FROM sc_sku WHERE id=%s",
+                            (sku_id,)).fetchone()["sku_code"]
     return conn.execute(
-        "INSERT INTO sc_inventory_position (position_key, quantity, status, observed_at, "
-        "  recorded_at, site_id, sku_id, batch_id) "
-        "VALUES (%s,%s,%s, now(), now(), %s,%s,%s) RETURNING id",
-        (f"{site_id}|{sku_id}|{batch}", qty, status, site_id, sku_id, batch_id)
+        "INSERT INTO sc_inventory_position (site_code, sku_code, batch_number, quantity, "
+        "  status, observed_at, recorded_at, site_id, sku_id, batch_id) "
+        "VALUES (%s,%s,%s,%s,%s, now(), now(), %s,%s,%s) RETURNING id",
+        (site_code, sku_code, batch, qty, status, site_id, sku_id, batch_id)
     ).fetchone()["id"]
 
 
@@ -55,9 +59,11 @@ def add_demand(conn, site_id, sku_id, per_day, *, weeks=12):
     for w in range(1, weeks + 1):
         when = f"now() - interval '{7 * w} days'"
         conn.execute(
-            f"INSERT INTO sc_demand_signal (demand_key, quantity, occurred_at, recorded_at, "
-            f"  site_id, sku_id) VALUES (%s,%s,{when},{when},%s,%s)",
-            (f"{site_id}|{sku_id}|{w}", per_day * 7, site_id, sku_id))
+            f"INSERT INTO sc_demand_signal (site_code, sku_code, quantity, occurred_at, "
+            f"  recorded_at, site_id, sku_id) "
+            f"SELECT st.site_code, sk.sku_code, %s, {when}, {when}, st.id, sk.id "
+            f"  FROM sc_site st, sc_sku sk WHERE st.id=%s AND sk.id=%s",
+            (per_day * 7, site_id, sku_id))
 
 
 def alerts(conn):

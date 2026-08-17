@@ -107,7 +107,14 @@ BATCH_PROPERTIES = [
 ]
 
 INVENTORY_POSITION_PROPERTIES = [
-    ("position_key", "text",      True,  True,  False),   # site|sku|batch
+    # The natural key is the trio a real extract actually carries — a stock file
+    # has SiteCode, SKUCode, BatchNo columns, not a composite id. These are
+    # denormalised alongside the resolved FKs on purpose: the same source column
+    # both identifies the row and resolves its link, and identity has to be
+    # expressible in columns the client can actually produce.
+    ("site_code",    "text",      True,  True,  False),
+    ("sku_code",     "text",      True,  True,  False),
+    ("batch_number", "text",      True,  True,  False),
     ("quantity",     "numeric",   True,  False, False),
     ("status",       "text",      False, True,  False),   # available / reserved / quarantined
     ("observed_at",  "timestamp", True,  True,  False),   # effective time
@@ -131,7 +138,8 @@ PURCHASE_ORDER_PROPERTIES = [
 ]
 
 DEMAND_SIGNAL_PROPERTIES = [
-    ("demand_key",  "text",      True,  True,  False),    # site|sku|date
+    ("site_code",   "text",      True,  True,  False),
+    ("sku_code",    "text",      True,  True,  False),
     ("quantity",    "numeric",   True,  False, False),
     ("occurred_at", "timestamp", True,  True,  False),
     ("recorded_at", "timestamp", True,  True,  False),

@@ -39,7 +39,7 @@ def raise_alert(conn, **kw):
     params.update(kw)
     engine.execute(conn, "raise_alert", params, "alice")
     return conn.execute(
-        "SELECT * FROM alert ORDER BY raised_at DESC LIMIT 1").fetchone()
+        "SELECT * FROM sc_alert ORDER BY raised_at DESC LIMIT 1").fetchone()
 
 
 def issue(conn, alert_number, **kw):
@@ -49,7 +49,7 @@ def issue(conn, alert_number, **kw):
     params.update(kw)
     result = engine.invoke(conn, "issue_instruction", params, "alice")
     row = conn.execute(
-        "SELECT * FROM instruction ORDER BY issued_at DESC LIMIT 1").fetchone()
+        "SELECT * FROM sc_instruction ORDER BY issued_at DESC LIMIT 1").fetchone()
     return row, result["invocation_id"]
 
 
@@ -57,7 +57,7 @@ def issue(conn, alert_number, **kw):
 
 def test_generator_stands_up_the_queue_tables_with_the_alert_link(queue):
     cols = {r["column_name"] for r in queue.execute(
-        "SELECT column_name FROM information_schema.columns WHERE table_name='instruction'"
+        "SELECT column_name FROM information_schema.columns WHERE table_name='sc_instruction'"
     ).fetchall()}
     assert "alert_id" in cols            # alert_instructions link FK
     assert "invocation_id" in cols
@@ -121,7 +121,7 @@ def test_closure_as_instructed_needs_no_reason_code(queue):
                    {"instruction_number": row["instruction_number"],
                     "outcome": "executed_as_instructed", "closed_by": "pharm.manager"},
                    "alice")
-    closed = queue.execute("SELECT * FROM instruction WHERE id=%s", (row["id"],)).fetchone()
+    closed = queue.execute("SELECT * FROM sc_instruction WHERE id=%s", (row["id"],)).fetchone()
     assert closed["state"] == "closed"
     assert closed["outcome"] == "executed_as_instructed"
     assert closed["link_used_at"] is not None
@@ -155,7 +155,7 @@ def test_not_executed_requires_a_coded_reason_but_no_note(queue):
                    {"instruction_number": row["instruction_number"],
                     "outcome": "not_executed", "closed_by": "p",
                     "reason_code": "stock_not_found"}, "alice")
-    closed = queue.execute("SELECT * FROM instruction WHERE id=%s", (row["id"],)).fetchone()
+    closed = queue.execute("SELECT * FROM sc_instruction WHERE id=%s", (row["id"],)).fetchone()
     assert closed["reason_code"] == "stock_not_found"
 
 
@@ -181,14 +181,14 @@ def test_alert_resolves_only_when_every_instruction_is_closed(queue):
     engine.execute(queue, "close_instruction",
                    {"instruction_number": first["instruction_number"],
                     "outcome": "executed_as_instructed", "closed_by": "p"}, "alice")
-    assert queue.execute("SELECT state FROM alert WHERE id=%s",
+    assert queue.execute("SELECT state FROM sc_alert WHERE id=%s",
                          (a["id"],)).fetchone()["state"] != "resolved"
 
     engine.execute(queue, "close_instruction",
                    {"instruction_number": second["instruction_number"],
                     "outcome": "not_executed", "closed_by": "p",
                     "reason_code": "no_capacity"}, "alice")
-    assert queue.execute("SELECT state FROM alert WHERE id=%s",
+    assert queue.execute("SELECT state FROM sc_alert WHERE id=%s",
                          (a["id"],)).fetchone()["state"] == "resolved"
 
 

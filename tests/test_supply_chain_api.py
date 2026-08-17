@@ -48,14 +48,14 @@ def _issue(conn, **kw):
                    {"alert_class": "expiry_risk", "summary": "40 units expire in 62 days",
                     "recommendation": "Move 40 units to HOSP_B", "value_at_risk": 1600.0},
                    "alice")
-    alert = conn.execute("SELECT * FROM alert ORDER BY raised_at DESC LIMIT 1").fetchone()
+    alert = conn.execute("SELECT * FROM sc_alert ORDER BY raised_at DESC LIMIT 1").fetchone()
     params = {"alert_number": alert["alert_number"], "owner": "pharm.manager",
               "owner_email": "manager@example.test",
               "body": "Move 40 units of ceftriaxone from HOSP_A to HOSP_B"}
     params.update(kw)
     engine.execute(conn, "issue_instruction", params, "alice")
     return conn.execute(
-        "SELECT * FROM instruction ORDER BY issued_at DESC LIMIT 1").fetchone()
+        "SELECT * FROM sc_instruction ORDER BY issued_at DESC LIMIT 1").fetchone()
 
 
 def _link(instruction):
@@ -94,7 +94,7 @@ def test_the_owner_can_open_the_form_and_close_the_instruction(queue, mailbox):
     assert done.status_code == 200
     assert "Recorded" in done.text
 
-    row = queue.execute("SELECT * FROM instruction WHERE id=%s",
+    row = queue.execute("SELECT * FROM sc_instruction WHERE id=%s",
                         (instruction["id"],)).fetchone()
     assert row["state"] == "closed"
     assert row["outcome"] == "executed_as_instructed"
@@ -120,7 +120,7 @@ def test_a_variance_without_a_reason_is_returned_to_the_form_not_refused(queue):
     r = client.post(_link(instruction), data={"outcome": "executed_with_variance"})
     assert r.status_code == 200
     assert "Please choose a reason" in r.text
-    assert queue.execute("SELECT state FROM instruction WHERE id=%s",
+    assert queue.execute("SELECT state FROM sc_instruction WHERE id=%s",
                          (instruction["id"],)).fetchone()["state"] == "issued"
 
 
@@ -129,7 +129,7 @@ def test_variance_note_is_captured_alongside_the_code(queue):
     client.post(_link(instruction), data={"outcome": "executed_with_variance",
                                           "reason_code": "partial_quantity",
                                           "variance_note": "only 20 of 40 available"})
-    row = queue.execute("SELECT * FROM instruction WHERE id=%s",
+    row = queue.execute("SELECT * FROM sc_instruction WHERE id=%s",
                         (instruction["id"],)).fetchone()
     assert row["reason_code"] == "partial_quantity"
     assert row["variance_note"] == "only 20 of 40 available"
@@ -147,14 +147,14 @@ def test_a_spent_link_is_refused(queue):
                                     "reason_code": "stock_not_found"})
     assert replay.status_code == 403
     # ...and the recorded outcome is still the first one.
-    assert queue.execute("SELECT outcome FROM instruction WHERE id=%s",
+    assert queue.execute("SELECT outcome FROM sc_instruction WHERE id=%s",
                          (instruction["id"],)).fetchone()["outcome"] == \
         "executed_as_instructed"
 
 
 def test_an_expired_link_is_refused(queue):
     instruction = _issue(queue)
-    queue.execute("UPDATE instruction SET link_expires_at = now() - interval '1 hour' "
+    queue.execute("UPDATE sc_instruction SET link_expires_at = now() - interval '1 hour' "
                   "WHERE id = %s", (instruction["id"],))
     assert client.get(_link(instruction)).status_code == 403
 
@@ -215,7 +215,7 @@ def test_a_mail_failure_does_not_lose_the_instruction(queue):
     try:
         instruction = _issue(queue)
         assert notify.send(instruction_email(instruction, "https://x.test")) is False
-        assert queue.execute("SELECT state FROM instruction WHERE id=%s",
+        assert queue.execute("SELECT state FROM sc_instruction WHERE id=%s",
                              (instruction["id"],)).fetchone()["state"] == "issued"
         assert client.get(_link(instruction)).status_code == 200
     finally:

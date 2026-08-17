@@ -15,10 +15,10 @@ tested before T+0*, not started at gate pass.
 
 | # | Deliverable | Contractual due | Status | Basis |
 |---|---|---|---|---|
-| **A1** | Validated data binding + validation report | **T+2** | **Substantially built** | `ontology_engine/ingest/` — 960 lines, `source_system` + `source_mapping` registry tables, `ingest_run` / `ingest_reject` / `ingest_record`, `FlatFileAdapter`, `sync(dry_run=True)`, `run_report()` |
+| **A1** | Validated data binding + validation report | **T+2** | **BUILT** (2026-08-17) | `ontology_engine/ingest/` — 960 lines, `source_system` + `source_mapping` registry tables, `ingest_run` / `ingest_reject` / `ingest_record`, `FlatFileAdapter`, `sync(dry_run=True)`, `run_report()` |
 | **A2** | Generated capability & latency profile | **T+2** | **BUILT** (2026-08-18), derivation + registry persistence | `ontology_engine/capability.py` (mechanism, DB-free) + `packs/supply_chain/capability.py` (declarations) + loaders in `registry.py`; `object_type.source_tier`, `source_mapping.latency_class/provides/paces`, `alert_class` table. 23 tests green (15 DB-free, 8 registry-driven) |
-| **B** | Replay analysis | **T+3** | **Nothing — no code, no spec** | No prior art of any kind |
-| **C** | Alert queue + instruction workflow | **gate + 5 working days** | **Nothing in engine or packs** | Zero occurrences of alert / task / email / smtp / notification. Scaffolding exists: action engine, `runtime/app.py` (443 lines), `runtime/console.html` (420 lines) |
+| **B** | Replay analysis | **T+3** | **BUILT** (2026-08-17) | `packs/supply_chain/replay.py` + `synthetic.py`, 14 tests; shares `viability.assess` with live detection |
+| **C** | Alert queue + instruction workflow | **gate + 5 working days** | **BUILT** (2026-08-17), incl. detection | Zero occurrences of alert / task / email / smtp / notification. Scaffolding exists: action engine, `runtime/app.py` (443 lines), `runtime/console.html` (420 lines) |
 
 **The one genuinely good surprise: A1 is already built, and built for exactly this.**
 `sync()`'s own docstring reads *"It is the first thing to run at a client site: it
