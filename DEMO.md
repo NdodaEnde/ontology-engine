@@ -56,6 +56,17 @@ demo proves is the four things that model stands on:
 3. **It is safe** — the analyst who computes occupancy never sees a name
    *(beats 1 and 3)*
 4. **It is governed** — changes are approved and audited *(beats 4–5)*
+5. **The occupancy arithmetic itself is built and verified** — census
+   reconstruction, ward-stay segmentation, LOS and arrival distributions, peak
+   analysis and a backtest harness, all proven against planted scenarios
+   (`packs/healthcare/occupancy.py`, 21 tests). What the pilot adds is *your
+   data*, not new machinery.
+
+**Never quote the synthetic backtest numbers to a client.** They describe our
+test generator and nothing else. If asked "how accurate is it?", the answer is:
+*"We'll tell you exactly — measured on your own held-out history in week six,
+before you rely on it. A projection that doesn't arrive with its own error
+number isn't finished."*
 
 The sentence that ties it together in the room: *"Everything the bed model
 needs is what you just watched flow in — when they arrived, which ward, how
@@ -105,16 +116,18 @@ message in last night's feed; nobody typed anything. Clear the filter and load
 again — two patients discharged overnight as well. This screen is live truth,
 not last month's report."*
 
-**Then the pilot line** *(this is a promise about the build, so say it as
-one)*: *"For the bed question we go one step further — we keep every ward
-movement from your feed, so a stay that crosses wards is counted in each ward
-it touched. Spreadsheet models built on admission and discharge dates give all
-of it to the first ward. That's one of the ways averages drift from reality."*
+**Then the pilot line** *(no longer a promise — the engine exists)*: *"For
+the bed question we go one step further — the occupancy engine keeps every ward
+movement, so a stay that crosses wards is counted in each ward it touched.
+That's built and verified: we plant scenarios with known answers — including a
+surge week the monthly average completely hides — and prove the engine finds
+them. Spreadsheets built on admission and discharge dates give the whole stay
+to the first ward. That's one of the ways averages drift from reality."*
 
 *(If someone asks "where do I see the Ward 3 history?": "The console shows
-current state; the full ward-by-ward journey is reconstructed from the
-transfer events in your extract — that's part of the pilot's occupancy model,
-and it's exactly why we ask for transfers in the data spec.")*
+current state; the ward-by-ward journey is reconstructed by the occupancy
+engine from the transfer events in your extract — built and tested, and
+exactly why we ask for transfers in the data spec.")*
 
 ### Beat 3 — same screen, different clearance *(1.5 min)*
 
@@ -203,6 +216,22 @@ psql "$DATABASE_URL" -c "INSERT INTO user_role VALUES ('dr.pillay','pii_cleared'
 **C. The register** — browse to `/privacy/register` (signed in): *"the data
 inventory your Information Officer asks for — generated from the same flags
 that do the masking, so it can't drift from what's enforced."*
+
+**D. The occupancy engine's proof** *(terminal — for the analyst who asks
+"how do I know your model is right?")*:
+
+```bash
+./.venv/bin/pytest tests/test_occupancy.py -q
+```
+
+Twenty-one tests, two seconds, no database — and the test names ARE the
+narration; read them off the screen: *"a stay crossing three wards is counted
+in all three… an unclosed encounter does not occupy a bed forever… the surge
+week is visible in the peak and hidden in the mean… the backtest cannot see
+past its own split."* Then the line: *"Every scenario has a planted right
+answer, and the engine must find it. When it runs on your history, you're not
+trusting our arithmetic — it's already proven. What you're getting is your
+parameters."* **Show the test names, never the sample numbers.**
 
 ---
 
