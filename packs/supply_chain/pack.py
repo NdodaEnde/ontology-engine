@@ -71,6 +71,89 @@ INSTRUCTION_STATES = ("issued", "closed")
 # --- object declarations ----------------------------------------------------
 # (api_name, data_type, required, indexed, pii)
 
+# The inventory half. Nothing here is pharmacy-specific — these are general
+# inventory/replenishment objects, which is why the pack is named for the domain
+# and not the first buyer. NAPPI lives on sku as a plain code; resolving it is
+# the healthcare pack's job, bound alongside this one at a client instance.
+#
+# Inventory Position and Demand Signal carry BOTH effective time (`observed_at`
+# / `occurred_at`) and entry time (`recorded_at`), deliberately mirroring the
+# replay analysis. Detection and replay then read the same shape, so what the
+# Discovery replay promises is literally what the live queue does.
+
+SKU_PROPERTIES = [
+    ("sku_code",        "text",    True,  True,  False),   # natural key
+    ("name",            "text",    False, False, False),
+    ("category",        "text",    False, True,  False),
+    ("pack_size",       "text",    False, False, False),
+    ("unit_value",      "numeric", False, False, False),   # rand, for value-at-risk
+    ("shelf_life_days", "integer", False, False, False),
+    ("cold_chain",      "boolean", False, True,  False),
+    ("nappi_code",      "text",    False, True,  False),   # resolved by packs.healthcare
+]
+
+SITE_PROPERTIES = [
+    ("site_code",          "text",    True,  True,  False),
+    ("name",               "text",    False, False, False),
+    ("site_type",          "text",    False, True,  False),  # pharmacy / theatre_store / ward / depot
+    ("cold_chain_capable", "boolean", False, True,  False),
+    ("transfer_lead_days", "integer", False, False, False),
+]
+
+BATCH_PROPERTIES = [
+    ("batch_number",  "text", True,  True,  False),
+    ("expiry",        "date", False, True,  False),   # the facet expiry_risk depends on
+    ("recall_status", "text", False, True,  False),
+]
+
+INVENTORY_POSITION_PROPERTIES = [
+    ("position_key", "text",      True,  True,  False),   # site|sku|batch
+    ("quantity",     "numeric",   True,  False, False),
+    ("status",       "text",      False, True,  False),   # available / reserved / quarantined
+    ("observed_at",  "timestamp", True,  True,  False),   # effective time
+    ("recorded_at",  "timestamp", True,  True,  False),   # entry time
+]
+
+SUPPLIER_PROPERTIES = [
+    ("supplier_code",  "text",    True,  True,  False),
+    ("name",           "text",    False, False, False),
+    ("lead_time_days", "integer", False, False, False),
+    ("otif_rate",      "numeric", False, False, False),
+]
+
+PURCHASE_ORDER_PROPERTIES = [
+    ("po_number",      "text",    True,  True,  False),
+    ("promised_date",  "date",    False, True,  False),
+    ("quantity",       "numeric", False, False, False),
+    ("price",          "numeric", False, False, False),
+    ("status",         "text",    False, True,  False),
+    ("tender_ref",     "text",    False, False, False),
+]
+
+DEMAND_SIGNAL_PROPERTIES = [
+    ("demand_key",  "text",      True,  True,  False),    # site|sku|date
+    ("quantity",    "numeric",   True,  False, False),
+    ("occurred_at", "timestamp", True,  True,  False),
+    ("recorded_at", "timestamp", True,  True,  False),
+]
+
+SHIPMENT_PROPERTIES = [
+    ("shipment_ref", "text",      True,  True,  False),
+    ("dispatched_at", "timestamp", False, True,  False),  # the late_movement facet
+    ("received_at",  "timestamp", False, True,  False),
+    ("status",       "text",      False, True,  False),
+]
+
+FORECAST_PROPERTIES = [
+    ("forecast_key",        "text",      True,  True,  False),
+    ("horizon_days",        "integer",   False, False, False),
+    ("predicted_quantity",  "numeric",   False, False, False),
+    ("confidence_low",      "numeric",   False, False, False),
+    ("confidence_high",     "numeric",   False, False, False),
+    ("model_version",       "text",      False, False, False),
+    ("generated_at",        "timestamp", False, True,  False),
+]
+
 ALERT_PROPERTIES = [
     ("alert_number",    "text",      True,  True,  False),   # natural key, human-quotable
     ("alert_class",     "text",      True,  True,  False),   # expiry_risk, stock_out_projection, ...
@@ -197,13 +280,26 @@ CLOSE_INSTRUCTION_PARAMS = {
 }
 
 
+# Backing tables are namespaced by pack; api_names are not. `purchase_order` is
+# a perfectly good name for the ontology to use and a terrible one to claim
+# globally in the schema — the demo pack already owns a table by that name, and
+# a Clinix instance co-installs supply_chain, healthcare and common in ONE
+# database. Prefixing the physical table is what makes packs co-installable;
+# nothing above the schema layer ever sees it.
+TABLE_PREFIX = "sc_"
+
+
+def table_for(api_name: str) -> str:
+    return f"{TABLE_PREFIX}{api_name}"
+
+
 def _upsert_object_type(cur, api_name, tier):
     cur.execute(
         "INSERT INTO object_type (api_name, backing_table, pack_id, source_tier) "
         "VALUES (%s,%s,'supply_chain',%s) "
         "ON CONFLICT (api_name) DO UPDATE SET backing_table=EXCLUDED.backing_table, "
         "source_tier=EXCLUDED.source_tier RETURNING id",
-        (api_name, api_name, int(tier)))
+        (api_name, table_for(api_name), int(tier)))
     return cur.fetchone()["id"]
 
 
@@ -232,20 +328,53 @@ def load(conn):
     cur = conn.cursor(row_factory=dict_row)
 
     ids = {}
-    for api_name, props in (("alert", ALERT_PROPERTIES),
-                            ("instruction", INSTRUCTION_PROPERTIES)):
-        ids[api_name] = _upsert_object_type(cur, api_name, SourceTier.PACK_NATIVE)
+    # Tier carried per object type, because the pre-flight check reads it from
+    # the registry: pack-native objects need no binding and can never fail to
+    # arrive; Tier 1 has no pack without it; Tier 2 degrades.
+    for api_name, tier, props in (
+        ("alert",              SourceTier.PACK_NATIVE,       ALERT_PROPERTIES),
+        ("instruction",        SourceTier.PACK_NATIVE,       INSTRUCTION_PROPERTIES),
+        ("forecast",           SourceTier.PACK_NATIVE,       FORECAST_PROPERTIES),
+        ("sku",                SourceTier.REQUIRED_EXTERNAL, SKU_PROPERTIES),
+        ("site",               SourceTier.REQUIRED_EXTERNAL, SITE_PROPERTIES),
+        ("inventory_position", SourceTier.REQUIRED_EXTERNAL, INVENTORY_POSITION_PROPERTIES),
+        ("batch",              SourceTier.DEGRADABLE,        BATCH_PROPERTIES),
+        ("supplier",           SourceTier.DEGRADABLE,        SUPPLIER_PROPERTIES),
+        ("purchase_order",     SourceTier.DEGRADABLE,        PURCHASE_ORDER_PROPERTIES),
+        ("demand_signal",      SourceTier.DEGRADABLE,        DEMAND_SIGNAL_PROPERTIES),
+        ("shipment",           SourceTier.DEGRADABLE,        SHIPMENT_PROPERTIES),
+    ):
+        ids[api_name] = _upsert_object_type(cur, api_name, tier)
         for p in props:
             _upsert_property(cur, ids[api_name], *p)
 
-    # One alert can spawn several instructions (redistribute from two sites), so
-    # the FK sits on the instruction — the many side, as everywhere else.
-    cur.execute("DELETE FROM link_type WHERE api_name = 'alert_instructions'")
-    cur.execute(
-        "INSERT INTO link_type (api_name, from_type, to_type, cardinality, "
-        "join_mechanism, fk_property) VALUES ('alert_instructions',%s,%s,"
-        "'one_to_many','fk_column','alert_id')",
-        (ids["alert"], ids["instruction"]))
+    # Every FK sits on the MANY side, which is also the side ingest writes.
+    # link_type has no unique key on api_name, so delete-then-insert to stay
+    # idempotent.
+    for api_name, from_type, to_type, fk in (
+        ("alert_instructions",  "alert",          "instruction",        "alert_id"),
+        ("site_inventory",      "site",           "inventory_position", "site_id"),
+        ("sku_inventory",       "sku",            "inventory_position", "sku_id"),
+        ("batch_positions",     "batch",          "inventory_position", "batch_id"),
+        ("sku_batches",         "sku",            "batch",              "sku_id"),
+        ("site_demand",         "site",           "demand_signal",      "site_id"),
+        ("sku_demand",          "sku",            "demand_signal",      "sku_id"),
+        ("site_forecasts",      "site",           "forecast",           "site_id"),
+        ("sku_forecasts",       "sku",            "forecast",           "sku_id"),
+        ("supplier_orders",     "supplier",       "purchase_order",     "supplier_id"),
+        ("sku_orders",          "sku",            "purchase_order",     "sku_id"),
+        ("site_orders",         "site",           "purchase_order",     "site_id"),
+        # Two edges to site, because a movement has two ends and the pair is what
+        # makes "which corridor is late" answerable at all.
+        ("site_dispatches",     "site",           "shipment",           "from_site_id"),
+        ("site_receipts",       "site",           "shipment",           "to_site_id"),
+        ("order_shipments",     "purchase_order", "shipment",           "purchase_order_id"),
+    ):
+        cur.execute("DELETE FROM link_type WHERE api_name = %s", (api_name,))
+        cur.execute(
+            "INSERT INTO link_type (api_name, from_type, to_type, cardinality, "
+            "join_mechanism, fk_property) VALUES (%s,%s,%s,'one_to_many','fk_column',%s)",
+            (api_name, ids[from_type], ids[to_type], fk))
 
     # Human-quotable identifiers. A pharmacist reads "INS-000412" down a phone;
     # a uuid is unusable for that, and the pilot's whole loop runs through people.

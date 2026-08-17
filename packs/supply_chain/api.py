@@ -53,7 +53,7 @@ def _load_open_instruction(conn, instruction_id: str, token: str):
     row = conn.execute(
         "SELECT id, instruction_number, owner, body, state, link_used_at, "
         "       link_expires_at, link_expires_at < now() AS expired "
-        "  FROM instruction WHERE id::text = %s", (instruction_id,)).fetchone()
+        "  FROM sc_instruction WHERE id::text = %s", (instruction_id,)).fetchone()
     if row is None or row["state"] != "issued" or row["link_used_at"] is not None:
         return None
     if row["expired"]:
@@ -190,7 +190,7 @@ def queue(claims=Depends(current_claims), limit: int = 100):
         cur.execute(
             "SELECT alert_number, alert_class, severity, state, summary, "
             "       recommendation, value_at_risk, raised_at "
-            "  FROM alert WHERE state <> 'resolved' "
+            "  FROM sc_alert WHERE state <> 'resolved' "
             " ORDER BY CASE severity WHEN 'high' THEN 0 WHEN 'medium' THEN 1 "
             "                        WHEN 'low' THEN 2 ELSE 3 END, raised_at ASC "
             " LIMIT %s", (limit,))
@@ -198,7 +198,7 @@ def queue(claims=Depends(current_claims), limit: int = 100):
         cur.execute(
             "SELECT i.instruction_number, i.owner, i.sla_due_at, a.alert_number, "
             "       i.sla_due_at < now() AS overdue "
-            "  FROM instruction i JOIN alert a ON a.id = i.alert_id "
+            "  FROM sc_instruction i JOIN sc_alert a ON a.id = i.alert_id "
             " WHERE i.state = 'issued' ORDER BY i.sla_due_at ASC LIMIT %s", (limit,))
         outstanding = cur.fetchall()
     return {"alerts": [dict(a) for a in alerts],

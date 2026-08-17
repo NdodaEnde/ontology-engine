@@ -28,6 +28,8 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import Iterable, Optional
 
+from .viability import Candidate, Rules, assess
+
 # An alert class needs this many observed events in the history before a weekly
 # band means anything. Below it we report the band as low-confidence rather than
 # manufacture precision — 9 events in a year does not describe a week.
@@ -236,40 +238,34 @@ def adjudicate(history: History, w: WriteOff, p: ReplayParams) -> Verdict:
 
     expiry = observed.expiry
     days_to_expiry = (expiry - at).days
-    if days_to_expiry < p.transfer_lead_days:
-        return Verdict(w, False, "no_time", alert_at=at, days_warning=days_to_expiry)
-
     profile = history.skus.get(w.sku, SkuProfile(w.sku, "uncategorised"))
     source_site = history.sites.get(w.site, SiteProfile(w.site))
-    if profile.cold_chain and not source_site.cold_chain_capable:
-        return Verdict(w, False, "not_eligible", alert_at=at, days_warning=days_to_expiry)
 
-    # Shelf life the receiving site actually gets, after the movement.
-    usable_days = days_to_expiry - p.transfer_lead_days
+    # Everything above this line is HISTORY RECONSTRUCTION — as-of reads, no
+    # lookahead. Everything below is the decision, and the decision is not made
+    # here: it is made by the same function the live detector calls, so replay
+    # and the queue cannot drift apart.
+    candidates = [
+        Candidate(
+            site=name,
+            burn_rate=_consumption_rate(history.consumption, at, name, w.sku,
+                                        p.demand_lookback_days),
+            own_stock=_on_hand_as_of(history.stock, at, name, w.sku),
+            cold_chain_capable=site.cold_chain_capable,
+        )
+        for name, site in history.sites.items() if name != w.site
+    ]
 
-    best = None
-    for site_name, site in history.sites.items():
-        if site_name == w.site:
-            continue
-        if profile.cold_chain and not site.cold_chain_capable:
-            continue
-        rate = _consumption_rate(history.consumption, at, site_name, w.sku,
-                                 p.demand_lookback_days)
-        if rate <= 0:
-            continue
-        own_stock = _on_hand_as_of(history.stock, at, site_name, w.sku)
-        # What they can absorb: what they will burn through the usable window,
-        # less what they already hold, less the cover they keep for themselves.
-        absorbable = rate * usable_days - own_stock - rate * p.min_days_cover
-        if absorbable >= w.quantity:
-            if best is None or absorbable > best[1]:
-                best = (site_name, absorbable)
-
-    if best is None:
-        return Verdict(w, False, "no_demand", alert_at=at, days_warning=days_to_expiry)
-
-    return Verdict(w, True, "rescuable", alert_at=at,
-                   days_warning=days_to_expiry, partner_site=best[0])
+    decision = assess(
+        days_to_expiry=days_to_expiry, quantity=w.quantity,
+        cold_chain=profile.cold_chain,
+        source_cold_capable=source_site.cold_chain_capable,
+        candidates=candidates,
+        rules=Rules(transfer_lead_days=p.transfer_lead_days,
+                    min_days_cover=p.min_days_cover),
+    )
+    return Verdict(w, decision.viable, decision.reason, alert_at=at,
+                   days_warning=days_to_expiry, partner_site=decision.partner)
 
 
 # --- alert volume bands -----------------------------------------------------

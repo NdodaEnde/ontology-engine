@@ -45,9 +45,26 @@ class RaiseAlert:
                 "an alert may not be raised without a concrete recommendation — "
                 "an alert with no action path is a design defect, not a feature")
 
+        # A detection sweep is re-runnable by design — the same at-risk position
+        # is still at risk tomorrow. Without this guard a weekly sweep would
+        # raise the same alert every run, and a queue that repeats itself is a
+        # queue people stop reading. Enforced HERE rather than only in the
+        # detector, because the detector is not the only caller.
+        target_id = params.get("raised_on_id")
+        if target_id:
+            cur.execute(
+                "SELECT alert_number FROM sc_alert WHERE alert_class = %s "
+                "  AND raised_on_id = %s AND state <> 'resolved' LIMIT 1",
+                (params["alert_class"], target_id))
+            existing = cur.fetchone()
+            if existing:
+                raise RevalidationError(
+                    f"{params['alert_class']} is already open on that object as "
+                    f"{existing['alert_number']} — one live alert per condition")
+
         number = _next_number(cur, "alert_number_seq", "ALT")
         cur.execute(
-            "INSERT INTO alert (alert_number, alert_class, severity, state, "
+            "INSERT INTO sc_alert (alert_number, alert_class, severity, state, "
             "  raised_on_type, raised_on_id, raised_at, summary, recommendation, "
             "  value_at_risk, context) "
             "VALUES (%s,%s,%s,'open',%s,%s,now(),%s,%s,%s,%s) RETURNING *",
@@ -62,10 +79,10 @@ class RaiseAlert:
 @register_function("acknowledge_alert")
 class AcknowledgeAlert:
     def lock_targets(self, params):
-        return [("alert", "alert_number", params["alert_number"])]
+        return [("sc_alert", "alert_number", params["alert_number"])]
 
     def apply(self, cur, locked, params, invocation_id=None, actor=None):
-        before = locked[("alert", params["alert_number"])]
+        before = locked[("sc_alert", params["alert_number"])]
         if before is None:
             raise RevalidationError(f"no alert {params['alert_number']!r}")
         if before["state"] != "open":
@@ -78,7 +95,7 @@ class AcknowledgeAlert:
         # name lets the alert claim one person while audit_log records another,
         # and then the two disagree with no way to tell which is true.
         cur.execute(
-            "UPDATE alert SET state='acknowledged', acknowledged_at=now(), "
+            "UPDATE sc_alert SET state='acknowledged', acknowledged_at=now(), "
             "acknowledged_by=%s WHERE id=%s RETURNING *",
             (actor, before["id"]))
         return [Mutation("alert", before["id"], dict(before), dict(cur.fetchone()))]
@@ -97,10 +114,10 @@ class IssueInstruction:
     def lock_targets(self, params):
         # Lock the alert, not the instruction: the instruction does not exist
         # yet, and the alert is the row whose state we are reasoning about.
-        return [("alert", "alert_number", params["alert_number"])]
+        return [("sc_alert", "alert_number", params["alert_number"])]
 
     def apply(self, cur, locked, params, invocation_id=None, actor=None):
-        alert = locked[("alert", params["alert_number"])]
+        alert = locked[("sc_alert", params["alert_number"])]
         if alert is None:
             raise RevalidationError(f"no alert {params['alert_number']!r}")
         if alert["state"] == "resolved":
@@ -113,7 +130,7 @@ class IssueInstruction:
         ttl_hours = params.get("link_ttl_hours", 168)   # a week, so a weekend cannot expire it
 
         cur.execute(
-            "INSERT INTO instruction (instruction_number, invocation_id, action_api_name, "
+            "INSERT INTO sc_instruction (instruction_number, invocation_id, action_api_name, "
             "  owner, owner_email, body, issued_at, sla_due_at, state, alert_id, "
             "  link_expires_at) "
             "VALUES (%s,%s,%s,%s,%s,%s, now(), now() + make_interval(hours => %s), "
@@ -136,10 +153,10 @@ class CloseInstruction:
     """
 
     def lock_targets(self, params):
-        return [("instruction", "instruction_number", params["instruction_number"])]
+        return [("sc_instruction", "instruction_number", params["instruction_number"])]
 
     def apply(self, cur, locked, params, invocation_id=None, actor=None):
-        before = locked[("instruction", params["instruction_number"])]
+        before = locked[("sc_instruction", params["instruction_number"])]
         if before is None:
             raise RevalidationError(f"no instruction {params['instruction_number']!r}")
         if before["state"] != "issued":
@@ -151,7 +168,7 @@ class CloseInstruction:
                 f"({before['outcome']}) — closures are recorded once")
 
         cur.execute(
-            "UPDATE instruction SET state='closed', outcome=%s, reason_code=%s, "
+            "UPDATE sc_instruction SET state='closed', outcome=%s, reason_code=%s, "
             "  variance_note=%s, closed_at=now(), closed_by=%s, link_used_at=now() "
             "WHERE id=%s RETURNING *",
             (params["outcome"], params.get("reason_code"),
@@ -163,15 +180,15 @@ class CloseInstruction:
         # the same transaction, so the queue can never show an alert still open
         # with nothing outstanding against it.
         cur.execute(
-            "SELECT count(*) AS open FROM instruction "
+            "SELECT count(*) AS open FROM sc_instruction "
             " WHERE alert_id = %s AND state <> 'closed'", (before["alert_id"],))
         if cur.fetchone()["open"] == 0 and before["alert_id"] is not None:
-            cur.execute("SELECT * FROM alert WHERE id = %s FOR UPDATE",
+            cur.execute("SELECT * FROM sc_alert WHERE id = %s FOR UPDATE",
                         (before["alert_id"],))
             alert_before = cur.fetchone()
             if alert_before and alert_before["state"] != "resolved":
                 cur.execute(
-                    "UPDATE alert SET state='resolved', resolved_at=now() "
+                    "UPDATE sc_alert SET state='resolved', resolved_at=now() "
                     "WHERE id=%s RETURNING *", (before["alert_id"],))
                 mutations.append(Mutation("alert", before["alert_id"],
                                           dict(alert_before), dict(cur.fetchone())))
@@ -201,12 +218,12 @@ def instruction_metrics(conn, *, since=None):
                    avg(extract(epoch FROM (closed_at - issued_at)) / 3600.0)
                        FILTER (WHERE state = 'closed')                           AS avg_hours,
                    count(*) FILTER (WHERE state = 'closed' AND closed_at > sla_due_at) AS breached
-              FROM instruction {where}""", args)
+              FROM sc_instruction {where}""", args)
     closed, issued, as_instructed, with_variance, not_executed, avg_hours, breached = \
         cur.fetchone()
 
     cur.execute(
-        f"""SELECT reason_code, outcome, count(*) FROM instruction
+        f"""SELECT reason_code, outcome, count(*) FROM sc_instruction
              {where + (' AND ' if where else 'WHERE ')} reason_code IS NOT NULL
             GROUP BY reason_code, outcome ORDER BY count(*) DESC""", args)
     reasons = [{"reason_code": r, "outcome": o, "count": c} for r, o, c in cur.fetchall()]
@@ -234,9 +251,9 @@ def value_actioned(conn) -> float:
     spawned, and only where at least one closure reports execution."""
     cur = conn.cursor(row_factory=tuple_row)
     cur.execute(
-        """SELECT coalesce(sum(a.value_at_risk), 0) FROM alert a
+        """SELECT coalesce(sum(a.value_at_risk), 0) FROM sc_alert a
             WHERE a.alert_class = 'expiry_risk'
-              AND EXISTS (SELECT 1 FROM instruction i
+              AND EXISTS (SELECT 1 FROM sc_instruction i
                            WHERE i.alert_id = a.id
                              AND i.outcome IN ('executed_as_instructed',
                                                'executed_with_variance'))""")
