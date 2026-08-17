@@ -166,6 +166,10 @@ def safe_query_keys(request) -> list:
 
 
 # --- startup configuration checks -------------------------------------------
+def _truthy(name: str) -> bool:
+    return os.environ.get(name, "").strip().lower() in {"1", "true", "yes", "on"}
+
+
 def config_problems() -> list:
     """Misconfigurations that matter, worst first.
 
@@ -180,10 +184,20 @@ def config_problems() -> list:
     if auth.SECRET_IS_EPHEMERAL:
         problems.append(
             "OE_JWT_SECRET is not set: tokens are signed with a per-process random "
-            "secret, so they break on restart and across replicas")
+            "secret, so they break on restart and across replicas — and signed "
+            "single-use links share this secret, so every closure link already "
+            "sitting in someone's inbox dies silently with it")
     if os.environ.get("DATABASE_URL", "").startswith(
             "postgresql://postgres:postgres@127.0.0.1"):
         problems.append("DATABASE_URL points at the local development database")
+    # Opt-in, because most deployments send no mail at all and must not be made
+    # unbootable by a check they do not need. A deployment whose packs notify
+    # people sets OE_REQUIRE_MAIL=1, and then an unconfigured transport is fatal
+    # rather than silent: work would be recorded and nobody told about it.
+    if _truthy("OE_REQUIRE_MAIL") and not os.environ.get("OE_SMTP_HOST"):
+        problems.append(
+            "OE_REQUIRE_MAIL is set but OE_SMTP_HOST is not: notifications will "
+            "be recorded and never delivered")
     if not os.environ.get("OE_PACKS"):
         problems.append(
             "OE_PACKS is empty: gated actions will be accepted and then fail at "

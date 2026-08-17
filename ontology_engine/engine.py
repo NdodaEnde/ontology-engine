@@ -97,11 +97,17 @@ def _run(conn, at, params, actor, lock_timeout_ms=DEFAULT_LOCK_TIMEOUT_MS):
     except psycopg.errors.LockNotAvailable as e:
         raise LockTimeout(str(e)) from e
 
+    # Minted BEFORE apply, not after: a function that creates a record standing
+    # for work which will leave our systems must be able to stamp it with the id
+    # this invocation is audited under, rather than mint a second identity that
+    # then has to be reconciled. Nothing is written yet, so a failing apply()
+    # simply discards it with the rolled-back transaction.
+    invocation_id = uuid.uuid4()
+
     # apply() re-validates against current state and performs the mutation.
     # No external/slow I/O happens here — locks are held.
-    mutations = fn.apply(cur, locked, params)
+    mutations = fn.apply(cur, locked, params, invocation_id, actor)
 
-    invocation_id = uuid.uuid4()
     for m in mutations:
         _write_audit(cur, invocation_id, at.api_name, actor, m, params)
     return invocation_id

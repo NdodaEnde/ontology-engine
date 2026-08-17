@@ -324,3 +324,52 @@ DO $$ BEGIN
     EXECUTE format('GRANT app_read, app_pii TO %I', current_user);
 END $$;
 GRANT USAGE ON SCHEMA public TO app_read, app_pii;
+
+-- ── Capability declarations ──────────────────────────────────────────────────
+-- Which alert classes a client instance can actually run, and at what tempo,
+-- derived from declarations rather than assumed. See ontology_engine/capability.py
+-- for the two rules (enablement, mode) and docs/Supply Chain/SupplyChain_Pack_Spec_v0.2.md §2.
+
+-- source_tier: WHERE this object type's data comes from, declared by the pack.
+--   0 pack-native        the pack IS the system of record; nothing can fail to arrive
+--   1 required-external  no pack without it
+--   2 degradable         several fidelities; the one bound sets the latency
+--   3 optional           absence narrows context and nothing else
+-- Default 1 is deliberately the strict end: an undeclared object type is treated
+-- as required rather than silently optional.
+ALTER TABLE object_type ADD COLUMN IF NOT EXISTS source_tier smallint NOT NULL DEFAULT 1;
+DO $$ BEGIN
+    ALTER TABLE object_type ADD CONSTRAINT object_type_source_tier_ck
+        CHECK (source_tier BETWEEN 0 AND 3);
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+-- A source_mapping IS a binding: this feed, from this system, into this object
+-- type. The capability facts are therefore per-mapping, not per-object-type —
+-- the same object bound from a different client's system has a different answer.
+ALTER TABLE source_mapping ADD COLUMN IF NOT EXISTS latency_class text;
+ALTER TABLE source_mapping ADD COLUMN IF NOT EXISTS provides jsonb NOT NULL DEFAULT '[]';
+-- paces: latency says how FRESH a feed is; paces says whether that freshness
+-- bounds the workflow's tempo. Master data is required and slow-changing, and a
+-- monthly item-master refresh must not report a weekly queue as monthly.
+ALTER TABLE source_mapping ADD COLUMN IF NOT EXISTS paces boolean NOT NULL DEFAULT true;
+DO $$ BEGIN
+    ALTER TABLE source_mapping ADD CONSTRAINT source_mapping_latency_ck
+        CHECK (latency_class IS NULL OR latency_class IN
+               ('realtime','intraday','daily','weekly','monthly'));
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+-- What each alert class needs, declared as data so the pre-flight check is a
+-- query rather than code. requires is all-of; requires_any is a list of any-of
+-- groups (a stock-out projection needs a demand signal OR a forecast).
+CREATE TABLE IF NOT EXISTS alert_class (
+    id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    api_name     text UNIQUE NOT NULL,
+    pack_id      text,
+    workflow     text NOT NULL,
+    requires     jsonb NOT NULL DEFAULT '[]',
+    requires_any jsonb NOT NULL DEFAULT '[]',
+    description  text
+);
+CREATE INDEX IF NOT EXISTS alert_class_workflow_idx ON alert_class (workflow);

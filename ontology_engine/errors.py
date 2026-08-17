@@ -36,6 +36,15 @@ class LockTimeout(OntologyEngineError):
     A clean, retryable failure — never a hung request."""
 
 
+class CapabilityRefused(OntologyEngineError):
+    """A workflow was asked to run in a mode its bindings cannot support.
+
+    Raised at pre-flight, before anything runs, and it names the single binding
+    that decides the ceiling. Refusing is the point: the alternative is a queue
+    that silently reads a monthly extract while everyone believes it is live.
+    """
+
+
 class UnknownAction(OntologyEngineError):
     pass
 

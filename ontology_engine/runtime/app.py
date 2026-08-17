@@ -61,7 +61,7 @@ from ..errors import (
     ValidationError,
 )
 from ..functions import _REGISTRY
-from . import db, ops
+from . import db, ops, pack_api
 from . import governance as gov
 from . import repository as repo
 
@@ -107,6 +107,9 @@ def load_packs(spec: str = None) -> list:
 
 
 LOADED_PACKS = load_packs()
+# Packs are imported above, so any router they registered exists by now.
+# Core mounts them without knowing what is in them — see pack_api.
+MOUNTED_PACK_ROUTES = pack_api.include_pack_routers(app)
 
 # Error -> HTTP status. Each entry is a failure mode a caller must be able to
 # tell apart from the others:

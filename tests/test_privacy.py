@@ -67,7 +67,7 @@ def _audited_change(conn, patient):
         def lock_targets(self, params):
             return []
 
-        def apply(self, cur, locked, params):
+        def apply(self, cur, locked, params, invocation_id=None, actor=None):
             cur.execute(
                 "INSERT INTO prescription (nappi_code, drug_text, quantity, patient_id) "
                 "VALUES ('3001570', %s, 30, %s) RETURNING *",

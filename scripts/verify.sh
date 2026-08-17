@@ -72,7 +72,15 @@ if [ "$DB_UP" -eq 1 ]; then
     bad "pytest failed:"; tail -25 /tmp/oe_pytest.out | sed 's/^/      /'
   fi
 else
-  warn "tests skipped (DB down)"
+  # Pure-logic modules hold no connection, so a DB outage is no reason to leave
+  # them ungated — an offline analytic must not ride into the gate untested just
+  # because supabase is off.
+  if "$PY" -m pytest -q -m nodb >/tmp/oe_pytest_nodb.out 2>&1; then
+    ok "pytest (nodb only): $(grep -Eo '[0-9]+ passed' /tmp/oe_pytest_nodb.out | tail -1)"
+    warn "DB-backed tests skipped (DB down)"
+  else
+    bad "nodb tests failed:"; tail -25 /tmp/oe_pytest_nodb.out | sed 's/^/      /'
+  fi
 fi
 
 # ── Summary ──────────────────────────────────────────────────────────────────

@@ -17,7 +17,7 @@ class CreatePO:
     def lock_targets(self, params):
         return []
 
-    def apply(self, cur, locked, params):
+    def apply(self, cur, locked, params, invocation_id=None, actor=None):
         cur.execute(
             "INSERT INTO purchase_order (po_number, total_amount) VALUES (%s, %s) RETURNING *",
             (params["po_number"], params.get("total_amount", 0)),
@@ -33,7 +33,7 @@ class SetPOStatus:
     def lock_targets(self, params):
         return [("purchase_order", "id", params["po_id"])]
 
-    def apply(self, cur, locked, params):
+    def apply(self, cur, locked, params, invocation_id=None, actor=None):
         before = locked[("purchase_order", params["po_id"])]
         if before is None:
             raise RevalidationError("purchase_order not found")
@@ -58,7 +58,7 @@ class ReconcileDeliveryVsPO:
             ("delivery", "id", params["delivery_id"]),
         ]
 
-    def apply(self, cur, locked, params):
+    def apply(self, cur, locked, params, invocation_id=None, actor=None):
         po = locked[("purchase_order", params["po_id"])]
         d = locked[("delivery", params["delivery_id"])]
         if po is None or d is None:
@@ -96,7 +96,7 @@ class TouchTwo:
             ("purchase_order", "id", params["second_id"]),
         ]
 
-    def apply(self, cur, locked, params):
+    def apply(self, cur, locked, params, invocation_id=None, actor=None):
         muts = []
         for pk in (params["first_id"], params["second_id"]):
             before = locked[("purchase_order", pk)]
@@ -117,7 +117,7 @@ class FailAfterMutate:
     def lock_targets(self, params):
         return [("purchase_order", "id", params["po_id"])]
 
-    def apply(self, cur, locked, params):
+    def apply(self, cur, locked, params, invocation_id=None, actor=None):
         cur.execute(
             "UPDATE purchase_order SET status = 'reconciled' WHERE id::text = %s",
             (str(params["po_id"]),),

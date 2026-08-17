@@ -20,7 +20,7 @@ class Prescribe:
     def lock_targets(self, params):
         return [("patient", "id", params["patient_id"])]
 
-    def apply(self, cur, locked, params):
+    def apply(self, cur, locked, params, invocation_id=None, actor=None):
         patient = locked[("patient", params["patient_id"])]
         if patient is None:
             raise RevalidationError("patient not found")
