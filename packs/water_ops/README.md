@@ -21,10 +21,20 @@ Scaffolded (follows the `healthcare` pack shape):
   messy lab spellings, same shape as the NAPPI resolver) and `limits.py`
   (General/Special Authorisation limits — **DRAFT, needs process-engineer
   sign-off**; a works' actual Water Use Licence limits load as their own regime).
-- Tests: `tests/test_water_ops_validators.py`, `tests/test_water_ops_pack.py`.
+- Lab-CSV ingest: `install_lab_source` declares `samples` + `results` feeds
+  over one export (pack knows what "SampleNo" means; deployment knows the
+  path). Results land raw, then `evaluate_lab_result` / a
+  `evaluate_pending_results` batch judges each row through the audited action
+  engine — unresolvable spellings are reported as the resolver-corpus
+  work-queue, never fatal.
+- Tests: `tests/test_water_ops_validators.py`, `tests/test_water_ops_pack.py`,
+  `tests/test_water_ops_ingest.py` (sync converges, feed-order rejection,
+  exceedance flagging, command-centre traversal + exceedance filter).
 
-Not yet built: lab-CSV/SCADA ingest mappings (the `install_adt_source`
-equivalent), works-specific licence limits, dashboard queries.
+Not yet built: SCADA/energy ingest, works-specific licence limits (load as
+their own regime once the pilot works' WUL is in hand), the command-centre UI
+itself (the read API and its queries are proven), an `operator` object type
+(in the concept note's entity list, not yet modelled).
 
 ## Object types (Phase 1)
 

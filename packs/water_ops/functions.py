@@ -27,7 +27,7 @@ class RecordLabResult:
     def lock_targets(self, params):
         return [("lab_sample", "id", params["sample_id"])]
 
-    def apply(self, cur, locked, params):
+    def apply(self, cur, locked, params, invocation_id=None, actor=None):
         sample = locked[("lab_sample", params["sample_id"])]
         if sample is None:
             raise RevalidationError("lab sample not found")
@@ -53,10 +53,77 @@ class RecordLabResult:
 
         # 3. write the result — exceedances included, flagged
         cur.execute(
-            "INSERT INTO lab_result (sample_id, determinand_code, value, unit, exceedance) "
-            "VALUES (%s, %s, %s, %s, %s) RETURNING *",
-            (params["sample_id"], verdict.entry.determinand_code, params["value"],
+            "INSERT INTO lab_result (sample_id, determinand_text, determinand_code, "
+            "value, unit, exceedance) VALUES (%s, %s, %s, %s, %s, %s) RETURNING *",
+            (params["sample_id"], text, verdict.entry.determinand_code, params["value"],
              params.get("unit") or verdict.entry.unit, verdict.exceedance),
         )
         row = cur.fetchone()
         return [Mutation("lab_result", row["id"], before=None, after=dict(row))]
+
+
+@register_function("evaluate_lab_result")
+class EvaluateLabResult:
+    """Evaluate one ingested lab result: resolve the determinand the lab's
+    spelling refers to, judge the value against the regime's limit, and stamp
+    the row with the canonical code and the exceedance flag.
+
+    Ingest lands results RAW (core's pipeline has no domain hooks, by design),
+    so evaluation is a second, audited pass — each row a locked mutation with a
+    before/after, re-runnable when the regime changes (e.g. once the works'
+    actual licence limits are loaded)."""
+
+    def lock_targets(self, params):
+        return [("lab_result", "id", params["result_id"])]
+
+    def apply(self, cur, locked, params, invocation_id=None, actor=None):
+        row = locked[("lab_result", params["result_id"])]
+        if row is None:
+            raise RevalidationError("lab result not found")
+
+        code = row["determinand_code"]
+        if not code:
+            text = row["determinand_text"]
+            if not text:
+                raise ValidationError("result has neither determinand_code nor determinand_text")
+            matches = resolve_determinand(text)
+            if not matches:
+                raise ValidationError(f"no determinand match for {text!r}")
+            code = matches[0].code
+
+        verdict = validate_result(
+            code, row["value"],
+            regime=params.get("regime", "general_limit"),
+            unit=row["unit"])
+        if verdict.errors:
+            raise ValidationError("cannot evaluate result: " + "; ".join(verdict.errors))
+
+        cur.execute(
+            "UPDATE lab_result SET determinand_code=%s, exceedance=%s, "
+            "unit=COALESCE(unit, %s) WHERE id=%s RETURNING *",
+            (verdict.entry.determinand_code, verdict.exceedance,
+             verdict.entry.unit, params["result_id"]))
+        after = cur.fetchone()
+        return [Mutation("lab_result", after["id"], before=dict(row), after=dict(after))]
+
+
+def evaluate_pending_results(conn, actor, *, regime="general_limit"):
+    """Evaluate every un-judged result through the action engine — one audited
+    invocation per row, so the compliance picture is accountable per result.
+
+    A result that cannot be evaluated (a spelling the resolver does not know
+    yet) is REPORTED, not fatal: the rest of the batch must still land, and the
+    failures list is exactly the work-queue for growing the resolver corpus."""
+    from ontology_engine import engine
+
+    pending = [r["id"] for r in conn.execute(
+        "SELECT id FROM lab_result WHERE exceedance IS NULL ORDER BY id").fetchall()]
+    evaluated, failures = 0, []
+    for rid in pending:
+        try:
+            engine.execute(conn, "evaluate_lab_result",
+                           {"result_id": str(rid), "regime": regime}, actor)
+            evaluated += 1
+        except ValidationError as e:
+            failures.append({"result_id": str(rid), "reason": str(e)})
+    return {"pending": len(pending), "evaluated": evaluated, "failures": failures}

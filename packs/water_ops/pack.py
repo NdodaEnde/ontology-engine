@@ -63,7 +63,15 @@ LAB_SAMPLE_PROPERTIES = [
 ]
 
 LAB_RESULT_PROPERTIES = [
-    ("determinand_code", "text",      True,  True,  False),
+    # sample_number is denormalized alongside the sample_id FK because a feed's
+    # natural key must be MAPPED properties (field_map is 1:1, no expressions,
+    # and FK columns are generator output, not properties). It is the lab's own
+    # identity for the row: one result per sample x determinand as reported.
+    ("sample_number",    "text",      False, True,  False),
+    ("determinand_text", "text",      False, False, False),  # as the lab spelled it
+    # nullable: an INGESTED result lands unevaluated; evaluate_lab_result
+    # resolves the code and judges the limit through the audited write path.
+    ("determinand_code", "text",      False, True,  False),
     ("value",            "numeric",   True,  False, False),
     ("unit",             "text",      False, False, False),
     ("exceedance",       "boolean",   False, True,  False),  # the dashboard filters on this
@@ -127,6 +135,39 @@ CAPITAL_PROJECT_PROPERTIES = [
     ("expected_completion", "date",    False, False, False),
 ]
 
+# ── lab-export field maps — the pack's knowledge of what the columns MEAN ────
+# A deployment supplies WHERE the CSVs land; the pack supplies what "SampleNo"
+# is. Same split as the healthcare pack's ADT maps: bake a path into the pack
+# and the vertical asset stops being reusable; re-derive the column meanings per
+# client and every engagement becomes a research project.
+LAB_SAMPLE_FIELDS = {
+    "SampleNo":    "sample_number",
+    "SamplePoint": "sample_point",
+    "DateSampled": "collected_at",
+    "Lab":         "lab_name",
+}
+
+# Pilot convention: process units are seeded with unit_code equal to the lab's
+# sample-point name, so the link resolves without a translation table. Optional,
+# because labs also sample points that are not process units (boreholes, rivers)
+# — those samples must still land, just unlinked.
+LAB_SAMPLE_LINKS = {
+    "SamplePoint": {"link": "unit_lab_samples", "match": "unit_code", "optional": True},
+}
+
+LAB_RESULT_FIELDS = {
+    "SampleNo":    "sample_number",
+    "Determinand": "determinand_text",
+    "Result":      "value",
+    "Unit":        "unit",
+}
+
+# NOT optional: a result whose sample did not land is a feed-order or data
+# problem and is rejected, never silently orphaned. Sync `samples` first.
+LAB_RESULT_LINKS = {
+    "SampleNo": {"link": "sample_results", "match": "sample_number"},
+}
+
 RECORD_LAB_RESULT_PARAMS_SCHEMA = {
     "type": "object",
     "required": ["sample_id", "value"],
@@ -136,13 +177,28 @@ RECORD_LAB_RESULT_PARAMS_SCHEMA = {
         "determinand_text": {"type": "string"},
         "value": {"type": "number"},
         "unit": {"type": "string"},
-        "regime": {"type": "string"},
+        # The enum matters beyond validation: params_schema IS the LLM tool
+        # schema, and the first live run showed the model guessing "general"
+        # without it. Extend when a works' own licence limits load as a regime.
+        "regime": {"type": "string", "enum": ["general_limit", "special_limit"],
+                   "description": "limit regime to judge against (default general_limit)"},
     },
     "additionalProperties": False,
 }
 
 # No parameter identifies a natural person — a lab result is operational data.
 RECORD_LAB_RESULT_PII_PARAMS = []
+
+EVALUATE_LAB_RESULT_PARAMS_SCHEMA = {
+    "type": "object",
+    "required": ["result_id"],
+    "properties": {
+        "result_id": {"type": "string"},
+        "regime": {"type": "string", "enum": ["general_limit", "special_limit"],
+                   "description": "limit regime to judge against (default general_limit)"},
+    },
+    "additionalProperties": False,
+}
 
 
 def _upsert_object_type(cur, api_name, backing_table):
@@ -225,3 +281,74 @@ def load(conn):
         "function_ref=EXCLUDED.function_ref, pii_params=EXCLUDED.pii_params",
         (json.dumps(RECORD_LAB_RESULT_PARAMS_SCHEMA),
          json.dumps(RECORD_LAB_RESULT_PII_PARAMS)))
+
+    # evaluate_lab_result — the ingest counterpart. The pipeline lands results
+    # raw (core has no domain hooks, by design); this action then resolves the
+    # determinand and judges the limit, so every evaluation is a locked, audited
+    # mutation with a before/after — not a batch UPDATE nobody can account for.
+    cur.execute(
+        "INSERT INTO action_type (api_name, applies_to_type, params_schema, function_ref, "
+        "requires_approval, approver_role, pii_params, side_effect) "
+        "VALUES ('evaluate_lab_result', NULL, %s, 'evaluate_lab_result', false, NULL, '[]', "
+        "'Resolve an ingested lab result''s determinand and judge it against "
+        "discharge limits, flagging exceedances') "
+        "ON CONFLICT (api_name) DO UPDATE SET params_schema=EXCLUDED.params_schema, "
+        "function_ref=EXCLUDED.function_ref, pii_params=EXCLUDED.pii_params",
+        (json.dumps(EVALUATE_LAB_RESULT_PARAMS_SCHEMA),))
+
+
+def install_lab_source(conn, api_name, config, *, adapter="flat_file"):
+    """Declare an accredited-lab results feed for this deployment.
+
+    The split matters: the PACK knows that "SampleNo" is the sample's identity
+    and "Result" is the value — that knowledge is the same at every utility.
+    The DEPLOYMENT knows where the CSV exports land (`config` is the adapter's
+    path/directory declaration).
+
+    Two feeds read the SAME export, because one lab report row describes both a
+    sample and a result. Sync `samples` first: `results` resolves its sample
+    link by sample number, and a link that cannot resolve is rejected rather
+    than silently orphaned.
+
+    update_mode='replace' on both, because a lab export is a FULL STATEMENT of
+    the report — a corrected, re-issued result must overwrite the original, not
+    merge around it.
+    """
+    cur = conn.cursor(row_factory=dict_row)
+    cur.execute(
+        "INSERT INTO source_system (api_name, adapter, config, description) "
+        "VALUES (%s,%s,%s,'Accredited lab results export') "
+        "ON CONFLICT (api_name) DO UPDATE SET adapter=EXCLUDED.adapter, config=EXCLUDED.config "
+        "RETURNING id", (api_name, adapter, json.dumps(config)))
+    source_id = cur.fetchone()["id"]
+
+    for feed, object_type, natural_key, fields, links in (
+        ("samples", "lab_sample", ["sample_number"], LAB_SAMPLE_FIELDS, LAB_SAMPLE_LINKS),
+        # A result's identity is sample x determinand AS REPORTED — if the lab
+        # re-spells a determinand, that is a new statement, not an update.
+        ("results", "lab_result", ["sample_number", "determinand_text"],
+         LAB_RESULT_FIELDS, LAB_RESULT_LINKS),
+    ):
+        ot = cur.execute("SELECT id FROM object_type WHERE api_name=%s",
+                         (object_type,)).fetchone()["id"]
+        cur.execute(
+            """INSERT INTO source_mapping
+                   (source_system_id, object_type_id, feed, natural_key, field_map,
+                    link_map, update_mode)
+               VALUES (%s,%s,%s,%s,%s,%s,'replace')
+               ON CONFLICT (source_system_id, feed) DO UPDATE SET
+                   natural_key = EXCLUDED.natural_key,
+                   field_map   = EXCLUDED.field_map,
+                   link_map    = EXCLUDED.link_map,
+                   update_mode = EXCLUDED.update_mode""",
+            (source_id, ot, feed, json.dumps(natural_key), json.dumps(fields),
+             json.dumps(links)))
+
+    # Validate NOW, not at the first scheduled sync — a bad link or match
+    # property should fail while an engineer is installing, not overnight at the
+    # works when the first export lands.
+    from ontology_engine.ingest import load_mapping, load_source
+    source = load_source(conn, api_name)
+    for feed in ("samples", "results"):
+        load_mapping(conn, source, feed)
+    return source_id
