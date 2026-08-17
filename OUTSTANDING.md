@@ -93,16 +93,39 @@ and GP-network pilots. Deployment decision: **hosted by us in af-south-1**.
     admission it was completing.
 
 ### Next, in order
-1. **Bed-occupancy scenario model** (Clinix pilot) — occupancy by ward/day, LOS
-   distributions, arrival patterns, and a "add N beds to ward X" projection. Domain
-   logic, so it belongs in the healthcare pack.
-   **Scope note (found in demo practice, 2026-08-11):** the encounter holds only its
-   CURRENT ward — a transfer overwrites it, so ward history is lost. The occupancy
-   math needs ward-stay SEGMENTS (ward, from, to) derived from A02 transfer events;
-   without them a stay that crosses wards is attributed to one ward, which is the
-   exact spreadsheet error the pilot exists to correct. Model as an
-   `encounter_ward_stay` child (or event log) when building the scenario model. If pilots 2 and 3 also want scenario
-   modelling, THEN extract a core mechanism — not before seeing it twice.
+1. **Bed-occupancy MECHANISM — build NOW, on planted synthetic** (decision resolved
+   2026-08-13; supersedes the earlier "wait for client data" position, which
+   conflated two things). The split that governs all of it:
+
+   **Mechanism (build now, verify against planted truth):** ward-stay segmentation
+   from A02 transfer events (`encounter_ward_stay` — the 2026-08-11 scope note);
+   census reconstruction at time t; LOS and arrival computation (hour/weekday);
+   percentile and peak analysis; the projection arithmetic's form; the backtest
+   harness. Deterministic computation with an unambiguous right answer — synthetic
+   data with planted ground truth is BETTER than real here, because real ADT gives
+   no independent census to check against. Same epistemology as every adversarial
+   test in this repo.
+
+   **Parameters and conclusions (only ever from client data):** actual occupancy,
+   actual LOS distributions, any calibration, any distribution family chosen for
+   fit, any quoted number, the ward verdict. Fit nothing on synthetic; quote
+   nothing synthetic.
+
+   **The generator must plant:** a stay crossing three wards (counted in each, no
+   double-count); an unclosed encounter (must not inflate occupancy forever); an
+   admission recorded after its own discharge; the midnight boundary; a cancelled
+   admission; merged patient records; and a SURGE WEEK where a ward touches 100%
+   while the monthly mean reads ~78% — so "the peaks your averages hide" (DEMO.md
+   beat 2) is a demonstrated property, not a script line.
+
+   **Why now, concretely:** the PBH bed-decision proposal (committed 3646e57)
+   promises "occupancy reconstruction and peak analysis delivered" at T+2 and
+   backtest results at T+6. Those commitments must be BACKED before any signature
+   — the mechanism runs off the sales critical path, but it is ON the delivery
+   critical path from day zero. Domain logic → healthcare pack. If pilots 2 and 3
+   also want scenario modelling, THEN extract a core mechanism — not before
+   seeing it twice. **Coordination: this entry is the single spec — whichever
+   session builds it, build it once, from here.**
 - ~~POPIA evidence pack~~ — **built**. `POPIA.md` (responsible-party/operator split,
   the eight conditions, s19 safeguards, and an honest gap list), a **generated**
   register at `GET /privacy/register`, and subject access at
