@@ -105,6 +105,26 @@ def create_user(conn, username: str, password: str, roles) -> None:
     print(f"   user {username!r} with roles {sorted(roles) or ['(none)']}")
 
 
+def _runtime_modules(packs) -> list:
+    """Every module the RUNTIME must import for a pack to be whole.
+
+    `.functions` registers the domain functions; `.api`, where a pack has one,
+    registers its HTTP routes. Naming only `.functions` — as this hint used to —
+    produces a deployment whose actions work and whose pack routes silently 404.
+    For the supply-chain pack that means no closure link, which is the entire
+    path by which a pharmacist reports what they did.
+    """
+    modules = []
+    for pack in packs:
+        modules.append(f"{pack}.functions")
+        try:
+            importlib.import_module(f"{pack}.api")
+        except ModuleNotFoundError:
+            continue                      # most packs have no HTTP surface
+        modules.append(f"{pack}.api")
+    return modules
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -142,7 +162,7 @@ def main() -> None:
     print(f"\n✅ tenant {args.database!r} ready")
     print("   point a runtime at it with:")
     print(f"     DATABASE_URL={tenant_url(args.admin_url, args.database)}")
-    print(f"     OE_PACKS={','.join(f'{p}.functions' for p in args.pack) or '<none>'}")
+    print(f"     OE_PACKS={','.join(_runtime_modules(args.pack)) or '<none>'}")
     print("   then verify:  GET /health/detail  (packs + functions + pool)\n")
 
 
