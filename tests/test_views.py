@@ -218,3 +218,83 @@ def test_a_saved_view_is_validated_like_a_packs(registry, gen, bearer):
             "panels": [{"object_type": "case", "columns": ["case_no"]}]}
     r = client.post("/views", json=body, headers=bearer("alice"))
     assert r.status_code == 400 and "group_by" in r.json()["detail"]
+
+
+# ── 2d: declared charts — the aggregate is governed like the rows ────────────
+@pytest.fixture
+def charted(registry, gen):
+    from ontology_engine.generator import apply_plan, build_plan
+    apply_plan(gen, build_plan(gen))
+    for case_no, ward, diagnosis in (("C1", "W1", "flu"), ("C2", "W1", "flu"),
+                                     ("C3", "W2", "burns")):
+        gen.execute("INSERT INTO gadget (case_no, ward, diagnosis, opened_at) "
+                    "VALUES (%s,%s,%s, now())", (case_no, ward, diagnosis))
+    return gen
+
+
+def test_aggregate_counts_by_dimension(charted, bearer):
+    r = client.get("/objects/case/aggregate?group_by=ward",
+                   headers=bearer("alice")).json()["data"]
+    assert {(p["key"], p["value"]) for p in r} == {("W1", 2), ("W2", 1)}
+
+
+def test_aggregating_on_a_masked_column_is_a_refusal_not_a_leak(charted, bearer):
+    """Per-value counts of a masked column are a disclosure — 'how many of
+    each diagnosis' reveals the diagnoses. The database refuses; the cleared
+    role gets its answer."""
+    from ontology_engine import auth
+    r = client.get("/objects/case/aggregate?group_by=diagnosis",
+                   headers=bearer("alice"))
+    assert r.status_code == 403
+
+    cleared = client.get("/objects/case/aggregate?group_by=diagnosis",
+                         headers=bearer("dr.x", auth.PII_ROLE)).json()["data"]
+    assert {(p["key"], p["value"]) for p in cleared} == {("flu", 2), ("burns", 1)}
+
+
+def test_a_chart_counts_only_the_rows_its_viewer_may_see(charted, gen, bearer):
+    """Row scoping applies to aggregates exactly as to rows: scope the type,
+    and alice's chart of HER ward shows one lane of the hospital, not all."""
+    gen.execute("UPDATE object_type SET row_scope_column='ward' WHERE api_name='case'")
+    from ontology_engine.generator import apply_plan, build_plan
+    apply_plan(gen, build_plan(gen))
+    gen.execute("INSERT INTO row_scope_grant (username, object_type, scope_value) "
+                "VALUES ('alice','case','W1')")
+
+    r = client.get("/objects/case/aggregate?group_by=ward",
+                   headers=bearer("alice")).json()["data"]
+    assert {(p["key"], p["value"]) for p in r} == {("W1", 2)}, \
+        "W2 must not appear — not even as a count"
+
+
+def test_chart_declaration_is_validated_like_everything_else(registry, gen):
+    base = {"object_type": "case", "columns": ["case_no"]}
+    with pytest.raises(views.InvalidView, match="kind"):
+        views.declare_view(gen, "c1", "C", "queue",
+                           [{**base, "chart": {"kind": "pie", "dimension": "ward"}}])
+    with pytest.raises(views.InvalidView, match="not a property"):
+        views.declare_view(gen, "c2", "C", "queue",
+                           [{**base, "chart": {"kind": "bar", "dimension": "typo"}}])
+    with pytest.raises(views.InvalidView, match="TIME"):
+        views.declare_view(gen, "c3", "C", "queue",
+                           [{**base, "chart": {"kind": "line", "dimension": "ward"}}])
+    with pytest.raises(views.InvalidView, match="bucket"):
+        views.declare_view(gen, "c4", "C", "queue",
+                           [{**base, "chart": {"kind": "bar", "dimension": "ward",
+                                               "bucket": "day"}}])
+    # a chart-only panel needs no columns; the definition round-trips
+    views.declare_view(gen, "ok", "OK", "queue",
+                       [{"object_type": "case",
+                         "chart": {"kind": "line", "dimension": "opened_at",
+                                   "agg": "count", "bucket": "day"}}])
+    chart = views.get_view(gen, "ok")["panels"][0]["chart"]
+    assert chart == {"kind": "line", "dimension": "opened_at", "agg": "count",
+                     "value": None, "bucket": "day"}
+
+
+def test_healthcare_ships_the_volume_chart(gen):
+    from packs.healthcare import pack
+    pack.load(gen)
+    v = views.get_view(gen, "admission_volume")
+    assert v["panels"][0]["chart"]["dimension"] == "admitted_at"
+    assert v["panels"][0]["chart"]["bucket"] == "day"

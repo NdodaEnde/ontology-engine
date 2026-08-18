@@ -289,8 +289,16 @@ privilege: data still flows through each viewer's own role-scoped reads. The
 console gains "Save as view" on the Objects tab and owner badges + delete on
 the Views tab.)*
 
-**2d — Declared charts.** A chart spec over an object query. Occupancy over time,
-rejects by reason, alerts by site — declared, not coded.
+**2d — Declared charts.** *(BUILT 2026-08-18 — a chart is a panel declaration
+(kind/dimension/agg/bucket, validated at declare time: a line is a shape over
+TIME and refuses a non-temporal dimension). The aggregation runs in the
+database AS THE VIEWER — `/objects/{type}/aggregate` under SET LOCAL ROLE +
+app.actor — so a chart never counts rows its viewer may not see (row scoping
+applies to aggregates, tested) and grouping by a masked column is a Postgres
+refusal, because per-value counts of a masked column are still a disclosure.
+Console draws inline-SVG bars/lines on its own theme tokens; the healthcare
+pack ships `admission_volume` — admissions per day, "the shape your averages
+hide".)*
 
 **2e — The visual editor.** *Now* build the thing that writes those rows. This is
 our answer to Workshop, and it is deliberately smaller than Workshop: a form that

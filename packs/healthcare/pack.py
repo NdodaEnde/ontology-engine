@@ -215,6 +215,15 @@ def load(conn):
             "filters": {"discipline": None, "patient_class": None},
         }])
     declare_view(
+        conn, "admission_volume", "Admission volume", "queue", pack_id="healthcare",
+        description="Admissions per day — the shape your averages hide.",
+        panels=[{
+            "object_type": "encounter",
+            "chart": {"kind": "line", "dimension": "admitted_at",
+                      "agg": "count", "bucket": "day"},
+            "filters": {"discipline": None},
+        }])
+    declare_view(
         conn, "service_board", "Service board", "board", pack_id="healthcare",
         description="Encounters laned by service line.",
         panels=[{

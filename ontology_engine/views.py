@@ -102,7 +102,8 @@ def _declare_panel(cur, view_api, view_id, layout, position, panel) -> None:
 
     columns = [c if isinstance(c, (list, tuple)) else (c, None)
                for c in (panel.get("columns") or [])]
-    if not columns:
+    # a chart panel aggregates instead of listing, so columns are optional there
+    if not columns and not panel.get("chart"):
         raise InvalidView(f"view {view_api!r}: panel {position} declares no columns")
     for prop, _label in columns:
         require(prop, "column")
@@ -122,6 +123,33 @@ def _declare_panel(cur, view_api, view_id, layout, position, panel) -> None:
     for prop in filters:
         require(prop, "filter")
 
+    # chart: {"kind": bar|line, "dimension": prop, "agg": count|sum,
+    #         "value": prop (sum only), "bucket": day|week|month (time dims)}
+    chart = panel.get("chart") or {}
+    if chart:
+        if chart.get("kind") not in ("bar", "line"):
+            raise InvalidView(f"view {view_api!r}: chart kind must be bar or line")
+        require(chart.get("dimension"), "chart dimension")
+        agg = chart.get("agg", "count")
+        if agg not in ("count", "sum"):
+            raise InvalidView(f"view {view_api!r}: chart agg must be count or sum")
+        if agg == "sum":
+            require(chart.get("value"), "chart value")
+            if not chart.get("value"):
+                raise InvalidView(f"view {view_api!r}: chart agg=sum needs a value column")
+        dim_type = cur.execute(
+            "SELECT data_type FROM property WHERE object_type_id=%s AND api_name=%s",
+            (ot["id"], chart.get("dimension"))).fetchone()
+        is_time = dim_type is not None and dim_type["data_type"] in ("date", "timestamp")
+        if chart.get("bucket") and not is_time:
+            raise InvalidView(
+                f"view {view_api!r}: chart bucket needs a date/timestamp "
+                f"dimension, and {chart['dimension']!r} is not one")
+        if chart["kind"] == "line" and not is_time:
+            raise InvalidView(
+                f"view {view_api!r}: a line chart is a shape over TIME — "
+                f"{chart.get('dimension')!r} is not a date/timestamp; use bar")
+
     actions = [a if isinstance(a, (list, tuple)) else (a, None)
                for a in (panel.get("actions") or [])]
     for action_api, _label in actions:
@@ -134,10 +162,13 @@ def _declare_panel(cur, view_api, view_id, layout, position, panel) -> None:
 
     panel_id = cur.execute(
         "INSERT INTO view_panel (view_type_id, object_type_id, title, position, "
-        "group_by, time_column, sort_by, sort_desc) "
-        "VALUES (%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id",
+        "group_by, time_column, sort_by, sort_desc, "
+        "chart_kind, chart_dimension, chart_agg, chart_value, chart_bucket) "
+        "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id",
         (view_id, ot["id"], panel.get("title"), position, group_by, time_column,
-         panel.get("sort_by"), bool(panel.get("sort_desc", True)))).fetchone()["id"]
+         panel.get("sort_by"), bool(panel.get("sort_desc", True)),
+         chart.get("kind"), chart.get("dimension"), chart.get("agg", "count"),
+         chart.get("value"), chart.get("bucket"))).fetchone()["id"]
 
     for i, (prop, label) in enumerate(columns):
         cur.execute("INSERT INTO view_column (view_panel_id, property, position, label) "
@@ -199,10 +230,20 @@ def get_view(conn, api_name: str, username: str = None):
 
     cur.execute(
         """SELECT p.id, p.title, p.position, p.group_by, p.time_column,
-                  p.sort_by, p.sort_desc, o.api_name AS object_type
+                  p.sort_by, p.sort_desc, o.api_name AS object_type,
+                  p.chart_kind, p.chart_dimension, p.chart_agg, p.chart_value,
+                  p.chart_bucket
              FROM view_panel p JOIN object_type o ON o.id = p.object_type_id
             WHERE p.view_type_id = %s ORDER BY p.position""", (view["id"],))
     panels = cur.fetchall()
+    for p in panels:
+        p["chart"] = ({"kind": p["chart_kind"], "dimension": p["chart_dimension"],
+                       "agg": p["chart_agg"], "value": p["chart_value"],
+                       "bucket": p["chart_bucket"]}
+                      if p["chart_kind"] else None)
+        for k in ("chart_kind", "chart_dimension", "chart_agg", "chart_value",
+                  "chart_bucket"):
+            del p[k]
 
     for panel in panels:
         cur.execute(

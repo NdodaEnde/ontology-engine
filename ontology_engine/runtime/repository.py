@@ -187,6 +187,62 @@ def list_objects(conn, role, type_api, filters=None, limit=None, offset=0, actor
         return cur.fetchall()
 
 
+AGGS = ("count", "sum")
+BUCKETS = ("day", "week", "month")
+
+
+def aggregate(conn, role, type_api, group_by, agg="count", value=None,
+              filters=None, bucket=None, actor=None, limit=None):
+    """Grouped aggregation for declared charts, AS the caller.
+
+    The whole point of running this in the database under SET LOCAL ROLE (and
+    app.actor) rather than aggregating rows client-side: a chart must count
+    only the rows its viewer may see — row scoping applies — and grouping by a
+    column the role cannot read must be a Postgres REFUSAL, not a leak of
+    per-value counts. An aggregate over a masked column is still a disclosure:
+    'how many of each diagnosis' reveals the diagnoses."""
+    _require_role(role)
+    if agg not in AGGS:
+        raise BadRequest(f"agg must be one of {AGGS}")
+    if agg == "sum" and not value:
+        raise BadRequest("agg=sum needs value=<column>")
+    if bucket is not None and bucket not in BUCKETS:
+        raise BadRequest(f"bucket must be one of {BUCKETS}")
+    filters = filters or {}
+
+    with conn.transaction():
+        cur = conn.cursor(row_factory=dict_row)
+        table = _object_table(cur, type_api)
+        readable = set(_readable_columns(cur, table, role))
+        allcols = set(_all_columns(cur, table))
+        for col, what in ((group_by, "group_by"), (value, "value"),
+                          *((f, "filter") for f in filters)):
+            if col is None:
+                continue
+            if col not in allcols:
+                raise BadRequest(f"unknown {what} column: {col}")
+            if col not in readable:
+                raise Forbidden(f"cannot aggregate on a column you cannot read: {col}")
+
+        dim = (sql.SQL("date_trunc(%s, {})::date").format(sql.Identifier(group_by))
+               if bucket else sql.SQL("{}").format(sql.Identifier(group_by)))
+        measure = (sql.SQL("sum({})").format(sql.Identifier(value))
+                   if agg == "sum" else sql.SQL("count(*)"))
+        q = sql.SQL("SELECT {dim} AS key, {measure} AS value FROM {tbl}").format(
+            dim=dim, measure=measure, tbl=sql.Identifier(table))
+        params = [bucket] if bucket else []
+        if filters:
+            conds = [sql.SQL("{}::text = %s").format(sql.Identifier(k)) for k in filters]
+            q = q + sql.SQL(" WHERE ") + sql.SQL(" AND ").join(conds)
+            params.extend(str(v) for v in filters.values())
+        q = q + sql.SQL(" GROUP BY 1 ORDER BY 1 LIMIT %s")
+        params.append(_clamp_limit(limit))
+
+        _set_role(cur, role, actor)
+        cur.execute(q, params)
+        return cur.fetchall()
+
+
 def get_object(conn, role, type_api, obj_id, actor=None):
     _require_role(role)
     with conn.transaction():

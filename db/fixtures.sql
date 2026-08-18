@@ -447,6 +447,27 @@ CREATE TABLE IF NOT EXISTS view_panel (
     UNIQUE (view_type_id, position)
 );
 
+-- A declared chart: the panel aggregates instead of listing. Validated at
+-- declare time like everything else; the AGGREGATION runs as the viewer, so a
+-- chart can never count rows its viewer may not see, and grouping by a masked
+-- column is refused by Postgres (a per-value count of a masked column is
+-- still a disclosure).
+ALTER TABLE view_panel ADD COLUMN IF NOT EXISTS chart_kind text;
+ALTER TABLE view_panel ADD COLUMN IF NOT EXISTS chart_dimension text;
+ALTER TABLE view_panel ADD COLUMN IF NOT EXISTS chart_agg text NOT NULL DEFAULT 'count';
+ALTER TABLE view_panel ADD COLUMN IF NOT EXISTS chart_value text;
+ALTER TABLE view_panel ADD COLUMN IF NOT EXISTS chart_bucket text;
+DO $$ BEGIN
+    ALTER TABLE view_panel ADD CONSTRAINT view_panel_chart_ck CHECK (
+        (chart_kind IS NULL AND chart_dimension IS NULL)
+        OR (chart_kind IN ('bar','line') AND chart_dimension IS NOT NULL));
+    ALTER TABLE view_panel ADD CONSTRAINT view_panel_chart_agg_ck
+        CHECK (chart_agg IN ('count','sum'));
+    ALTER TABLE view_panel ADD CONSTRAINT view_panel_chart_bucket_ck
+        CHECK (chart_bucket IS NULL OR chart_bucket IN ('day','week','month'));
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
 CREATE TABLE IF NOT EXISTS view_column (
     view_panel_id uuid NOT NULL REFERENCES view_panel(id) ON DELETE CASCADE,
     property      text NOT NULL,
