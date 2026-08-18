@@ -163,6 +163,18 @@ async def access_log(request: Request, call_next):
         raise
 
     response.headers["X-Request-Id"] = request.state.request_id
+    # Security headers travel WITH the app, not only on the Caddy edge — a
+    # tenant fronted by different ingress (or bare docker run, or dev) must not
+    # serve the console with no CSP at all. The policy matches the Caddyfile's;
+    # when both walls set it, browsers enforce the intersection, which is the
+    # same policy. The console renders user-authored strings (shared view
+    # titles) from OTHER users, which is exactly what this backstops.
+    response.headers["Content-Security-Policy"] = (
+        "default-src 'self'; script-src 'self' 'unsafe-inline'; "
+        "style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+        "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'")
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "same-origin"
     # Metrics are labelled by the ROUTE TEMPLATE, never the raw path — a
     # crawler probing random URLs must not be able to mint a series per probe.
     route = getattr(request.scope.get("route"), "path", None) or "unmatched"

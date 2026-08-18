@@ -364,17 +364,14 @@ def test_scope_validation_fails_loudly_before_the_run(gen, patients):
         sync(gen, "pas", "patients")
 
 
-def test_update_mode_is_validated_in_code_not_only_by_the_constraint(gen, patients):
+def test_update_mode_is_validated_in_code_not_only_by_the_constraint(
+        gen, patients, dropped_update_mode_constraint):
     """The ALTER-path tenant predates the CHECK constraint. Code must fail
     closed on a value it does not recognise, because _update_object treating a
-    typo as merge would silently stop clearing values on a full export."""
+    typo as merge would silently stop clearing values on a full export.
+    (The constraint drop/restore lives in one conftest fixture that captures
+    and re-adds the live definition — never a transcription that can drift.)"""
     patients(ROW_A)
-    gen.execute("ALTER TABLE source_mapping DROP CONSTRAINT source_mapping_update_mode_ck")
-    try:
-        gen.execute("UPDATE source_mapping SET update_mode = 'Replace'")
-        with pytest.raises(UnknownSource, match="update_mode"):
-            sync(gen, "pas", "patients")
-    finally:
-        gen.execute("UPDATE source_mapping SET update_mode = 'replace'")
-        gen.execute("ALTER TABLE source_mapping ADD CONSTRAINT source_mapping_update_mode_ck "
-                    "CHECK (update_mode IN ('replace','merge','append'))")
+    gen.execute("UPDATE source_mapping SET update_mode = 'Replace' WHERE feed = 'patients'")
+    with pytest.raises(UnknownSource, match="update_mode"):
+        sync(gen, "pas", "patients")
