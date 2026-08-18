@@ -95,16 +95,58 @@ proven. Estimates are solo working days, in the grounded style of
 
 ---
 
+> **Phases 0 and 1 are one block — "Block A", the production-readiness block.**
+> They are the only strictly horizontal-first work in this roadmap: nothing
+> vertical matters until they pass. Their combined test is a single sentence:
+>
+> > *A client's data can arrive, be governed, be restored from yesterday, and be
+> > proven un-leakable by someone who did not write the code.*
+>
+> Four clauses, four proofs — a live ingest run, a completed restore drill, the
+> security review's report, and the redaction attempt failing on every path.
+>
+> After Block A the sequencing changes. "Finish the engine, then do the
+> verticals" becomes the wrong instinct, because this project's own rule —
+> *build it in the pack, extract to core only after seeing it twice* — applies to
+> the roadmap as well. Phases 2 through 4 are **co-developed with a real
+> vertical**, never built speculatively ahead of one, or you build a view
+> registry that fits no screen anyone asked for.
+
 ### Phase 0 — The operation
-**~15–20 days.** *Nothing below is worth building on a laptop.*
+**~8–12 days.** *Nothing below is worth building on a laptop.*
 
-`ARCHITECTURE.md` already says it plainly: the product is ready, the operation is
-not. It runs on one machine, nothing is hosted, nothing is backed up, nothing but
-a human runs the tests, and no contract exists to receive a client's data under.
+**Corrected 2026-08-18.** This phase was first written at ~15–20 days against an
+`ARCHITECTURE.md` line that is now partly out of date. An audit of the tree found
+four of its items already built, so the estimate came down rather than up:
 
-1. **Hosted deployment** in af-south-1 — control database plus one client
-   database, the existing container image, a proxy terminating TLS.
-2. **Name the control plane.** We already have its two hard parts and have not
+| First written as work | Actually |
+|---|---|
+| "CI on every push — the cheapest correctness win, currently unclaimed" | **Built.** `.github/workflows/verify.yml` runs `verify.sh` on every branch push and PR, and builds the runtime image |
+| "a proxy terminating TLS" | **Written.** `deploy/Caddyfile` — automatic Let's Encrypt, plus CSP, HSTS, `nosniff` |
+| Automated backup | `deploy/backup.sh` exists; the cron line, the off-machine copy and a performed restore are what remain |
+| "Repo split — 35MB pulled by every CI checkout" | **Wrong rationale.** Largest tracked file is 37.6 KB; the pitch PDFs at root are untracked; `actions/checkout@v4` is depth-1 by default. Housekeeping, not a blocker |
+
+`deploy/` already holds `deploy.sh`, `docker-compose.yml`, `Caddyfile`,
+`backup.sh` and an `.env.example`, and `OPERATIONS.md` covers configuration,
+sizing, onboarding, migrations, restore and incident triage.
+
+**So the real gap is not that the operation is unbuilt — it is that nothing is
+running.** The assets exist and have never met a server.
+
+0. **Start the two items that run on someone else's calendar, on day one:**
+   POPIA legal sign-off (Phase 1.5) and booking the independent security review
+   (Phase 1.6). Same reasoning `notify.py` records about WhatsApp business
+   verification — external lead time sits on the critical path and is not a
+   coding task, so it should be elapsing while you build rather than after.
+1. **A lock on `scripts/verify.sh`.** Half a day, and first, because every step
+   after it trusts the gate. Layers 2 and 3 share one database, so two concurrent
+   runs tear down each other's fixtures and both report failures unrelated to the
+   code — which is exactly what happened on 2026-08-18 when a backgrounded run
+   and the Stop hook's own run overlapped, producing "20 failed, 62 errors" from
+   a suite that was green. A gate that cries wolf is a gate you learn to ignore.
+2. **Run the deployment somewhere.** Server, domain, DNS, `deploy.sh`. The assets
+   exist and are unexercised; this is the actual Phase 0 gap.
+3. **Name the control plane.** We already have its two hard parts and have not
    called them that: `scripts/provision_tenant.py` is idempotent per-tenant
    provisioning, and `generator/fleet.py` is deterministic, halt-on-first-failure
    fleet migration. Give them a boundary and a name — a small multi-tenant
@@ -113,19 +155,19 @@ a human runs the tests, and no contract exists to receive a client's data under.
    enterprise deployment, and we should claim it rather than reinvent it under a
    VPC-per-client scheme that costs fifty times more to make the same isolation
    claim.
-3. **CI on every push.** The tests exist; nothing runs them automatically. This is
-   the cheapest correctness win available and it is currently unclaimed.
-4. **Automated backup, and a restore *drill*.** A backup that has never been
+4. **Backup made real, and a restore *drill*.** A backup that has never been
    restored is a hope, not a backup. The drill is the deliverable, not the cron
    entry.
 5. **Metrics and alerting.** `/health/detail` is the only telemetry today. Add a
    metrics endpoint and an uptime alert that reaches a phone.
 6. **Edge rate limiting.** The in-process throttle is per-replica — defence in
-   depth only.
-7. **Repo split.** ~35MB of decks and investor PDFs sit in git history and are
-   pulled by every CI checkout.
-8. **Secret hygiene.** Revert the uncommitted `.claude/settings.json` drift that
-   pre-approves `rm -rf ~/Library/Caches/*` before it lands in a commit.
+   depth only. Caddy does this, so it is configuration rather than code.
+7. **Repo split** — housekeeping, deprioritised. See the table above: the working
+   tree is clean and CI checks out at depth 1, so this buys tidiness rather than
+   speed or safety.
+8. **Secret hygiene.** The `rm -rf ~/Library/Caches/*` grant is **already
+   committed** — it landed in `f1ac560`, not sitting as drift as `OUTSTANDING.md`
+   still claims. Remove it, and correct that note.
 
 **Exit gate:** a client's data could arrive tomorrow; if anything broke you would
 know within five minutes, and you could restore yesterday's state and prove it.
@@ -459,7 +501,7 @@ Not a phase — the discipline that makes the phases mean anything.
 The plan above is a technical order. Money imposes a second one, and pretending
 otherwise would make this document useless.
 
-**Phases 0 and 1 (~7 weeks) are not a detour from revenue — they are its
+**Phases 0 and 1 (~5–6 weeks) are not a detour from revenue — they are its
 precondition.** They are exactly what Clinix Discovery and the PBH bed decision
 require in order to receive client data at all. Do them first regardless of what
 is signed, because no engagement can start without them.
