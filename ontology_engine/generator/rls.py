@@ -60,8 +60,16 @@ def _policy_change(tdef) -> Change:
 
 
 def _drop_policy_change(table, name) -> Change:
-    return Change("drop_policy", table, Risk.SAFE,
-                  "replace read policy (scope declaration changed)",
+    # Dropping the SCOPED policy (to be replaced by the open one) WIDENS every
+    # intra-client user's row visibility — a disclosure change, not a schema
+    # convenience, so it rides the same gate as destructive changes: a routine
+    # migrate refuses it until --allow-destructive says the operator means it.
+    # The narrowing direction (open -> scoped) stays SAFE.
+    widening = name.endswith("_read_scoped")
+    return Change("drop_policy", table,
+                  Risk.DESTRUCTIVE if widening else Risk.SAFE,
+                  "REMOVE row scoping — widens every user's row visibility"
+                  if widening else "replace read policy (scope declaration changed)",
                   {"policy": name})
 
 

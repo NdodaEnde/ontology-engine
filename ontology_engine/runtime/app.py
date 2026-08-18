@@ -410,11 +410,15 @@ def list_types(claims: auth.Claims = Depends(current_claims)):
 @app.get("/objects/{type}")
 def list_objects(type: str, request: Request,
                  claims: auth.Claims = Depends(current_claims),
-                 limit: int = Query(default=None), offset: int = Query(default=0)):
-    filters = {k: v for k, v in request.query_params.items() if k not in ("limit", "offset")}
+                 limit: int = Query(default=None), offset: int = Query(default=0),
+                 order_by: str = Query(default=None),
+                 order_desc: bool = Query(default=False)):
+    reserved = ("limit", "offset", "order_by", "order_desc")
+    filters = {k: v for k, v in request.query_params.items() if k not in reserved}
     return _with_conn(
         lambda c: repo.list_objects(c, claims.db_role, type, filters, limit, offset,
-                                    actor=claims.username))
+                                    actor=claims.username,
+                                    order_by=order_by, order_desc=order_desc))
 
 
 @app.get("/objects/{type}/aggregate")

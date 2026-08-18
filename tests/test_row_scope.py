@@ -133,7 +133,13 @@ def test_flipping_the_declaration_is_an_ordinary_rerun(wards, gen):
     plan = build_plan(gen)
     kinds = [c.kind for c in plan.changes]
     assert kinds == ["drop_policy", "create_policy"]
-    apply_plan(gen, plan)
+
+    # UN-scoping widens every user's row visibility — a disclosure change, so
+    # it rides the destructive gate: a routine apply refuses it.
+    from ontology_engine.generator.errors import DestructiveChangeBlocked
+    with pytest.raises(DestructiveChangeBlocked):
+        apply_plan(gen, plan)
+    apply_plan(gen, plan, allow_destructive=True)
     rows = _select_as(gen, "app_read", "carol", "SELECT case_no FROM gadget")
     assert len(rows) == 3                         # open again
 
@@ -203,3 +209,17 @@ def test_subject_access_refuses_an_actor_who_cannot_see_everything(wards, conn, 
                    headers=bearer("dr.x", auth.PII_ROLE))
     assert r.status_code == 200
     assert r.json()["data"]["subject"]["record"]["case_no"] == "C1"
+
+
+def test_scoping_an_unrelated_type_does_not_block_subject_access(wards, conn, bearer):
+    """The completeness guard covers what the report can traverse — the
+    subject's type and its linked types — never the whole registry: scoping a
+    telemetry table must not 403 patient requests it could never touch."""
+    from ontology_engine import auth
+    conn.execute("INSERT INTO object_type (api_name, backing_table, row_scope_column) "
+                 "VALUES ('sensor','gizmo','ward_code')")
+    case = conn.execute("SELECT id FROM gadget WHERE case_no='C1'").fetchone()["id"]
+    _grant(conn, "dr.x", "case", "*")           # only the reachable scoped type
+    r = client.get(f"/privacy/subject/case/{case}",
+                   headers=bearer("dr.x", auth.PII_ROLE))
+    assert r.status_code == 200
