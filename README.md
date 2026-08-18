@@ -1,8 +1,12 @@
 # Ontology Engine
 
 A horizontal, registry-plus-generated-tables ontology engine. **Core is pure
-mechanism; vertical packs are pure declaration.** The same engine serves a
-hospital, a GP network or a mine — only the pack changes.
+mechanism; vertical packs are pure declaration.** The same engine already runs a
+hospital, a water utility and a pharmacy supply chain — only the pack changes.
+
+Ingest is file- and message-shaped today (`flat_file`, `hl7v2`). Continuous
+telemetry — a mine, a grid, a plant floor — needs an append-only ingest mode that
+does not exist yet; see `docs/design/platform-roadmap-v1.md` §3g.
 
 The claim it has to earn is that data is *governed*: every read is scoped by the
 database, every write passes an approval gate, and everything that happened is
