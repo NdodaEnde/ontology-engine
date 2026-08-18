@@ -230,18 +230,24 @@ def install_adt_source(conn, api_name, config, *, adapter="hl7v2"):
     ):
         ot = cur.execute("SELECT id FROM object_type WHERE api_name=%s",
                          (object_type,)).fetchone()["id"]
+        # reject_keep: a reject payload is redacted at write, keeping only
+        # fields mapped to non-personal properties — which would strip MSH-10,
+        # the message control id, and with it the ability to trace a reject
+        # back to the message that caused it. The id is routing metadata, not
+        # patient data, so the pack declares it safe to keep.
         cur.execute(
             """INSERT INTO source_mapping
                    (source_system_id, object_type_id, feed, natural_key, field_map,
-                    link_map, update_mode)
-               VALUES (%s,%s,%s,%s,%s,%s,'merge')
+                    link_map, update_mode, reject_keep)
+               VALUES (%s,%s,%s,%s,%s,%s,'merge',%s)
                ON CONFLICT (source_system_id, feed) DO UPDATE SET
                    natural_key = EXCLUDED.natural_key,
                    field_map   = EXCLUDED.field_map,
                    link_map    = EXCLUDED.link_map,
-                   update_mode = EXCLUDED.update_mode""",
+                   update_mode = EXCLUDED.update_mode,
+                   reject_keep = EXCLUDED.reject_keep""",
             (source_id, ot, feed, json.dumps(natural_key), json.dumps(fields),
-             json.dumps(links)))
+             json.dumps(links), json.dumps(["MSH-10"])))
 
     # Validate NOW, not at the first scheduled sync. load_mapping raises on an
     # unknown link, a match property that does not exist, a bad scope — and the

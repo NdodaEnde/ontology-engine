@@ -126,12 +126,18 @@ An honest list is more useful to a reviewer than a clean one.
    retained under a separate legal obligation and are not subject to erasure.
    **That position needs your legal sign-off, and it should be written into the
    operator agreement before any data arrives.**
-2. **`ingest_reject` stores raw source records verbatim, unredacted.** A record
-   that fails validation is kept so it can be diagnosed, which means a rejected
-   row containing personal information is stored outside the masking model.
-   Mitigations today: the table is not exposed through any API, and rejects
-   should be purged after a run is triaged. A redacting reject store is
-   outstanding work.
+2. ~~`ingest_reject` stores raw source records verbatim~~ — **closed
+   2026-08-18: the reject store redacts at write.** A stored payload keeps
+   every KEY (so "did the client rename the column?" is still answerable) and
+   keeps a VALUE only when the registry says it is safe: the field maps to a
+   non-personal property, or the mapping's `reject_keep` explicitly declares it
+   (e.g. an HL7 message control id, kept for traceability — and a `reject_keep`
+   entry naming a personal field is refused at load). Reject *reasons* are
+   covered too: a coercion failure on a personal field withholds the value from
+   the message. The raw value is never stored, so there is nothing to purge.
+   Residual: the natural_key column is withheld when a natural-key property is
+   personal; link-resolution reasons quote match values, which are master-data
+   codes — a deployment must not anchor a link on a personal identifier.
 3. **No automated retention enforcement.** Retention periods are policy and are
    not yet applied by the platform. Nothing expires on its own.
 4. **Backups are unredacted copies.** They contain personal information and are

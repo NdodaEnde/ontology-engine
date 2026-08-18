@@ -64,6 +64,8 @@ class Mapping:
     properties: dict          # {property api_name: (data_type, required)}
     update_mode: str = "replace"   # 'replace' for full exports, 'merge' for event streams
     links: list = field(default_factory=list)   # [LinkResolution, ...]
+    pii_properties: set = field(default_factory=set)   # property api_names flagged personal
+    reject_keep: set = field(default_factory=set)      # source fields kept verbatim in rejects
 
 
 def load_source(conn, api_name: str) -> SourceSystem:
@@ -81,6 +83,7 @@ def load_mapping(conn, source: SourceSystem, feed: str) -> Mapping:
     cur = conn.cursor(row_factory=dict_row)
     cur.execute(
         """SELECT sm.feed, sm.natural_key, sm.field_map, sm.link_map, sm.update_mode,
+                  sm.reject_keep,
                   ot.api_name AS object_type, ot.backing_table, ot.id AS object_type_id
              FROM source_mapping sm
              JOIN object_type ot ON ot.id = sm.object_type_id
@@ -91,9 +94,12 @@ def load_mapping(conn, source: SourceSystem, feed: str) -> Mapping:
         raise UnknownSource(f"no mapping for feed {feed!r} on source {source.api_name!r}")
 
     cur.execute(
-        "SELECT api_name, data_type, required FROM property WHERE object_type_id = %s",
+        "SELECT api_name, data_type, required, pii_flag FROM property "
+        "WHERE object_type_id = %s",
         (row["object_type_id"],))
-    properties = {p["api_name"]: (p["data_type"], p["required"]) for p in cur.fetchall()}
+    props = cur.fetchall()
+    properties = {p["api_name"]: (p["data_type"], p["required"]) for p in props}
+    pii_properties = {p["api_name"] for p in props if p["pii_flag"]}
 
     # Fail loudly at load time if the mapping references a property that does not
     # exist. Catching this per-record would reject every single row with an
@@ -122,6 +128,17 @@ def load_mapping(conn, source: SourceSystem, feed: str) -> Mapping:
     # baseline predates the constraint (the ALTER path) can hold any text here,
     # and _update_object treating a typo as merge would quietly stop clearing
     # values on a full-export feed.
+    # A reject_keep entry naming a field that maps to a PERSONAL property is a
+    # contradiction — the declaration would quietly re-open the leak the reject
+    # store just closed. Refused at load, loudly, like every other bad mapping.
+    keep = set(row.get("reject_keep") or [])
+    contradiction = {sf for sf in keep
+                     if row["field_map"].get(sf) in pii_properties}
+    if contradiction:
+        raise UnknownSource(
+            f"mapping for {feed!r} declares reject_keep on {sorted(contradiction)}, "
+            "which map to personal properties — a reject payload may not keep them")
+
     if row["update_mode"] not in ("replace", "merge"):
         raise UnknownSource(
             f"mapping for {feed!r} has update_mode {row['update_mode']!r}; "
@@ -131,6 +148,7 @@ def load_mapping(conn, source: SourceSystem, feed: str) -> Mapping:
         feed=row["feed"], object_type=row["object_type"], backing_table=row["backing_table"],
         natural_key=list(row["natural_key"]), field_map=dict(row["field_map"]),
         properties=properties, update_mode=row["update_mode"],
+        pii_properties=pii_properties, reject_keep=keep,
         links=_load_links(cur, row.get("link_map") or {},
                           row["object_type_id"], row["object_type"]),
     )
@@ -332,8 +350,13 @@ def resolve_links(cur, raw: dict, mapping: Mapping, cache: dict = None) -> tuple
 
 
 # --- coercion ----------------------------------------------------------------
-def coerce(value, data_type: str, field: str):
-    """Registry data_type -> python value. Returns None for an absent value."""
+def coerce(value, data_type: str, field: str, personal: bool = False):
+    """Registry data_type -> python value. Returns None for an absent value.
+
+    `personal` changes only the FAILURE message: a malformed date of birth is
+    still a date of birth, and the reject reason is read by people the column
+    masking exists to mask from. The diagnostic keeps the field name and the
+    declared type; the value itself is withheld."""
     if value is None:
         return None
     if isinstance(value, str):
@@ -365,6 +388,10 @@ def coerce(value, data_type: str, field: str):
     except RecordRejected:
         raise
     except Exception as e:
+        if personal:
+            raise RecordRejected(
+                f"field {field!r}: cannot read value as {data_type} "
+                "(value withheld: personal)") from e
         raise RecordRejected(f"field {field!r}: cannot read {value!r} as {data_type} ({e})") from e
     raise RecordRejected(f"field {field!r}: unsupported data_type {data_type!r}")
 
@@ -413,7 +440,8 @@ def map_record(raw: dict, mapping: Mapping) -> dict:
     mapped = {}
     for source_field, prop in mapping.field_map.items():
         data_type, _ = mapping.properties[prop]
-        mapped[prop] = coerce(raw.get(source_field), data_type, source_field)
+        mapped[prop] = coerce(raw.get(source_field), data_type, source_field,
+                              personal=prop in mapping.pii_properties)
 
     # load_mapping already proved every required property is mapped, so anything
     # empty here is a bad RECORD, not a bad mapping — reject the row, keep going.
@@ -422,6 +450,30 @@ def map_record(raw: dict, mapping: Mapping) -> dict:
     if missing:
         raise RecordRejected(f"required field(s) empty: {sorted(missing)}")
     return mapped
+
+
+def redact_reject(raw: dict, mapping: Mapping) -> dict:
+    """What a reject row may KEEP of the record it refused.
+
+    Fail closed: a value survives verbatim only when the registry says it is
+    safe — the field maps to a NON-personal property, or the mapping declares
+    it in reject_keep. Everything else keeps its KEY and loses its value:
+    unmapped source columns can hold anything (the motivating case is a full
+    PID segment the feed never mapped), and core cannot know which are
+    harmless. Keys survive because triage's commonest question — "is the
+    column even there, or did the client rename it?" — needs names, not
+    values."""
+    from ..privacy import REDACTED
+    safe = {sf for sf, prop in mapping.field_map.items()
+            if prop not in mapping.pii_properties} | mapping.reject_keep
+    return {k: (v if k in safe else REDACTED) for k, v in raw.items()}
+
+
+def natural_key_is_personal(mapping: Mapping) -> bool:
+    """True when any natural-key property is flagged personal — the reject
+    row's natural_key column would itself carry the value (a feed keyed on
+    sa_id is the realistic case)."""
+    return bool(set(mapping.natural_key) & mapping.pii_properties)
 
 
 def natural_key_of(mapped: dict, mapping: Mapping) -> str:

@@ -97,8 +97,23 @@ def change_statements(c: Change) -> list:
         ]
     if c.kind == "create_policy":
         roles = ", ".join(_ident(r) for r in c.detail["roles"])
+        if c.detail.get("scope_column"):
+            # Fail closed twice over: no app.actor set -> NULL matches no
+            # grant; actor set but no grant -> no rows. '*' is the declared
+            # everything-grant. The engine's own connection is not an app role
+            # and is untouched by this policy.
+            ot = c.detail["scope_object_type"].replace("'", "''")
+            col = _ident(c.detail["scope_column"])
+            return [f"CREATE POLICY {_ident(c.detail['policy'])} ON {t} "
+                    f"FOR SELECT TO {roles} USING (EXISTS ("
+                    f"SELECT 1 FROM row_scope_grant g "
+                    f"WHERE g.username = current_setting('app.actor', true) "
+                    f"AND g.object_type = '{ot}' "
+                    f"AND (g.scope_value = '*' OR g.scope_value = {col}::text)))"]
         return [f"CREATE POLICY {_ident(c.detail['policy'])} ON {t} "
                 f"FOR SELECT TO {roles} USING (true)"]
+    if c.kind == "drop_policy":
+        return [f"DROP POLICY {_ident(c.detail['policy'])} ON {t}"]
     if c.kind == "grant_select":
         cols = ", ".join(_ident(col) for col in c.detail["columns"])
         return [f"GRANT SELECT ({cols}) ON {t} TO {_ident(c.detail['role'])}"]

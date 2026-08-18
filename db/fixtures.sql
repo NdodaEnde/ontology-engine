@@ -89,6 +89,18 @@ CREATE TABLE IF NOT EXISTS app_user (
 -- row created by a role grant rather than by provisioning a person.
 ALTER TABLE app_user ADD COLUMN IF NOT EXISTS password_hash text;
 ALTER TABLE app_user ADD COLUMN IF NOT EXISTS disabled boolean NOT NULL DEFAULT false;
+-- Credential lifecycle. token_version is the revocation lever: every issued
+-- token (access and refresh) carries the version it was minted under, and a
+-- mismatch is a dead token — so a password change ends every session the old
+-- password guarded, immediately, without a token blacklist to operate.
+ALTER TABLE app_user ADD COLUMN IF NOT EXISTS email text;
+ALTER TABLE app_user ADD COLUMN IF NOT EXISTS password_changed_at timestamptz;
+ALTER TABLE app_user ADD COLUMN IF NOT EXISTS token_version integer NOT NULL DEFAULT 1;
+-- Self-service reset: the nonce is half of the signed link's subject, so a
+-- re-request rotates it and the previous link dies; redeeming clears it
+-- atomically, which is what makes the link single-use.
+ALTER TABLE app_user ADD COLUMN IF NOT EXISTS reset_nonce text;
+ALTER TABLE app_user ADD COLUMN IF NOT EXISTS reset_expires_at timestamptz;
 
 CREATE TABLE IF NOT EXISTS user_role (
     username text NOT NULL REFERENCES app_user(username) ON DELETE CASCADE,
@@ -325,6 +337,72 @@ DO $$ BEGIN
 END $$;
 GRANT USAGE ON SCHEMA public TO app_read, app_pii;
 
+-- ── Governance redaction, enforced by the database ───────────────────────────
+-- audit_log.before_state / after_state snapshot object rows, and BOTH params
+-- columns (audit_log.params, proposal.proposed_params) carry action inputs —
+-- the very values column masking withholds from app_read on the object tables.
+-- Python-side redaction (runtime/governance.py) is opt-in per call site: the
+-- next reader — an LLM tool, an ops script, a report — is safe only if it
+-- remembers. These views make it safe by construction:
+--   * redaction uses the SAME registry flags the schema generator enforces
+--     (property.pii_flag per target_type; action_type.pii_params per action),
+--     so the view and the column masking cannot disagree;
+--   * app_read may SELECT only the view — SELECT on the base table is refused
+--     by Postgres, not by convention;
+--   * app_pii reads the base table.
+-- Values are replaced and KEYS ARE KEPT: "this field changed and you may not
+-- see it" is a usable audit trail; a dropped key reads as "never touched",
+-- which would make the redaction itself misleading.
+
+CREATE OR REPLACE FUNCTION governance_redact(state jsonb, pii_keys text[])
+RETURNS jsonb LANGUAGE sql STABLE AS $$
+    SELECT CASE
+        WHEN state IS NULL OR pii_keys IS NULL THEN state
+        ELSE (SELECT COALESCE(
+                  jsonb_object_agg(e.key,
+                      CASE WHEN e.key = ANY (pii_keys)
+                           THEN '"[redacted]"'::jsonb
+                           ELSE e.value END),
+                  '{}'::jsonb)
+                FROM jsonb_each(state) AS e)
+    END
+$$;
+
+CREATE OR REPLACE VIEW audit_log_redacted AS
+SELECT a.id, a.invocation_id, a.action_api_name, a.actor,
+       a.target_type, a.target_id,
+       governance_redact(a.before_state, tp.pii_keys) AS before_state,
+       governance_redact(a.after_state,  tp.pii_keys) AS after_state,
+       governance_redact(a.params,       ap.pii_keys) AS params,
+       a.created_at
+  FROM audit_log a
+  LEFT JOIN LATERAL (
+      SELECT array_agg(pr.api_name) AS pii_keys
+        FROM property pr JOIN object_type o ON o.id = pr.object_type_id
+       WHERE o.api_name = a.target_type AND pr.pii_flag) tp ON true
+  LEFT JOIN LATERAL (
+      SELECT array_agg(x) AS pii_keys
+        FROM action_type t, jsonb_array_elements_text(t.pii_params) AS x
+       WHERE t.api_name = a.action_api_name) ap ON true;
+
+CREATE OR REPLACE VIEW proposal_redacted AS
+SELECT p.id, p.action_api_name, p.target_type, p.target_id,
+       governance_redact(p.proposed_params, ap.pii_keys) AS proposed_params,
+       p.status, p.proposed_by, p.proposed_at,
+       p.decided_by, p.decided_at, p.decision_note, p.resulting_invocation_id
+  FROM proposal p
+  LEFT JOIN LATERAL (
+      SELECT array_agg(x) AS pii_keys
+        FROM action_type t, jsonb_array_elements_text(t.pii_params) AS x
+       WHERE t.api_name = p.action_api_name) ap ON true;
+
+-- Fail closed. app_read has never been granted the base tables; the REVOKE is
+-- here so a later well-meant broad GRANT cannot silently reopen them without
+-- this line being deleted first.
+REVOKE ALL ON audit_log, proposal FROM app_read;
+GRANT SELECT ON audit_log_redacted, proposal_redacted TO app_read, app_pii;
+GRANT SELECT ON audit_log, proposal TO app_pii;
+
 -- ── Capability declarations ──────────────────────────────────────────────────
 -- Which alert classes a client instance can actually run, and at what tempo,
 -- derived from declarations rather than assumed. See ontology_engine/capability.py
@@ -337,6 +415,26 @@ GRANT USAGE ON SCHEMA public TO app_read, app_pii;
 --   3 optional           absence narrows context and nothing else
 -- Default 1 is deliberately the strict end: an undeclared object type is treated
 -- as required rather than silently optional.
+-- row_scope_column: when set, rows of this type are visible to an app-role
+-- caller only where this column's value is covered by a row_scope_grant for
+-- the ACTING USER (set per-transaction as the app.actor GUC). NULL = the type
+-- is unscoped and every intra-client caller sees every row, as before. This is
+-- a DEPLOYMENT decision, not pack truth — a pack must not force every client
+-- to scope a type.
+ALTER TABLE object_type ADD COLUMN IF NOT EXISTS row_scope_column text;
+
+-- Who may see which rows. scope_value matches row_scope_column::text; '*'
+-- grants every row of the type. No grant = no rows: scoping fails CLOSED.
+CREATE TABLE IF NOT EXISTS row_scope_grant (
+    username    text NOT NULL,
+    object_type text NOT NULL,   -- object_type.api_name (soft ref, like user_role)
+    scope_value text NOT NULL,
+    PRIMARY KEY (username, object_type, scope_value)
+);
+-- Policies evaluate as the app role, so the app roles must be able to read
+-- the grants that admit them.
+GRANT SELECT ON row_scope_grant TO app_read, app_pii;
+
 ALTER TABLE object_type ADD COLUMN IF NOT EXISTS source_tier smallint NOT NULL DEFAULT 1;
 DO $$ BEGIN
     ALTER TABLE object_type ADD CONSTRAINT object_type_source_tier_ck
@@ -347,6 +445,12 @@ END $$;
 -- A source_mapping IS a binding: this feed, from this system, into this object
 -- type. The capability facts are therefore per-mapping, not per-object-type —
 -- the same object bound from a different client's system has a different answer.
+-- reject_keep: source fields stored VERBATIM in a reject row's payload even
+-- though nothing maps them — declared, because core cannot know that MSH-10 is
+-- a harmless message id while PID-11 is a home address. The reject store
+-- redacts at write and keeps only (a) fields mapped to non-personal properties
+-- and (b) this list; everything else keeps its KEY and loses its value.
+ALTER TABLE source_mapping ADD COLUMN IF NOT EXISTS reject_keep jsonb NOT NULL DEFAULT '[]';
 ALTER TABLE source_mapping ADD COLUMN IF NOT EXISTS latency_class text;
 ALTER TABLE source_mapping ADD COLUMN IF NOT EXISTS provides jsonb NOT NULL DEFAULT '[]';
 -- paces: latency says how FRESH a feed is; paces says whether that freshness

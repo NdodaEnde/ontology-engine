@@ -60,3 +60,4 @@ def verify(token: str, purpose: str, subject: str) -> bool:
 
 
 CLOSE_INSTRUCTION = "close_instruction"
+PASSWORD_RESET = "password_reset"

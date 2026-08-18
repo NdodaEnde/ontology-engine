@@ -55,6 +55,9 @@ class TableDef:
     name: str                              # backing_table
     api_name: str                          # owning object_type api_name
     columns: dict = field(default_factory=dict)   # name -> ColumnDef
+    # When set, the generated read policy admits a row only where this column's
+    # value is covered by a row_scope_grant for the acting user (app.actor).
+    scope_column: str = None
 
     def index_name(self, column: str) -> str:
         return f"{self.name}_{column}_idx"

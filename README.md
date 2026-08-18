@@ -1,8 +1,12 @@
 # Ontology Engine
 
 A horizontal, registry-plus-generated-tables ontology engine. **Core is pure
-mechanism; vertical packs are pure declaration.** The same engine serves a
-hospital, a GP network or a mine — only the pack changes.
+mechanism; vertical packs are pure declaration.** The same engine already runs a
+hospital, a water utility and a pharmacy supply chain — only the pack changes.
+
+Ingest is file- and message-shaped today (`flat_file`, `hl7v2`). Continuous
+telemetry — a mine, a grid, a plant floor — needs an append-only ingest mode that
+does not exist yet; see `docs/design/platform-roadmap-v1.md` §3g.
 
 The claim it has to earn is that data is *governed*: every read is scoped by the
 database, every write passes an approval gate, and everything that happened is
@@ -41,6 +45,8 @@ the guarantee, not demonstrate the happy path.
 | Re-running an ingest feed converges, it does not duplicate | `test_ingest.py` |
 | A new ingest adapter needs no pipeline change | `test_ingest_hl7v2.py` |
 | Masking holds on the audit and approval paths, not just the object path | `test_privacy.py` |
+| Governance redaction is enforced by the database — it survives a Python layer that forgot | `test_db_redaction.py` |
+| Row scoping fails closed — no actor, no grant, or a bad declaration all yield nothing | `test_row_scope.py` |
 
 ## Two rules that shape everything
 

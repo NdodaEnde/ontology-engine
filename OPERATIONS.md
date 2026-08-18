@@ -172,6 +172,13 @@ controlled, rather than adding it to a log.
 
 Honest list; none of it is hidden behind a "TODO" in code.
 
+- **A non-superuser app user needs BYPASSRLS.** Generated tables FORCE row
+  security, and their only policies admit the app roles — the engine's own
+  reads, locks and writes work because the connection user is superuser in the
+  local and current container setups. If you harden the deployment to a
+  dedicated app user, create it `WITH BYPASSRLS`, or every gated action fails
+  at its first `SELECT ... FOR UPDATE`.
+
 - **No rate limiting at the edge.** The in-process throttle is per-replica and
   therefore defence in depth only. A distributed attack needs a real edge
   limiter in front.

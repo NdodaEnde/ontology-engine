@@ -140,33 +140,63 @@ and GP-network pilots. Deployment decision: **hosted by us in af-south-1**.
   **Needs your legal sign-off before any client data arrives:** deletion (s24) versus
   the append-only audit log. See the gap list in `POPIA.md`.
 
-### From the 2026-08-06 review — roadmap, not yet built
-- **DB-enforced audit redaction.** Governance redaction is Python-side and opt-in per
-  call site; the object tables get theirs from Postgres. A redacting VIEW over
-  audit_log/proposal (general role selects the view, pii role the base table) would
-  make the next audit reader — an LLM-bridge tool, an ops script — safe by
-  construction instead of by remembering.
-- **A redacting reject store.** ingest_reject holds raw source records verbatim
-  (full PID segments), and reject-on-unresolved-link increases its volume. Purge
-  after triage is the current mitigation; redaction-at-write is the fix.
-- **Repo split.** ~35MB of pitch decks and investor documents live in this repo's
-  history and are pulled by every CI checkout. Needs a decision on where they move.
-- **.claude/settings.json drift** (uncommitted) pre-approves `rm -rf ~/Library/Caches/*`
-  — revert it or move those grants to user-level settings before it lands in a commit.
+### From the 2026-08-06 review
+- ~~DB-enforced audit redaction~~ — **built 2026-08-18**. `audit_log_redacted` /
+  `proposal_redacted` views redact with the SAME registry flags column masking
+  enforces; app_read holds SELECT only on the views (base-table SELECT is a
+  Postgres error); governance reads run under `SET LOCAL ROLE` as the caller.
+  Adversarial proof in `tests/test_db_redaction.py`, including a test that
+  DELETES the Python redaction layer and shows values stay redacted.
+
+  **Building it found a real leak, now closed:** `audit_log.params` carries
+  action inputs — the same class as `proposal.proposed_params` — and was
+  returned raw to uncleared callers while the proposal path was redacted. Fixed
+  in both the view and the Python depth layer; regression-pinned.
+- ~~A redacting reject store~~ — **built 2026-08-18: redaction at write.** A
+  stored payload keeps every KEY and keeps a VALUE only when the registry says
+  it is safe (maps to a non-personal property, or the mapping's `reject_keep`
+  declares it — MSH-10 traceability is a declaration now, and a keep on a
+  personal field is refused at load). Reject REASONS withhold personal values
+  too; a personal natural key is withheld from the reject row. The raw value is
+  never stored, so there is nothing to purge. `tests/test_ingest_redaction.py`.
+- **Repo split** — deprioritised 2026-08-18: the stated rationale was wrong.
+  Largest tracked file is ~38KB, the root pitch PDFs are untracked, and CI
+  checkout is depth-1. Housekeeping when convenient, not a blocker.
+- ~~.claude/settings.json drift~~ — the note itself was stale: the
+  `rm -rf ~/Library/Caches/*` grant was already COMMITTED (f1ac560), not drift.
+  Removed 2026-08-18, along with the Caches additionalDirectories entry.
 
 ### Still deferred (no external dependency)
 - A real LLM run against the Anthropic API (bridge is proven offline with a stub; needs `ANTHROPIC_API_KEY`).
 - Finer RLS row-level scoping (per-actor row filters; today RLS is intra-client + PII column masking).
 
 ### Known gaps worth stating plainly
+- **The engine's connection must bypass RLS (found 2026-08-18).** Generated
+  tables FORCE row security and their only policies are FOR SELECT TO the app
+  roles — so the engine's own reads/locks/writes work because the local
+  connection user (postgres) is superuser. A hardened deployment whose app user
+  is NOT superuser must create it WITH BYPASSRLS, or every action fails at the
+  first `SELECT ... FOR UPDATE`. Documented here so the first non-superuser
+  deploy is a sentence in OPERATIONS.md, not an outage.
 - **No edge rate limiting.** The in-process throttle is per-replica, so it is defence
   in depth only; a distributed attack needs a limiter in front.
 - **No metrics endpoint.** `/health/detail` is the only telemetry.
 - **No TLS in the container** — run behind a proxy that terminates it.
 - **No automated backup schedule** — `OPERATIONS.md` documents the manual commands.
-- **No password reset or rotation flow.** `auth.set_password()` exists; there is no
-  self-service path, no expiry policy, and no password-strength rule.
-- **No refresh tokens.** A 12h token expires and the user logs in again.
+- ~~No password reset or rotation flow~~ — **built 2026-08-18.** Self-service
+  reset rides the signed-link + notify machinery the pilot built (HMAC token
+  over username+stored nonce: single-use, expiring, superseded by re-request;
+  the endpoint answers 202 identically for unknown/disabled/no-email accounts).
+  NIST-shaped strength rule (length, not composition classes) enforced in
+  `set_password` on every path. Rotation policy via `OE_PASSWORD_MAX_AGE_DAYS`
+  (default off — cadence is the deployment's policy); an expired password
+  refuses login and names the reset flow. `tests/test_auth_lifecycle.py`.
+- ~~No refresh tokens~~ — **built 2026-08-18.** `/auth/refresh` exchanges a
+  30-day single-purpose refresh token (typ pinned like the algorithm — a token
+  cannot choose what kind it is) for a fresh access token with authority
+  re-read live. Revocation lever: `app_user.token_version` rides in every
+  token, and a password change bumps it — ending every outstanding session,
+  access and refresh alike, with no blacklist to operate.
 - **Console stores its token in localStorage** — acceptable while the page loads no
   third-party scripts (it loads none, by design), but revisit if that ever changes.
 - **The signed-in console view has not been visually verified end-to-end** — driving a

@@ -93,7 +93,8 @@ def test_repeated_bad_logins_get_429(conn, passwords, monkeypatch):
     # and the CORRECT password is refused too — otherwise throttling a guessed
     # password would still let the guess through on the attempt that found it
     assert client.post("/auth/token",
-                       json={"username": "alice", "password": "alice-password"}).status_code == 429
+                       json={"username": "alice",
+                             "password": passwords["alice"]}).status_code == 429
 
 
 # ── structured logging ───────────────────────────────────────────────────────
