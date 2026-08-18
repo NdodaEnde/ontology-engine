@@ -49,7 +49,7 @@ import time
 from fastapi import Body, Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse, RedirectResponse
 
-from .. import auth, engine, privacy, proposals
+from .. import auth, notify, engine, privacy, proposals
 from ..errors import (
     AlreadyDecided,
     LockTimeout,
@@ -189,14 +189,14 @@ def current_claims(request: Request,
         raise HTTPException(status_code=401, detail="a bearer token is required",
                             headers={"WWW-Authenticate": "Bearer"})
     try:
-        username = auth.verify_token(parts[1].strip())
+        username, token_version = auth.verify_token(parts[1].strip())
     except auth.AuthError as e:
         raise HTTPException(status_code=401, detail=str(e),
                             headers={"WWW-Authenticate": "Bearer"})
 
     try:
         with _conn() as conn:
-            claims = auth.resolve_claims(conn, username)
+            claims = auth.resolve_claims(conn, username, token_version)
     except auth.AuthError as e:
         raise HTTPException(status_code=401, detail=str(e),
                             headers={"WWW-Authenticate": "Bearer"})
@@ -245,6 +245,13 @@ def issue_token(request: Request, body: dict = Body(...)):
     try:
         with _conn() as conn:
             claims = auth.authenticate(conn, username, password)
+            version = conn.execute(
+                "SELECT token_version FROM app_user WHERE username = %s",
+                (claims.username,)).fetchone()["token_version"]
+    except auth.PasswordExpired as e:
+        # Reachable only with CORRECT credentials — the distinct status is
+        # feedback to the account's owner, not an oracle for a guesser.
+        raise HTTPException(status_code=403, detail=str(e))
     except auth.AuthError as e:
         ops.throttle.record_failure(*keys)
         ops.emit("info", "login failed", username=username,
@@ -255,13 +262,85 @@ def issue_token(request: Request, body: dict = Body(...)):
              request_id=getattr(request.state, "request_id", None))
 
     return {"data": {
-        "access_token": auth.issue_token(claims.username),
+        "access_token": auth.issue_token(claims.username, version=version),
+        "refresh_token": auth.issue_refresh_token(claims.username, version=version),
+        "token_type": "bearer",
+        "expires_in": auth.TOKEN_TTL_SECONDS,
+        "refresh_expires_in": auth.REFRESH_TTL_SECONDS,
+        "username": claims.username,
+        "roles": claims.roles,
+        "db_role": claims.db_role,
+    }}
+
+
+@app.post("/auth/refresh")
+def refresh_token(body: dict = Body(...)):
+    """Exchange a refresh token for a fresh access token.
+
+    Authority is NOT copied forward: resolve_claims re-reads the account and
+    the roles, so a refresh after a revocation fails, and a refresh after a
+    role change carries the new authority, not a 30-day-old snapshot."""
+    token = body.get("refresh_token")
+    if not token:
+        raise HTTPException(status_code=400, detail="refresh_token is required")
+    try:
+        username, version = auth.verify_refresh_token(token)
+        with _conn() as conn:
+            claims = auth.resolve_claims(conn, username, version)
+    except auth.AuthError as e:
+        raise HTTPException(status_code=401, detail=str(e))
+    return {"data": {
+        "access_token": auth.issue_token(claims.username, version=version),
         "token_type": "bearer",
         "expires_in": auth.TOKEN_TTL_SECONDS,
         "username": claims.username,
         "roles": claims.roles,
         "db_role": claims.db_role,
     }}
+
+
+@app.post("/auth/password-reset/request", status_code=202)
+def password_reset_request(request: Request, body: dict = Body(...)):
+    """Always 202, always the same body, whatever happened. Whether the
+    account exists, is disabled, or has no e-mail on file is exactly what this
+    endpoint must not disclose. The mail is sent AFTER the nonce commit, per
+    notify.py's after-commit rule, and a send failure is not a 500 — the caller
+    can simply request again."""
+    username = body.get("username")
+    if not username:
+        raise HTTPException(status_code=400, detail="username is required")
+
+    addr = request.client.host if request.client else "?"
+    if ops.throttle.blocked(f"reset:{addr}"):
+        raise HTTPException(status_code=429, detail="too many requests; try again later",
+                            headers={"Retry-After": str(ops.throttle.window)})
+    ops.throttle.record_failure(f"reset:{addr}")   # every request spends budget
+
+    with _conn() as conn:
+        message = auth.request_password_reset(conn, username)
+    if message is not None:
+        notify.get_transport().send(message)
+    ops.emit("info", "password reset requested", username=username,
+             request_id=getattr(request.state, "request_id", None))
+    return {"data": {"status": "accepted"}}
+
+
+@app.post("/auth/password-reset/confirm", status_code=204)
+def password_reset_confirm(body: dict = Body(...)):
+    username, token = body.get("username"), body.get("token")
+    new_password = body.get("new_password")
+    if not username or not token or not new_password:
+        raise HTTPException(status_code=400,
+                            detail="username, token and new_password are required")
+    try:
+        with _conn() as conn:
+            auth.redeem_password_reset(conn, username, token, new_password)
+    except auth.WeakPassword as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except auth.AuthError:
+        # One message for every failure shape — token, expiry, user, spent.
+        raise HTTPException(status_code=403, detail="invalid or expired reset token")
+    ops.emit("info", "password reset completed", username=username)
 
 
 @app.get("/auth/me")

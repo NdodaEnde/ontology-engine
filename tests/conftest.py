@@ -73,9 +73,12 @@ def conn():
 @pytest.fixture
 def passwords(conn):
     """Give the standard users a password. Only the login tests need this."""
-    for u in ("alice", "bob", "carol"):
-        auth.set_password(conn, u, f"{u}-password")
-    return {u: f"{u}-password" for u in ("alice", "bob", "carol")}
+    # Strong enough for the strength rule, and deliberately NOT containing the
+    # username (that shape is now refused).
+    pw = {u: f"orbit-battery-{i}-staple" for i, u in enumerate(("alice", "bob", "carol"))}
+    for u, p in pw.items():
+        auth.set_password(conn, u, p)
+    return pw
 
 
 @pytest.fixture

@@ -55,7 +55,7 @@ def test_corrupt_stored_hash_denies_rather_than_crashes():
 
 
 def test_login_succeeds_and_returns_a_usable_token(conn, passwords):
-    r = _login("alice", "alice-password")
+    r = _login("alice", passwords["alice"])
     assert r.status_code == 200
     body = r.json()["data"]
     assert body["token_type"] == "bearer" and body["username"] == "alice"
@@ -75,7 +75,7 @@ def test_wrong_password_and_unknown_user_are_indistinguishable(conn, passwords):
 
 def test_disabled_account_cannot_log_in(conn, passwords):
     conn.execute("UPDATE app_user SET disabled = true WHERE username = 'alice'")
-    assert _login("alice", "alice-password").status_code == 401
+    assert _login("alice", passwords["alice"]).status_code == 401
 
 
 def test_user_without_a_password_cannot_log_in(conn):

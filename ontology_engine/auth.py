@@ -40,6 +40,13 @@ PII_DB_ROLE = "app_pii"
 
 ALGORITHM = "HS256"
 TOKEN_TTL_SECONDS = int(os.environ.get("OE_TOKEN_TTL", "43200"))   # 12h default
+REFRESH_TTL_SECONDS = int(os.environ.get("OE_REFRESH_TTL", str(30 * 86400)))  # 30d
+RESET_TTL_SECONDS = int(os.environ.get("OE_RESET_TTL", "3600"))    # reset link: 1h
+# 0 disables expiry. Rotation cadence is a deployment's policy, not the
+# engine's opinion — but when set, an expired password refuses login and points
+# at the reset flow, which is only safe to do because that flow exists.
+PASSWORD_MAX_AGE_DAYS = int(os.environ.get("OE_PASSWORD_MAX_AGE_DAYS", "0"))
+MIN_PASSWORD_LENGTH = int(os.environ.get("OE_MIN_PASSWORD_LENGTH", "12"))
 
 # scrypt cost. n=2**15 keeps verification around a hundred milliseconds on
 # commodity hardware — slow enough to make offline cracking expensive, fast
@@ -78,6 +85,20 @@ class AuthError(Exception):
     not tell a caller WHICH part failed, or it becomes an account oracle."""
 
 
+class WeakPassword(Exception):
+    """A password that fails the strength rule. A SEPARATE type from AuthError
+    on purpose: it is raised only on the paths where the caller has already
+    proven who they are (or holds a valid reset link), so an actionable message
+    is feedback to a legitimate user, not an oracle for an attacker."""
+
+
+class PasswordExpired(AuthError):
+    """Valid credentials whose password has outlived the deployment's rotation
+    policy. Subclasses AuthError so an unaware caller still fails closed; the
+    HTTP layer distinguishes it ONLY because the password was correct — an
+    attacker learns nothing they did not already prove they knew."""
+
+
 @dataclass
 class Claims:
     username: str
@@ -89,6 +110,19 @@ class Claims:
 
 
 # --- passwords ---------------------------------------------------------------
+def check_password_strength(username: str, password: str) -> None:
+    """NIST-shaped: length is the rule, composition classes are not. Refusing
+    'not enough symbol classes' trains people into P@ssword1!; refusing short
+    and self-referential passwords removes the actually weak ones."""
+    if len(password or "") < MIN_PASSWORD_LENGTH:
+        raise WeakPassword(
+            f"password must be at least {MIN_PASSWORD_LENGTH} characters")
+    if username and username.lower() in password.lower():
+        raise WeakPassword("password must not contain the username")
+    if len(set(password)) < 4:
+        raise WeakPassword("password must not be a repetition of a few characters")
+
+
 def hash_password(password: str) -> str:
     """scrypt with a per-user random salt. Format: scrypt$n$r$p$salt$hash."""
     salt = secrets.token_bytes(16)
@@ -148,22 +182,39 @@ def db_role_for(roles) -> str:
 # So authority is resolved LIVE from user_role on every request (see
 # resolve_claims). That costs one query against a connection the request already
 # opens, and buys immediate revocation.
-def issue_token(username: str, ttl_seconds: int = TOKEN_TTL_SECONDS) -> str:
+def _issue(username: str, typ: str, ttl_seconds: int, version: int) -> str:
     now = datetime.datetime.now(datetime.timezone.utc)
     return jwt.encode(
         {
             "sub": username,
+            "typ": typ,
+            "ver": version,
             "iat": now,
             "exp": now + datetime.timedelta(seconds=ttl_seconds),
         },
         SECRET, algorithm=ALGORITHM)
 
 
-def verify_token(token: str) -> str:
-    """Validate the token and return the username it identifies.
+def issue_token(username: str, ttl_seconds: int = TOKEN_TTL_SECONDS,
+                version: int = 1) -> str:
+    return _issue(username, "access", ttl_seconds, version)
+
+
+def issue_refresh_token(username: str, version: int = 1,
+                        ttl_seconds: int = REFRESH_TTL_SECONDS) -> str:
+    """Long-lived, single-purpose: it can be exchanged for an access token at
+    /auth/refresh and is good for NOTHING else — `typ` is checked everywhere,
+    so a leaked refresh token cannot be replayed as a bearer credential."""
+    return _issue(username, "refresh", ttl_seconds, version)
+
+
+def _verify(token: str, expect_typ: str) -> tuple:
+    """Validate a token of one declared purpose; return (username, version).
 
     `algorithms` is pinned to a single value: accepting a list that the token
-    itself gets to choose from is how algorithm-confusion attacks work."""
+    itself gets to choose from is how algorithm-confusion attacks work. `typ`
+    is pinned the same way and for the same reason — a token must not get to
+    choose what kind of token it is."""
     try:
         payload = jwt.decode(token, SECRET, algorithms=[ALGORITHM])
     except jwt.ExpiredSignatureError as e:
@@ -172,20 +223,35 @@ def verify_token(token: str) -> str:
         raise AuthError("invalid token") from e
 
     username = payload.get("sub")
-    if not username:
+    if not username or payload.get("typ") != expect_typ:
         raise AuthError("invalid token")
-    return username
+    return username, int(payload.get("ver") or 0)
 
 
-def resolve_claims(conn, username: str) -> Claims:
+def verify_token(token: str) -> tuple:
+    """Validate an ACCESS token; return (username, version)."""
+    return _verify(token, "access")
+
+
+def verify_refresh_token(token: str) -> tuple:
+    return _verify(token, "refresh")
+
+
+def resolve_claims(conn, username: str, token_version: int = None) -> Claims:
     """Turn a verified identity into current authority.
 
     Re-checks `disabled` on every request, so revoking an account takes effect
-    on the next call rather than whenever the token happens to expire."""
+    on the next call rather than whenever the token happens to expire. When the
+    caller passes the token's `ver`, it must match the account's CURRENT
+    token_version — which is what makes a password change end every session the
+    old password guarded, access and refresh alike, with no blacklist."""
     row = conn.execute(
-        "SELECT username, disabled FROM app_user WHERE username = %s", (username,)).fetchone()
+        "SELECT username, disabled, token_version FROM app_user WHERE username = %s",
+        (username,)).fetchone()
     if row is None or row["disabled"]:
         raise AuthError("account is not active")
+    if token_version is not None and token_version != row["token_version"]:
+        raise AuthError("token has been revoked")
 
     roles = [r["role"] for r in conn.execute(
         "SELECT role FROM user_role WHERE username = %s ORDER BY role",
@@ -201,7 +267,8 @@ def authenticate(conn, username: str, password: str) -> Claims:
     "no such user" from "wrong password" hands an attacker a list of valid
     accounts."""
     row = conn.execute(
-        "SELECT username, password_hash, disabled FROM app_user WHERE username = %s",
+        "SELECT username, password_hash, disabled, password_changed_at "
+        "FROM app_user WHERE username = %s",
         (username,)).fetchone()
 
     if row is None or not row["password_hash"]:
@@ -214,12 +281,95 @@ def authenticate(conn, username: str, password: str) -> Claims:
         # from a wrong password to someone who does not already know the secret.
         raise AuthError("invalid username or password")
 
+    # Rotation policy, when the deployment sets one. Only reachable with VALID
+    # credentials, so the distinct message is feedback to the account's owner.
+    if PASSWORD_MAX_AGE_DAYS and row["password_changed_at"] is not None:
+        age = datetime.datetime.now(datetime.timezone.utc) - row["password_changed_at"]
+        if age.days >= PASSWORD_MAX_AGE_DAYS:
+            raise PasswordExpired(
+                "password has expired under this deployment's rotation policy; "
+                "use the password reset flow to set a new one")
+
     return resolve_claims(conn, username)
 
 
 def set_password(conn, username: str, password: str) -> None:
-    """Set or replace a user's password. Creates the user row if absent."""
+    """Set or replace a user's password. Creates the user row if absent.
+
+    Changing the secret ends every session it guarded: token_version is bumped,
+    so every outstanding access AND refresh token for the account dies on its
+    next use. That is the whole revocation story — no blacklist to operate."""
+    check_password_strength(username, password)
     conn.execute("INSERT INTO app_user (username) VALUES (%s) ON CONFLICT DO NOTHING",
                  (username,))
-    conn.execute("UPDATE app_user SET password_hash = %s WHERE username = %s",
-                 (hash_password(password), username))
+    conn.execute(
+        "UPDATE app_user SET password_hash = %s, password_changed_at = now(), "
+        "token_version = token_version + 1 WHERE username = %s",
+        (hash_password(password), username))
+
+
+# --- self-service reset ------------------------------------------------------
+# The executor pattern from the pilot work, turned inward: the link carries the
+# authority (HMAC over purpose + username + a stored nonce), bounded exactly as
+# signed_links documents — unguessable, purpose-scoped, single-use (the nonce
+# is cleared atomically on redeem), and expiring (stored, checked here).
+def request_password_reset(conn, username: str, base_url: str = ""):
+    """Arm a reset and return the notify.Message to send — or None when there
+    is nothing to send (unknown user, disabled account, no e-mail on file).
+    The caller MUST behave identically in both cases: the reset endpoint is
+    otherwise an account oracle. Sending happens after commit, per notify.py."""
+    from . import notify
+
+    row = conn.execute(
+        "SELECT username, email, disabled FROM app_user WHERE username = %s",
+        (username,)).fetchone()
+    if row is None or row["disabled"] or not row["email"]:
+        return None
+
+    nonce = secrets.token_urlsafe(16)
+    conn.execute(
+        "UPDATE app_user SET reset_nonce = %s, reset_expires_at = now() + %s * interval '1 second' "
+        "WHERE username = %s", (nonce, RESET_TTL_SECONDS, username))
+
+    from .signed_links import PASSWORD_RESET, mint
+    token = mint(PASSWORD_RESET, f"{username}|{nonce}")
+    minutes = RESET_TTL_SECONDS // 60
+    return notify.Message(
+        to=row["email"],
+        subject="Password reset",
+        body=(f"A password reset was requested for {username!r}.\n\n"
+              f"Reset token (valid {minutes} minutes, single use):\n\n"
+              f"    {token}\n\n"
+              f"{base_url or 'Use the reset endpoint'} — if you did not ask "
+              "for this, you can ignore it; nothing has changed."))
+
+
+def redeem_password_reset(conn, username: str, token: str, new_password: str) -> None:
+    """Verify the link and set the new password, single-use and atomically.
+
+    Every rejection is the same AuthError — which half of (token, expiry,
+    username) failed is exactly what an attacker probing the endpoint wants to
+    know. WeakPassword is the one distinct outcome, because only a holder of a
+    VALID link can reach the strength check."""
+    from .signed_links import PASSWORD_RESET, verify
+
+    row = conn.execute(
+        "SELECT reset_nonce, reset_expires_at, disabled FROM app_user WHERE username = %s",
+        (username,)).fetchone()
+    ok = (row is not None and not row["disabled"] and row["reset_nonce"]
+          and row["reset_expires_at"] is not None
+          and row["reset_expires_at"] > datetime.datetime.now(datetime.timezone.utc)
+          and verify(token, PASSWORD_RESET, f"{username}|{row['reset_nonce']}"))
+    if not ok:
+        raise AuthError("invalid or expired reset token")
+
+    check_password_strength(username, new_password)
+    # The WHERE on the nonce is the single-use guarantee: two concurrent
+    # redeems race to this UPDATE and exactly one matches.
+    updated = conn.execute(
+        "UPDATE app_user SET password_hash = %s, password_changed_at = now(), "
+        "token_version = token_version + 1, reset_nonce = NULL, reset_expires_at = NULL "
+        "WHERE username = %s AND reset_nonce = %s",
+        (hash_password(new_password), username, row["reset_nonce"]))
+    if updated.rowcount != 1:
+        raise AuthError("invalid or expired reset token")

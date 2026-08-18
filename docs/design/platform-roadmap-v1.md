@@ -198,8 +198,11 @@ attention than any feature.
    declaration all yield nothing), orthogonal to PII clearance, flipped by an
    ordinary generator re-run — and subject access refuses to be quietly
    incomplete under it.
-4. **Auth completeness.** Refresh tokens, password rotation and strength policy,
-   self-service reset. `auth.set_password()` exists; no flow around it does.
+4. ~~**Auth completeness.**~~ **Built 2026-08-18.** Refresh tokens (purpose-
+   pinned, authority re-read at exchange), revocation-by-version (a password
+   change ends every outstanding session, no blacklist), NIST-shaped strength
+   rule, optional rotation policy, and self-service reset on the signed-link +
+   notify machinery — single-use, expiring, oracle-free.
 5. **POPIA legal sign-off** on deletion (s24) versus the append-only audit log.
    This is the one genuinely open legal question and it needs an answer before
    client data arrives, not after.

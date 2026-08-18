@@ -89,6 +89,18 @@ CREATE TABLE IF NOT EXISTS app_user (
 -- row created by a role grant rather than by provisioning a person.
 ALTER TABLE app_user ADD COLUMN IF NOT EXISTS password_hash text;
 ALTER TABLE app_user ADD COLUMN IF NOT EXISTS disabled boolean NOT NULL DEFAULT false;
+-- Credential lifecycle. token_version is the revocation lever: every issued
+-- token (access and refresh) carries the version it was minted under, and a
+-- mismatch is a dead token — so a password change ends every session the old
+-- password guarded, immediately, without a token blacklist to operate.
+ALTER TABLE app_user ADD COLUMN IF NOT EXISTS email text;
+ALTER TABLE app_user ADD COLUMN IF NOT EXISTS password_changed_at timestamptz;
+ALTER TABLE app_user ADD COLUMN IF NOT EXISTS token_version integer NOT NULL DEFAULT 1;
+-- Self-service reset: the nonce is half of the signed link's subject, so a
+-- re-request rotates it and the previous link dies; redeeming clears it
+-- atomically, which is what makes the link single-use.
+ALTER TABLE app_user ADD COLUMN IF NOT EXISTS reset_nonce text;
+ALTER TABLE app_user ADD COLUMN IF NOT EXISTS reset_expires_at timestamptz;
 
 CREATE TABLE IF NOT EXISTS user_role (
     username text NOT NULL REFERENCES app_user(username) ON DELETE CASCADE,

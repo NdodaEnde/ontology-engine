@@ -183,9 +183,20 @@ and GP-network pilots. Deployment decision: **hosted by us in af-south-1**.
 - **No metrics endpoint.** `/health/detail` is the only telemetry.
 - **No TLS in the container** — run behind a proxy that terminates it.
 - **No automated backup schedule** — `OPERATIONS.md` documents the manual commands.
-- **No password reset or rotation flow.** `auth.set_password()` exists; there is no
-  self-service path, no expiry policy, and no password-strength rule.
-- **No refresh tokens.** A 12h token expires and the user logs in again.
+- ~~No password reset or rotation flow~~ — **built 2026-08-18.** Self-service
+  reset rides the signed-link + notify machinery the pilot built (HMAC token
+  over username+stored nonce: single-use, expiring, superseded by re-request;
+  the endpoint answers 202 identically for unknown/disabled/no-email accounts).
+  NIST-shaped strength rule (length, not composition classes) enforced in
+  `set_password` on every path. Rotation policy via `OE_PASSWORD_MAX_AGE_DAYS`
+  (default off — cadence is the deployment's policy); an expired password
+  refuses login and names the reset flow. `tests/test_auth_lifecycle.py`.
+- ~~No refresh tokens~~ — **built 2026-08-18.** `/auth/refresh` exchanges a
+  30-day single-purpose refresh token (typ pinned like the algorithm — a token
+  cannot choose what kind it is) for a fresh access token with authority
+  re-read live. Revocation lever: `app_user.token_version` rides in every
+  token, and a password change bumps it — ending every outstanding session,
+  access and refresh alike, with no blacklist to operate.
 - **Console stores its token in localStorage** — acceptable while the page loads no
   third-party scripts (it loads none, by design), but revisit if that ever changes.
 - **The signed-in console view has not been visually verified end-to-end** — driving a
