@@ -95,6 +95,45 @@ def cmd_migrate_fleet(args) -> int:
     return 0
 
 
+def cmd_sync_due(args) -> int:
+    """The scheduler, as a cron line:  */15 * * * *  oe_admin.py sync-due --url ...
+    Runs every feed whose declared cadence says it is due, in DERIVED
+    dependency order (masters before the feeds that link to them). --dry-run
+    prints what would run and why, which is also the trust-building command."""
+    from ontology_engine.ingest import schedule
+    with _connect(args.url) as conn:
+        due = schedule.due_feeds(conn, args.source)
+        if not due:
+            print("nothing due")
+            return 0
+        for source, feed, reason in due:
+            print(f"  due: {source}/{feed} — {reason}")
+        if args.dry_run:
+            return 0
+        ran = schedule.run_due(conn, args.source)
+        for source, feed in ran:
+            print(f"  ran: {source}/{feed}")
+    return 0
+
+
+def cmd_feed_health(args) -> int:
+    from ontology_engine.ingest import schedule
+    with _connect(args.url) as conn:
+        rows = schedule.feed_health(conn, args.source)
+    if not rows:
+        print("no declared feeds")
+        return 0
+    worst = 0
+    for r in rows:
+        age = f"{r['age_seconds']/3600:.1f}h" if r["age_seconds"] is not None else "never"
+        flag = "STALE" if r["stale"] else "ok"
+        if r["stale"]:
+            worst = 1
+        print(f"  {flag:>5}  {r['source']}/{r['feed']:<14} {r['latency_class'] or '(manual)':>9}"
+              f"  last {age:>7}  rejected {r['rejected_last_run']}")
+    return worst        # non-zero when anything is stale: cron-and-alert friendly
+
+
 # ── people ───────────────────────────────────────────────────────────────────
 def cmd_set_password(args) -> int:
     password = args.password or getpass.getpass(f"new password for {args.user}: ")
@@ -244,6 +283,15 @@ def main(argv=None) -> int:
     sp.add_argument("--apply", action="store_true")
     sp.add_argument("--allow-destructive", action="store_true")
     sp.set_defaults(fn=cmd_migrate_fleet)
+
+    sp = with_url(sub.add_parser("sync-due", help="run every due feed in derived order (the cron entrypoint)"))
+    sp.add_argument("--source", help="limit to one source system")
+    sp.add_argument("--dry-run", action="store_true")
+    sp.set_defaults(fn=cmd_sync_due)
+
+    sp = with_url(sub.add_parser("feed-health", help="feeds vs their declared cadence; exit 1 if any is stale"))
+    sp.add_argument("--source")
+    sp.set_defaults(fn=cmd_feed_health)
 
     sp = with_url(sub.add_parser("set-password", help="set a password (signs out every session)"))
     sp.add_argument("--user", required=True)
