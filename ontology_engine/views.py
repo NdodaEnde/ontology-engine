@@ -24,8 +24,22 @@ class InvalidView(OntologyEngineError):
     layout missing the column it renders by."""
 
 
+class NoSuchView(OntologyEngineError):
+    """Deleting a view that does not exist. Its own type so the HTTP layer
+    answers 404 rather than 400 — the request was well-formed, the thing is
+    absent."""
+
+
+class NotYours(OntologyEngineError):
+    """An attempt to overwrite or delete a view someone else owns — including
+    a pack's (owner NULL), which no user owns and only a pack reload replaces.
+    Distinct from InvalidView because the HTTP layer answers 403, not 400: the
+    declaration may be perfectly well formed."""
+
+
 def declare_view(conn, api_name: str, title: str, layout: str, panels: list,
-                 pack_id: str = None, description: str = None) -> None:
+                 pack_id: str = None, description: str = None,
+                 owner: str = None, visibility: str = "shared") -> None:
     """Upsert one view and its panels. Idempotent: redeclaring replaces the
     view's panels wholesale, which is what a pack reload means everywhere else.
 
@@ -44,13 +58,22 @@ def declare_view(conn, api_name: str, title: str, layout: str, panels: list,
         raise InvalidView(f"view {api_name!r} declares no panels")
 
     cur = conn.cursor(row_factory=dict_row)
+    # Ownership is decided BEFORE the upsert: a name that exists under a
+    # different owner is someone else's screen, however well-formed the new
+    # declaration. (Pack loads pass owner=None and may replace pack views.)
+    existing = cur.execute("SELECT owner FROM view_type WHERE api_name = %s",
+                           (api_name,)).fetchone()
+    if existing is not None and existing["owner"] != owner:
+        whose = "a pack" if existing["owner"] is None else f"user {existing['owner']!r}"
+        raise NotYours(f"view {api_name!r} belongs to {whose}")
     cur.execute(
-        "INSERT INTO view_type (api_name, title, layout, pack_id, description) "
-        "VALUES (%s,%s,%s,%s,%s) "
+        "INSERT INTO view_type (api_name, title, layout, pack_id, description, "
+        "owner, visibility) VALUES (%s,%s,%s,%s,%s,%s,%s) "
         "ON CONFLICT (api_name) DO UPDATE SET title=EXCLUDED.title, "
         "layout=EXCLUDED.layout, pack_id=EXCLUDED.pack_id, "
-        "description=EXCLUDED.description RETURNING id",
-        (api_name, title, layout, pack_id, description))
+        "description=EXCLUDED.description, owner=EXCLUDED.owner, "
+        "visibility=EXCLUDED.visibility RETURNING id",
+        (api_name, title, layout, pack_id, description, owner, visibility))
     view_id = cur.fetchone()["id"]
     cur.execute("DELETE FROM view_panel WHERE view_type_id = %s", (view_id,))
 
@@ -127,21 +150,49 @@ def _declare_panel(cur, view_api, view_id, layout, position, panel) -> None:
                     "position) VALUES (%s,%s,%s,%s)", (panel_id, action_api, label, i))
 
 
-# ── reading ──────────────────────────────────────────────────────────────────
-def list_views(conn) -> list:
+def delete_view(conn, api_name: str, owner: str) -> None:
+    """Delete one of YOUR views. A pack view (owner NULL) is nobody's to
+    delete — it returns on the next pack load anyway, so allowing it would
+    only manufacture drift between deployments."""
     cur = conn.cursor(row_factory=dict_row)
-    cur.execute("SELECT api_name, title, layout, pack_id, description "
-                "FROM view_type ORDER BY api_name")
+    row = cur.execute("SELECT owner FROM view_type WHERE api_name = %s",
+                      (api_name,)).fetchone()
+    if row is None:
+        raise NoSuchView(f"no view {api_name!r}")
+    if row["owner"] != owner or owner is None:
+        whose = "a pack" if row["owner"] is None else f"user {row['owner']!r}"
+        raise NotYours(f"view {api_name!r} belongs to {whose}")
+    cur.execute("DELETE FROM view_type WHERE api_name = %s", (api_name,))
+
+
+def _visible(username):
+    """WHERE fragment + params: pack views and shared views for everyone,
+    private views only for their owner."""
+    return ("(owner IS NULL OR visibility = 'shared' OR owner = %s)",
+            (username or "",))
+
+
+# ── reading ──────────────────────────────────────────────────────────────────
+def list_views(conn, username: str = None) -> list:
+    where, params = _visible(username)
+    cur = conn.cursor(row_factory=dict_row)
+    cur.execute("SELECT api_name, title, layout, pack_id, description, owner, "
+                f"visibility FROM view_type WHERE {where} ORDER BY api_name",
+                params)
     return cur.fetchall()
 
 
-def get_view(conn, api_name: str):
+def get_view(conn, api_name: str, username: str = None):
     """The full definition the console renders from. Columns carry the
     registry's pii flag so a masked column renders as POLICY ('masked') rather
     than as absent data — the same convention the objects tab already holds."""
+    where, params = _visible(username)
     cur = conn.cursor(row_factory=dict_row)
-    cur.execute("SELECT id, api_name, title, layout, description FROM view_type "
-                "WHERE api_name = %s", (api_name,))
+    # A private view of ANOTHER user answers exactly like a view that does not
+    # exist — its name is not information this caller is owed.
+    cur.execute("SELECT id, api_name, title, layout, description, owner, "
+                f"visibility FROM view_type WHERE api_name = %s AND {where}",
+                (api_name, *params))
     view = cur.fetchone()
     if view is None:
         return None

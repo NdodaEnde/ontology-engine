@@ -280,8 +280,14 @@ name-match; the POST branches on proposal_id/invocation_id. Remaining in 2b:
 link-traversal panels inside declared views — the Objects tab has traversal,
 declared detail views do not yet.)*
 
-**2c — Saved views and visibility.** Users save their own views; view visibility
-is role-scoped and inherits RLS rather than reimplementing it.
+**2c — Saved views and visibility.** *(BUILT 2026-08-18 — POST/DELETE /views;
+a saved view is the SAME kind of registry row a pack ships, owned by its
+creator, private by default or shared; a pack view is nobody's to overwrite or
+delete; another user's private view answers 404, not 403 — its name is not
+information the caller is owed. Sharing a view shares the screen, never a
+privilege: data still flows through each viewer's own role-scoped reads. The
+console gains "Save as view" on the Objects tab and owner badges + delete on
+the Views tab.)*
 
 **2d — Declared charts.** A chart spec over an object query. Occupancy over time,
 rejects by reason, alerts by site — declared, not coded.

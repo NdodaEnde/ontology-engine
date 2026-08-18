@@ -121,6 +121,7 @@
         <label>filter <input type="text" id="fkey" placeholder="property"></label>
         <label>= <input type="text" id="fval" placeholder="value"></label>
         <button id="load">Load</button>
+        <button id="saveview" title="save this type + filter as a personal view">Save as view</button>
         <span class="hint" id="typehint"></span>
       </div>
       <div class="scroll"><div id="objects"></div></div>
@@ -281,15 +282,16 @@ const when = ts => String(ts ?? '').replace('T', ' ').slice(0, 19);
 // as the Objects tab, so masking and row scope are inherited, not reimplemented.
 let VIEWS = [], CURRENT_VIEW = null;
 
-async function loadViews() {
-  if (!VIEWS.length) {
+async function loadViews(force) {
+  if (force || !VIEWS.length) {
     VIEWS = await api('/views');
     $('#viewsel').replaceChildren(...VIEWS.map(v =>
-      el('option', { value: v.api_name }, v.title)));
+      el('option', { value: v.api_name },
+         `${v.title}${v.owner ? (v.visibility === 'private' ? ' · mine' : ' · ' + v.owner) : ''}`)));
     $('#viewsel').onchange = openView;
   }
   if (VIEWS.length) openView(); else {
-    $('#viewhint').textContent = 'no views declared — a pack or a deployment declares them';
+    $('#viewhint').textContent = 'no views declared — a pack, a deployment, or "save as view" on the Objects tab';
   }
 }
 
@@ -297,7 +299,18 @@ async function openView() {
   const name = $('#viewsel').value || (VIEWS[0] && VIEWS[0].api_name);
   if (!name) return;
   CURRENT_VIEW = await api('/views/' + name);
-  $('#viewhint').textContent = `${CURRENT_VIEW.layout} · ${CURRENT_VIEW.description || ''}`;
+  const origin = CURRENT_VIEW.owner
+    ? (CURRENT_VIEW.visibility === 'private' ? 'private' : `shared by ${CURRENT_VIEW.owner}`)
+    : 'pack';
+  $('#viewhint').replaceChildren(
+    `${CURRENT_VIEW.layout} · ${origin} · ${CURRENT_VIEW.description || ''} `,
+    ...(CURRENT_VIEW.owner && ME && CURRENT_VIEW.owner === ME.username
+      ? [el('button', { class: 'act reject', onclick: async () => {
+          try {
+            await api('/views/' + CURRENT_VIEW.api_name, { method: 'DELETE' });
+            say('view deleted', 'ok'); loadViews(true);
+          } catch (e) { say(e.message, 'err'); }
+        } }, 'Delete')] : []));
   // user-editable declared filters become inputs; defaults prefill
   const editable = CURRENT_VIEW.panels.flatMap(p =>
     p.filters.filter(f => f.user_editable).map(f => f.property));
@@ -575,6 +588,26 @@ function showLinks(type, row) {
 
 $('#load').onclick = loadObjects;
 $('#type').onchange = loadObjects;
+
+// "Save as view": the current type + filter, saved as a PRIVATE queue view —
+// the same declaration shape a pack ships, owned by the caller. Saving shares
+// no privilege; the saved screen still reads through the caller's own role.
+$('#saveview').onclick = async () => {
+  const name = $('#type').value;
+  const type = TYPES.find(t => t.api_name === name);
+  if (!type) { say('pick a type first', 'err'); return; }
+  const title = prompt('name this view', `my ${name}s`);
+  if (!title) return;
+  const api_name = 'my_' + title.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+  const panel = { object_type: name, columns: type.properties.map(p => p.api_name) };
+  if ($('#fkey').value) panel.filters = { [$('#fkey').value]: $('#fval').value || null };
+  try {
+    await api('/views', { method: 'POST', body: JSON.stringify(
+      { api_name, title, layout: 'queue', panels: [panel] }) });
+    say(`saved — find "${title}" under Views`, 'ok');
+    VIEWS = [];                              // refetch on next Views visit
+  } catch (e) { say(e.message, 'err'); }
+};
 
 // --- Proposals --------------------------------------------------------------
 async function loadProposals() {

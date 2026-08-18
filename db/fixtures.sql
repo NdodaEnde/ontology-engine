@@ -421,6 +421,19 @@ CREATE TABLE IF NOT EXISTS view_type (
     description text
 );
 
+-- Saved views: a user's own screen is the SAME kind of row a pack ships —
+-- owner NULL means pack/deployment-declared (visible to everyone, deletable by
+-- nobody but a pack reload); an owned view is private to its owner or shared.
+-- What a view SHOWS is not affected by any of this: data still flows through
+-- the role-scoped object reads, so sharing a view never shares a privilege.
+ALTER TABLE view_type ADD COLUMN IF NOT EXISTS owner text;
+ALTER TABLE view_type ADD COLUMN IF NOT EXISTS visibility text NOT NULL DEFAULT 'shared';
+DO $$ BEGIN
+    ALTER TABLE view_type ADD CONSTRAINT view_type_visibility_ck
+        CHECK (visibility IN ('private','shared'));
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
 CREATE TABLE IF NOT EXISTS view_panel (
     id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     view_type_id   uuid NOT NULL REFERENCES view_type(id) ON DELETE CASCADE,

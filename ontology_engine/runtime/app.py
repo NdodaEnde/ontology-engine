@@ -120,6 +120,9 @@ MOUNTED_PACK_ROUTES = pack_api.include_pack_routers(app)
 # Collapsing those two into one status would leave clients unable to know
 # whether a retry is correct.
 _ERROR_STATUS = (
+    (view_registry.InvalidView, 400),
+    (view_registry.NotYours, 403),
+    (view_registry.NoSuchView, 404),
     (repo.NotFound, 404),
     (UnknownAction, 404),
     (repo.BadRequest, 400),
@@ -409,19 +412,49 @@ def traverse(type: str, obj_id: str, lt: str,
 # ── writes: actions ──────────────────────────────────────────────────────────
 @app.get("/views")
 def list_views(claims: auth.Claims = Depends(current_claims)):
-    """Declared screens. Metadata only — the data behind each panel comes
-    through /objects, which is where RLS, masking and row scope live."""
-    return _with_conn(view_registry.list_views)
+    """Declared screens visible to THIS caller: every pack and shared view,
+    plus their own private ones. Metadata only — the data behind each panel
+    comes through /objects, which is where RLS, masking and row scope live."""
+    return _with_conn(lambda c: view_registry.list_views(c, claims.username))
 
 
 @app.get("/views/{api_name}")
 def get_view(api_name: str, claims: auth.Claims = Depends(current_claims)):
     def fetch(conn):
-        view = view_registry.get_view(conn, api_name)
+        view = view_registry.get_view(conn, api_name, claims.username)
         if view is None:
             raise repo.NotFound(f"no view {api_name!r}")
         return view
     return _with_conn(fetch)
+
+
+@app.post("/views", status_code=201)
+def save_view(body: dict = Body(...), claims: auth.Claims = Depends(current_claims)):
+    """Save one of YOUR views — the same declaration shape a pack ships, owned
+    by you, private by default. Saving shares no privilege: whatever the view
+    declares, its data still flows through the caller's own role-scoped reads."""
+    for field in ("api_name", "title", "layout", "panels"):
+        if not body.get(field):
+            raise HTTPException(status_code=400, detail=f"{field} is required")
+    visibility = body.get("visibility", "private")
+    if visibility not in ("private", "shared"):
+        raise HTTPException(status_code=400,
+                            detail="visibility must be 'private' or 'shared'")
+
+    def save(conn):
+        view_registry.declare_view(
+            conn, body["api_name"], body["title"], body["layout"], body["panels"],
+            description=body.get("description"),
+            owner=claims.username, visibility=visibility)
+        return view_registry.get_view(conn, body["api_name"], claims.username)
+    return _with_conn(save)
+
+
+@app.delete("/views/{api_name}", status_code=204)
+def delete_view(api_name: str, claims: auth.Claims = Depends(current_claims)):
+    def drop(conn):
+        view_registry.delete_view(conn, api_name, claims.username)
+    _with_conn(drop)
 
 
 @app.get("/actions")
