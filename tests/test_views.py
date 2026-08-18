@@ -298,3 +298,49 @@ def test_healthcare_ships_the_volume_chart(gen):
     v = views.get_view(gen, "admission_volume")
     assert v["panels"][0]["chart"]["dimension"] == "admitted_at"
     assert v["panels"][0]["chart"]["bucket"] == "day"
+
+
+# ── the Phase 2 exit gate, as one test ───────────────────────────────────────
+def test_the_phase_2_exit_gate(charted, gen, bearer):
+    """The roadmap's sentence, verbatim: 'a hospital analyst who has never
+    seen the source builds a working ward-occupancy screen — filter, chart,
+    action button — and it obeys row-level security and the approval gate
+    without anyone writing Python.'
+
+    alice is that analyst: app_read, ward-scoped, armed with nothing but the
+    HTTP API the editor drives."""
+    from ontology_engine.generator import apply_plan, build_plan
+
+    # the deployment scoped the type; alice holds one ward
+    gen.execute("UPDATE object_type SET row_scope_column='ward' WHERE api_name='case'")
+    apply_plan(gen, build_plan(gen))
+    gen.execute("INSERT INTO row_scope_grant (username, object_type, scope_value) "
+                "VALUES ('alice','case','W1')")
+    gen.execute("UPDATE action_type SET requires_approval=true, "
+                "approver_role='approver' WHERE api_name='close_case'")
+
+    # alice BUILDS the screen — the editor's exact POST, no Python anywhere
+    r = client.post("/views", json={
+        "api_name": "my_ward", "title": "My ward", "layout": "board",
+        "panels": [{
+            "object_type": "case", "group_by": "ward",
+            "columns": ["case_no", "ward"],
+            "filters": {"ward": None},
+            "chart": {"kind": "bar", "dimension": "ward", "agg": "count"},
+            "actions": [("close_case", "Close")],
+        }]}, headers=bearer("alice"))
+    assert r.status_code == 201
+
+    # …and USES it: the rows are her ward, not the hospital
+    rows = client.get("/objects/case", headers=bearer("alice")).json()["data"]
+    assert {row["case_no"] for row in rows} == {"C1", "C2"}
+
+    # the chart is her ward too — other wards absent even as counts
+    chart = client.get("/objects/case/aggregate?group_by=ward",
+                       headers=bearer("alice")).json()["data"]
+    assert {(p["key"], p["value"]) for p in chart} == {("W1", 2)}
+
+    # and the button lands in the approval gate, mutating nothing
+    hit = client.post("/actions/close_case", json={},
+                      headers=bearer("alice")).json()["data"]
+    assert "proposal_id" in hit and "invocation_id" not in hit

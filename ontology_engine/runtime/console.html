@@ -105,10 +105,13 @@
     <div class="panel">
       <div class="row">
         <label>view <select id="viewsel"></select></label>
+        <button id="newview" class="act">New</button>
+        <button id="dupview" class="act" title="copy this view into your own editable one">Duplicate</button>
         <span class="hint" id="viewhint"></span>
       </div>
       <div class="row" id="viewfilters"></div>
     </div>
+    <div id="veditor"></div>
     <div id="viewform"></div>
     <div id="viewbody"></div>
   </section>
@@ -305,7 +308,8 @@ async function openView() {
   $('#viewhint').replaceChildren(
     `${CURRENT_VIEW.layout} · ${origin} · ${CURRENT_VIEW.description || ''} `,
     ...(CURRENT_VIEW.owner && ME && CURRENT_VIEW.owner === ME.username
-      ? [el('button', { class: 'act reject', onclick: async () => {
+      ? [el('button', { class: 'act', onclick: () => openEditor(CURRENT_VIEW) }, 'Edit'),
+         el('button', { class: 'act reject', onclick: async () => {
           try {
             await api('/views/' + CURRENT_VIEW.api_name, { method: 'DELETE' });
             say('view deleted', 'ok'); loadViews(true);
@@ -588,6 +592,142 @@ async function openActionForm(actionName, prefillRow) {
   box.scrollIntoView({ block: 'nearest' });
 }
 
+// --- the editor: a form over rows that already render ------------------------
+// Deliberately DUMB: it collects a declaration and posts it. Every rule lives
+// in the server's validator, whose one-loud-sentence errors become this form's
+// messages — so the form and the validator cannot disagree, and anything the
+// API accepts, the editor can build. Single-panel views for now; the API
+// takes more, the form does not yet.
+function edSel(id, options, value) {
+  const sel = el('select', { id }, ...options.map(([v, label]) =>
+    el('option', { value: v }, label)));
+  if (value != null) sel.value = value;
+  return sel;
+}
+
+function edChecks(prefix, items, chosen) {
+  return el('div', { class: 'row' }, ...items.map(it =>
+    el('label', { style: 'margin-right:10px' },
+      el('input', { type: 'checkbox', id: prefix + it.value,
+                    ...(chosen.has(it.value) ? { checked: true } : {}) }),
+      ' ' + it.label)));
+}
+
+async function openEditor(existing, asCopy) {
+  await loadTypes();
+  const catalogue = await actionCatalogue();
+  const def = existing || { layout: 'queue', visibility: 'private', panels: [{}] };
+  const panel = def.panels[0] || {};
+  const host = $('#veditor');
+  host.replaceChildren();
+  const box = el('div', { class: 'panel' });
+  box.append(el('div', { class: 'row' }, el('strong', {},
+    asCopy ? `duplicate of ${def.title}` : (existing ? `edit ${def.title}` : 'new view'))));
+
+  const row = (label, node) => box.append(el('div', { class: 'row' },
+    el('label', {}, label + ' ', node)));
+
+  row('title', el('input', { type: 'text', id: 'ed-title',
+                             value: asCopy ? def.title + ' (copy)' : (def.title || '') }));
+  row('layout', edSel('ed-layout', [['queue','queue'],['board','board'],
+      ['timeline','timeline'],['detail','detail']], def.layout));
+  row('visibility', edSel('ed-vis', [['private','private (only me)'],
+      ['shared','shared (everyone)']], def.visibility || 'private'));
+  row('type', edSel('ed-type', TYPES.map(t => [t.api_name, t.api_name]),
+                    panel.object_type || (TYPES[0] && TYPES[0].api_name)));
+
+  const detail = el('div', {});
+  box.append(detail);
+
+  function typeProps() {
+    const t = TYPES.find(t => t.api_name === $('#ed-type').value);
+    return t ? t.properties : [];
+  }
+
+  function redrawTypeDependent() {
+    const props = typeProps();
+    const items = props.map(p => ({ value: p.api_name,
+      label: p.api_name + (p.pii ? ' ⚠pii' : '') }));
+    const chosenCols = new Set((panel.columns || []).map(c => c.property));
+    const chosenFilters = new Set((panel.filters || []).map(f => f.property));
+    const chosenActs = new Set((panel.actions || []).map(a => a.action_api_name));
+    const timeProps = props.filter(p => p.data_type === 'date' || p.data_type === 'timestamp')
+                           .map(p => [p.api_name, p.api_name]);
+    const anyProps = [['','—'], ...props.map(p => [p.api_name, p.api_name])];
+    const chart = panel.chart || {};
+    detail.replaceChildren(
+      el('div', { class: 'row' }, el('strong', {}, 'columns')),
+      edChecks('edc-', items, chosenCols),
+      el('div', { class: 'row' }, el('strong', {}, 'filters (user-editable)')),
+      edChecks('edf-', items.filter(i => !i.label.includes('pii')), chosenFilters),
+      el('div', { class: 'row' },
+        el('label', {}, 'board lanes ', edSel('ed-groupby', anyProps, panel.group_by || '')),
+        el('label', {}, 'timeline time ', edSel('ed-time', [['','—'], ...timeProps],
+                                                panel.time_column || '')),
+        el('label', {}, 'sort by ', edSel('ed-sort', anyProps, panel.sort_by || ''))),
+      el('div', { class: 'row' }, el('strong', {}, 'chart (optional)')),
+      el('div', { class: 'row' },
+        el('label', {}, 'kind ', edSel('ed-ckind', [['','none'],['bar','bar'],['line','line']],
+                                       chart.kind || '')),
+        el('label', {}, 'dimension ', edSel('ed-cdim', anyProps, chart.dimension || '')),
+        el('label', {}, 'agg ', edSel('ed-cagg', [['count','count'],['sum','sum']],
+                                      chart.agg || 'count')),
+        el('label', {}, 'sum of ', edSel('ed-cval', anyProps, chart.value || '')),
+        el('label', {}, 'bucket ', edSel('ed-cbucket',
+            [['','—'],['day','day'],['week','week'],['month','month']], chart.bucket || ''))),
+      el('div', { class: 'row' }, el('strong', {}, 'action buttons')),
+      edChecks('eda-', Object.values(catalogue).map(a => ({ value: a.api_name,
+        label: a.api_name + (a.requires_approval ? ' (gated)' : '') })), chosenActs));
+  }
+  // The box must be IN the document before anything queries into it.
+  host.replaceChildren(box);
+  redrawTypeDependent();
+  box.querySelector('#ed-type').onchange = redrawTypeDependent;
+
+  box.append(el('div', { class: 'row' },
+    el('button', { class: 'act approve', onclick: async () => {
+      const title = $('#ed-title').value.trim();
+      if (!title) { say('give it a title', 'err'); return; }
+      const props = typeProps();
+      const picked = prefix => props.map(p => p.api_name)
+        .filter(name => { const n = $('#' + prefix + name); return n && n.checked; });
+      const p = { object_type: $('#ed-type').value, columns: picked('edc-') };
+      const filters = picked('edf-');
+      if (filters.length) p.filters = Object.fromEntries(filters.map(f => [f, null]));
+      const acts = Object.keys(await actionCatalogue())
+        .filter(name => { const n = $('#eda-' + name); return n && n.checked; });
+      if (acts.length) p.actions = acts;
+      for (const [key, field] of [['group_by','#ed-groupby'],['time_column','#ed-time'],
+                                  ['sort_by','#ed-sort']]) {
+        const v = box.querySelector(field).value;
+        if (v) p[key] = v;
+      }
+      const ckind = box.querySelector('#ed-ckind').value;
+      if (ckind) {
+        p.chart = { kind: ckind, dimension: box.querySelector('#ed-cdim').value,
+                    agg: box.querySelector('#ed-cagg').value };
+        const cval = box.querySelector('#ed-cval').value;
+        const cbucket = box.querySelector('#ed-cbucket').value;
+        if (cval) p.chart.value = cval;
+        if (cbucket) p.chart.bucket = cbucket;
+      }
+      const api_name = (existing && !asCopy) ? existing.api_name
+        : 'my_' + title.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+      try {
+        await api('/views', { method: 'POST', body: JSON.stringify({
+          api_name, title, layout: $('#ed-layout').value,
+          visibility: $('#ed-vis').value, panels: [p] }) });
+        say(`saved "${title}"`, 'ok');
+        host.replaceChildren();
+        await loadViews(true);
+        $('#viewsel').value = api_name; openView();
+      } catch (e) { say(e.message, 'err'); }   // the validator speaks; we relay
+    } }, 'Save'),
+    el('button', { class: 'act', onclick: () => host.replaceChildren() }, 'Cancel')));
+
+  box.scrollIntoView({ block: 'nearest' });
+}
+
 // --- tabs (hash-routed, so a screen can be linked to) -----------------------
 const LOADERS = { views: loadViews, objects: loadObjects, proposals: loadProposals, audit: loadAudit };
 
@@ -661,6 +801,11 @@ function showLinks(type, row) {
       } catch (e) { say(e.message, 'err'); }
     } }, `${l.api_name} → ${l.other_type}`)));
 }
+
+$('#newview').onclick = () => openEditor(null);
+$('#dupview').onclick = () => CURRENT_VIEW
+  ? openEditor(CURRENT_VIEW, true)
+  : say('open a view to duplicate first', 'err');
 
 $('#load').onclick = loadObjects;
 $('#type').onchange = loadObjects;
