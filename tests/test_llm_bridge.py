@@ -149,3 +149,29 @@ def test_run_agent_non_approval_action_is_executed_and_audited(conn):
     assert conn.execute(
         "SELECT actor FROM audit_log WHERE action_api_name='create_po' AND actor=%s", (ACTOR,)
     ).fetchone() is not None
+
+
+def test_retrieval_is_scoped_by_the_human_not_the_agent_label(gen, conn):
+    """The audit actor is 'llm:agent' by convention — which holds no row-scope
+    grant, so scoping by it shows the model an empty hospital. scope_user
+    carries the human; without it a scoped tenant fails CLOSED."""
+    from ontology_engine.generator import apply_plan, build_plan
+    from ontology_engine.llm_bridge import dispatch_tool
+
+    ot = gen.execute("INSERT INTO object_type (api_name, backing_table, row_scope_column) "
+                     "VALUES ('case','gadget','ward')  RETURNING id").fetchone()["id"]
+    for name in ("case_no", "ward"):
+        gen.execute("INSERT INTO property (object_type_id, api_name, data_type) "
+                    "VALUES (%s,%s,'text')", (ot, name))
+    apply_plan(gen, build_plan(gen))
+    gen.execute("INSERT INTO gadget (case_no, ward) VALUES ('C1','W1')")
+    gen.execute("INSERT INTO row_scope_grant (username, object_type, scope_value) "
+                "VALUES ('alice','case','W1')")
+
+    blind = dispatch_tool(conn, "app_read", "llm:agent", "query_objects",
+                          {"type": "case"})
+    assert blind["objects"] == [], "no grant for 'llm:agent' — fails closed"
+
+    seen = dispatch_tool(conn, "app_read", "llm:agent", "query_objects",
+                         {"type": "case"}, scope_user="alice")
+    assert [r["case_no"] for r in seen["objects"]] == ["C1"]

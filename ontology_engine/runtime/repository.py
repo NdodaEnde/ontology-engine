@@ -157,7 +157,8 @@ def list_types(conn):
     return list(types.values())
 
 
-def list_objects(conn, role, type_api, filters=None, limit=None, offset=0, actor=None):
+def list_objects(conn, role, type_api, filters=None, limit=None, offset=0, actor=None,
+                 order_by=None, order_desc=False):
     _require_role(role)
     filters = filters or {}
     with conn.transaction():
@@ -165,6 +166,15 @@ def list_objects(conn, role, type_api, filters=None, limit=None, offset=0, actor
         table = _object_table(cur, type_api)
         readable = _readable_columns(cur, table, role)
         allcols = _all_columns(cur, table)
+        # Declared view ordering must drive the SQL, not re-sort one fetched
+        # page in the browser — a >200-row timeline otherwise shows an
+        # arbitrary id-ordered slice presented as "the latest". Same rule as
+        # filters: order only by a column you can read.
+        if order_by is not None:
+            if order_by not in allcols:
+                raise BadRequest(f"unknown order_by column: {order_by}")
+            if order_by not in readable:
+                raise Forbidden(f"cannot order by a column you cannot read: {order_by}")
 
         for k in filters:
             if k not in allcols:
@@ -179,7 +189,12 @@ def list_objects(conn, role, type_api, filters=None, limit=None, offset=0, actor
             conds = [sql.SQL("{}::text = %s").format(sql.Identifier(k)) for k in filters]
             q = q + sql.SQL(" WHERE ") + sql.SQL(" AND ").join(conds)
             params.extend(str(v) for v in filters.values())
-        q = q + sql.SQL(" ORDER BY {} LIMIT %s OFFSET %s").format(sql.Identifier("id"))
+        if order_by is not None:
+            direction = sql.SQL("DESC") if order_desc else sql.SQL("ASC")
+            q = q + sql.SQL(" ORDER BY {} {}, {} LIMIT %s OFFSET %s").format(
+                sql.Identifier(order_by), direction, sql.Identifier("id"))
+        else:
+            q = q + sql.SQL(" ORDER BY {} LIMIT %s OFFSET %s").format(sql.Identifier("id"))
         params.extend([_clamp_limit(limit), max(0, int(offset))])
 
         _set_role(cur, role, actor)
@@ -235,12 +250,21 @@ def aggregate(conn, role, type_api, group_by, agg="count", value=None,
             conds = [sql.SQL("{}::text = %s").format(sql.Identifier(k)) for k in filters]
             q = q + sql.SQL(" WHERE ") + sql.SQL(" AND ").join(conds)
             params.extend(str(v) for v in filters.values())
-        q = q + sql.SQL(" GROUP BY 1 ORDER BY 1 LIMIT %s")
-        params.append(_clamp_limit(limit))
+        # A truncated TIME series must keep the NEWEST buckets — the shipped
+        # admission_volume chart silently showed the oldest 50 days and hid
+        # the recent fortnight. Bucketed queries window newest-first and are
+        # re-sorted ascending for the caller; categorical stays ascending.
+        # Aggregates default to MAX_LIMIT: cardinality is already bounded by
+        # the grouping, and 50 was a row-listing default, not a chart's.
+        n = _clamp_limit(limit if limit is not None else MAX_LIMIT)
+        q = q + (sql.SQL(" GROUP BY 1 ORDER BY 1 DESC LIMIT %s") if bucket
+                 else sql.SQL(" GROUP BY 1 ORDER BY 1 LIMIT %s"))
+        params.append(n)
 
         _set_role(cur, role, actor)
         cur.execute(q, params)
-        return cur.fetchall()
+        rows = cur.fetchall()
+        return list(reversed(rows)) if bucket else rows
 
 
 def get_object(conn, role, type_api, obj_id, actor=None):

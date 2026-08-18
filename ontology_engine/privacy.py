@@ -164,10 +164,18 @@ def subject_access_report(conn, type_api: str, obj_id: str, actor=None) -> dict:
     # Row scoping and a legal disclosure cannot silently mix: rows RLS hides
     # from this actor would simply be MISSING from a report presented as
     # complete — an incomplete legal disclosure wearing a complete one's
-    # clothes. So if any type is row-scoped, the answering actor must hold the
-    # universal grant on all of them, or the request is refused LOUDLY here.
+    # clothes. The guard covers exactly the types this report can traverse —
+    # the subject's own type and everything a link can reach from it — not
+    # every scoped type in the registry: scoping a telemetry table must not
+    # 403 patient subject-access requests it could never touch.
     cur = conn.cursor(row_factory=dict_row)
-    cur.execute("SELECT api_name FROM object_type WHERE row_scope_column IS NOT NULL")
+    reachable = {type_api} | {
+        l["other_type"]
+        for t_ in repo.list_types(conn) if t_["api_name"] == type_api
+        for l in t_["links"]}
+    cur.execute("SELECT api_name FROM object_type "
+                "WHERE row_scope_column IS NOT NULL AND api_name = ANY(%s)",
+                (list(reachable),))
     scoped = [r["api_name"] for r in cur.fetchall()]
     if scoped:
         cur.execute(

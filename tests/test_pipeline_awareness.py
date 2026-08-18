@@ -172,3 +172,60 @@ def test_lineage_redacts_a_personal_natural_key(two_feeds, gen, bearer):
     cleared = client.get(f"/lineage/site/{site}",
                          headers=bearer("dr.x", auth.PII_ROLE)).json()["data"]["fed_by"][0]
     assert cleared["natural_key"] == '["S1"]', "redaction, not deletion"
+
+
+def test_run_due_isolates_a_broken_feed(two_feeds, gen):
+    """One corrupt feed must not starve the cycle: sites blows up, stocks
+    still runs, and the failure is reported rather than raised."""
+    def runner(conn, source, feed):
+        if feed == "sites":
+            raise RuntimeError("corrupt csv")
+    outcome = schedule.run_due(gen, runner=runner)
+    assert [f for _, f in outcome["ran"]] == ["stocks"]
+    assert [(f, "corrupt csv" in e) for _, f, e in outcome["failed"]] == [("sites", True)]
+
+
+def test_every_feeder_of_a_table_is_a_dependency(two_feeds, gen):
+    """A full feed and a delta feed into the same table must BOTH precede the
+    feed that links against it — ordering against only the first re-creates
+    the reject storm this derivation retires."""
+    site = gen.execute("SELECT id FROM object_type WHERE api_name='site'").fetchone()["id"]
+    src = gen.execute("SELECT id FROM source_system WHERE api_name='erp'").fetchone()["id"]
+    gen.execute(
+        "INSERT INTO source_mapping (source_system_id, object_type_id, feed, "
+        "natural_key, field_map, latency_class) VALUES (%s,%s,'sites_delta',%s,%s,'daily')",
+        (src, site, json.dumps(["site_code"]), json.dumps({"Code": "site_code"})))
+    order = schedule.feed_order(gen, "erp")
+    assert order.index("stocks") > order.index("sites")
+    assert order.index("stocks") > order.index("sites_delta")
+
+
+def test_a_truncated_time_series_keeps_the_newest_buckets(two_feeds, gen, bearer):
+    """The shipped chart bug: ascending LIMIT dropped the recent fortnight.
+    A bucketed aggregate windows newest-first and returns ascending."""
+    from ontology_engine.generator import apply_plan, build_plan
+    ot = gen.execute("SELECT id FROM object_type WHERE api_name='site'").fetchone()["id"]
+    gen.execute("INSERT INTO property (object_type_id, api_name, data_type) "
+                "VALUES (%s,'seen_at','timestamp')", (ot,))
+    apply_plan(gen, build_plan(gen))
+    for day in ("2026-08-01", "2026-08-10", "2026-08-18"):
+        gen.execute("INSERT INTO widget (site_code, seen_at) VALUES (%s, %s)",
+                    (f"S-{day}", day))
+    r = client.get("/objects/site/aggregate?group_by=seen_at&bucket=day&limit=2",
+                   headers=bearer("alice")).json()["data"]
+    days = [p["key"] for p in r]
+    assert days == ["2026-08-10", "2026-08-18"], \
+        "newest two buckets, ascending — never the oldest slice"
+
+
+def test_declared_order_drives_the_sql(two_feeds, gen, bearer):
+    """order_by orders in the database (whole dataset), refuses unreadable
+    columns, and 400s unknown ones — the same rules as filters."""
+    for code in ("S9", "S2"):
+        gen.execute("INSERT INTO widget (site_code) VALUES (%s)", (code,))
+    rows = client.get("/objects/site?order_by=site_code&order_desc=true",
+                      headers=bearer("alice")).json()["data"]
+    codes = [r["site_code"] for r in rows]
+    assert codes == sorted(codes, reverse=True)
+    assert client.get("/objects/site?order_by=nope",
+                      headers=bearer("alice")).status_code == 400

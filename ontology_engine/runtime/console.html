@@ -242,7 +242,9 @@ function showLogin(message) {
   ME = null;
   renderIdentity();
   document.querySelector('nav').hidden = true;
-  for (const n of ['objects', 'proposals', 'audit']) $('#tab-' + n).hidden = true;
+  // Derived from LOADERS, never a hand-list: the hand-list missed the Views
+  // tab and left the previous user's rows visible under the login form.
+  for (const n of Object.keys(LOADERS)) $('#tab-' + n).hidden = true;
   $('#tab-login').hidden = false;
   if (message) say(message, 'err');
   $('#lu').focus();
@@ -361,18 +363,18 @@ async function renderView() {
       body.append(box);
       continue;
     }
+    // Declared order drives the SQL: the page fetched IS the top of the
+    // queue/timeline, not an arbitrary slice re-sorted in the browser.
+    const orderKey = panel.sort_by || panel.time_column;
+    if (orderKey) {
+      params.set('order_by', orderKey);
+      params.set('order_desc', panel.sort_desc ? 'true' : 'false');
+    }
     let rows;
     try { rows = await api(`/objects/${panel.object_type}?${params}`); }
     catch (e) { say(e.message, 'err'); continue; }
-    body.append(renderPanel(panel, sortRows(panel, rows)));
+    body.append(renderPanel(panel, rows));
   }
-}
-
-function sortRows(panel, rows) {
-  const key = panel.sort_by || panel.time_column;
-  if (!key) return rows;
-  const sorted = [...rows].sort((a, b) => String(a[key] ?? '').localeCompare(String(b[key] ?? '')));
-  return panel.sort_desc ? sorted.reverse() : sorted;
 }
 
 function panelTable(panel, rows) {

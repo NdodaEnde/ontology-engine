@@ -65,15 +65,20 @@ def feed_order(conn, source_api: str) -> list:
     source = load_source(conn, source_api)
     feeds = [r["feed"] for r in rows]
     table_of = {r["feed"]: r["backing_table"] for r in rows}
+    # EVERY feeder of a table is a dependency — with a full feed and a delta
+    # feed into the same table, ordering against only the first re-creates
+    # the reject storm this derivation exists to retire.
     fed_by = {}
     for feed, table in table_of.items():
-        fed_by.setdefault(table, feed)
+        fed_by.setdefault(table, set()).add(feed)
 
     depends = {}
     for feed in feeds:
         mapping = load_mapping(conn, source, feed)
-        depends[feed] = {fed_by[l.target_table] for l in mapping.links
-                         if l.target_table in fed_by and fed_by[l.target_table] != feed}
+        depends[feed] = {feeder
+                         for l in mapping.links
+                         for feeder in fed_by.get(l.target_table, ())
+                         if feeder != feed}
 
     ordered, placed = [], set()
     remaining = sorted(feeds)
@@ -133,13 +138,21 @@ def run_due(conn, source_api: str = None, runner=None) -> list:
         runner = sync
     due = due_feeds(conn, source_api)
     due_set = {(s, f) for s, f, _ in due}
-    ran = []
+    ran, failed = [], []
     for source in sorted({s for s, _, _ in due}):
         for feed in feed_order(conn, source):
-            if (source, feed) in due_set:
+            if (source, feed) not in due_set:
+                continue
+            # One broken feed must not starve the cycle: sync already records
+            # its own failed run (which keeps it due and lights feed_health),
+            # so the cron's job is to keep going — head-of-line blocking would
+            # silently stop EVERY feed behind one corrupt file, forever.
+            try:
                 runner(conn, source, feed)
                 ran.append((source, feed))
-    return ran
+            except Exception as e:                     # noqa: BLE001 — isolate feeds
+                failed.append((source, feed, str(e)))
+    return {"ran": ran, "failed": failed}
 
 
 def feed_health(conn, source_api: str = None) -> list:

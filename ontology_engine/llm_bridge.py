@@ -77,19 +77,23 @@ def tools_for(conn):
 
 
 # --- the chokepoint ----------------------------------------------------------
-def dispatch_tool(conn, role, actor, name, tool_input):
+def dispatch_tool(conn, role, actor, name, tool_input, scope_user=None):
     """Route a model tool call through the SAME core paths a human uses.
 
     Reads go through the role-scoped runtime; writes go through the action
     engine's invoke() — which applies validation and the approval gate and writes
     the audit row. There is no path here that bypasses either."""
     if name == QUERY_TOOL:
-        # actor rides along so scoped types show the model only the rows the
-        # HUMAN it acts for may see — the bridge must not widen anyone's view.
+        # Row scoping keys on the HUMAN the model acts for — and by this
+        # codebase's convention the audit actor is 'llm:<name>', which holds
+        # no row_scope_grant, so scoping by it shows the model an empty
+        # hospital and it answers 'there are no encounters' with confidence.
+        # scope_user carries the human's username; leaving it unset on a
+        # scoped tenant fails CLOSED (empty), never open.
         return {"objects": repository.list_objects(
             conn, role, tool_input["type"],
             tool_input.get("filters") or {}, tool_input.get("limit"),
-            actor=actor)}
+            actor=scope_user or actor)}
     load_action_type(conn, name)            # raises UnknownAction if not a real action
     return engine.invoke(conn, name, tool_input, actor)
 
@@ -100,7 +104,8 @@ def default_client():
 
 
 # --- agentic loop ------------------------------------------------------------
-def run_agent(conn, role, actor, user_message, *, client=None, model=DEFAULT_MODEL,
+def run_agent(conn, role, actor, user_message, *, scope_user=None,
+              client=None, model=DEFAULT_MODEL,
               system=None, max_steps=8):
     """Drive a manual agentic loop. `client` is injectable (tests pass a stub);
     defaults to the Anthropic SDK. Returns the dispatched-call transcript plus the
@@ -131,7 +136,8 @@ def run_agent(conn, role, actor, user_message, *, client=None, model=DEFAULT_MOD
         results = []
         for tu in tool_uses:
             try:
-                out = dispatch_tool(conn, role, actor, tu.name, tu.input)
+                out = dispatch_tool(conn, role, actor, tu.name, tu.input,
+                                    scope_user=scope_user)
                 results.append({"type": "tool_result", "tool_use_id": tu.id,
                                 "content": json.dumps(out, default=str)})
                 transcript.append({"tool": tu.name, "input": tu.input, "result": out})
