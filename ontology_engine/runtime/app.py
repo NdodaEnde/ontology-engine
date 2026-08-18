@@ -395,6 +395,22 @@ def list_objects(type: str, request: Request,
                                     actor=claims.username))
 
 
+@app.get("/objects/{type}/aggregate")
+def aggregate_objects(type: str, request: Request, group_by: str = Query(...),
+                      agg: str = Query("count"), value: str = Query(None),
+                      bucket: str = Query(None), limit: int = Query(None),
+                      claims: auth.Claims = Depends(current_claims)):
+    """Grouped counts/sums for declared charts, computed AS the caller — a
+    chart never counts rows its viewer may not see, and grouping by a masked
+    column is refused (per-value counts of a masked column are a disclosure).
+    Remaining query params are equality filters, like the list endpoint."""
+    reserved = {"group_by", "agg", "value", "bucket", "limit"}
+    filters = {k: v for k, v in request.query_params.items() if k not in reserved}
+    return _with_conn(lambda c: repo.aggregate(
+        c, claims.db_role, type, group_by, agg=agg, value=value,
+        filters=filters, bucket=bucket, actor=claims.username, limit=limit))
+
+
 @app.get("/objects/{type}/{obj_id}")
 def get_object(type: str, obj_id: str, claims: auth.Claims = Depends(current_claims)):
     return _with_conn(lambda c: repo.get_object(c, claims.db_role, type, obj_id, actor=claims.username))
