@@ -82,6 +82,31 @@ def passwords(conn):
 
 
 @pytest.fixture
+def dropped_update_mode_constraint(conn):
+    """Drop source_mapping's update_mode CHECK for one test, restoring EXACTLY
+    what was dropped: the definition is captured from pg_constraint before the
+    drop, never transcribed — so it cannot drift from db/fixtures.sql when a
+    fourth mode arrives, and the restore cannot quietly downgrade the schema.
+
+    A fixture rather than try/finally on purpose: teardown failures surface as
+    a separate ERROR instead of replacing the test's own result, and the
+    restore runs even when the test body is interrupted after setup. Teardown
+    deletes the rows the test poisoned BEFORE re-adding (the autouse `clean`
+    truncates them for the next test anyway), so the validating ADD never
+    trips on a value the test wrote."""
+    row = conn.execute(
+        "SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint "
+        "WHERE conrelid = 'source_mapping'::regclass "
+        "  AND conname = 'source_mapping_update_mode_ck'").fetchone()
+    assert row, "schema is not what fixtures declare — refusing to run without the constraint"
+    conn.execute("ALTER TABLE source_mapping DROP CONSTRAINT source_mapping_update_mode_ck")
+    yield
+    conn.execute("DELETE FROM source_mapping")
+    conn.execute(f"ALTER TABLE source_mapping "
+                 f"ADD CONSTRAINT source_mapping_update_mode_ck {row['def']}")
+
+
+@pytest.fixture
 def bearer(conn):
     """Auth headers for an API call.
 

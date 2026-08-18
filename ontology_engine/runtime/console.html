@@ -175,12 +175,25 @@
 
 <script>
 const $ = s => document.querySelector(s);
+// el() renders TEXT NODES ONLY, by design and loudly. Shared views put
+// user-authored strings (titles, labels) into OTHER users' browsers, and the
+// CSP (set by the app middleware and by the Caddy edge) still permits inline
+// script — so the helper refuses the two ways markup could sneak in: an
+// 'html' key throws instead of silently becoming an attribute, and href/src
+// accept only #, /, or http(s) so a data-bound javascript: URI can never
+// become a click-to-run.
+const SAFE_URL = /^(#|\/(?!\/)|https?:\/\/)/;
 const el = (t, a = {}, ...kids) => {
   const n = document.createElement(t);
   for (const [k, v] of Object.entries(a)) {
-    if (k === 'class') n.className = v; else if (k === 'html') n.innerHTML = v;
+    if (k === 'html') throw new Error("el() has no innerHTML path — pass text-node children");
+    if (k === 'class') n.className = v;
     else if (k.startsWith('on')) n.addEventListener(k.slice(2), v);
-    else n.setAttribute(k, v);
+    else {
+      if ((k === 'href' || k === 'src') && !SAFE_URL.test(String(v).trim()))
+        throw new Error(`unsafe ${k} value refused: ${v}`);
+      n.setAttribute(k, v);
+    }
   }
   for (const kid of kids.flat()) if (kid != null) n.append(kid);
   return n;

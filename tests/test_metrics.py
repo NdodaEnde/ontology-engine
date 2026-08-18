@@ -83,3 +83,12 @@ def test_the_token_wall(conn, monkeypatch):
                       headers={"Authorization": "Bearer wrong"}).status_code == 401
     ok = client.get("/metrics", headers={"Authorization": "Bearer scrape-secret-1"})
     assert ok.status_code == 200 and "oe_process_uptime_seconds" in ok.text
+
+
+def test_security_headers_travel_with_the_app(conn):
+    """The CSP must not exist only at the Caddy edge: a tenant fronted by
+    different ingress (or bare docker run) still serves the console with a
+    policy attached."""
+    r = client.get("/health")
+    assert "default-src 'self'" in r.headers["content-security-policy"]
+    assert r.headers["x-content-type-options"] == "nosniff"
