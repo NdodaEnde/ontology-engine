@@ -109,6 +109,7 @@
       </div>
       <div class="row" id="viewfilters"></div>
     </div>
+    <div id="viewform"></div>
     <div id="viewbody"></div>
   </section>
 
@@ -341,15 +342,33 @@ function panelTable(panel, rows) {
   // A declared column the role cannot read renders as MASKED, not as absent —
   // the same convention as the Objects tab: policy must look like policy.
   const cols = panel.columns;
-  return table(rows, cols.map(c => c.label),
-    r => cols.map(c => c.property in r
+  const heads = cols.map(c => c.label);
+  if (panel.actions.length) heads.push('');
+  return table(rows, heads, r => {
+    const cells = cols.map(c => c.property in r
       ? short(r[c.property])
-      : el('span', { class: 'masked' }, 'masked')));
+      : el('span', { class: 'masked' }, 'masked'));
+    if (panel.actions.length) cells.push(el('span', {},
+      ...panel.actions.map(a => el('button', { class: 'act',
+        onclick: () => openActionForm(a.action_api_name, r) }, a.label))));
+    return cells;
+  });
+}
+
+function panelActionBar(panel) {
+  // Panel-level buttons open a BLANK form — for create-shaped actions that
+  // target no existing row. Row buttons prefill from their row.
+  if (!panel.actions.length) return null;
+  return el('div', { class: 'row' }, ...panel.actions.map(a =>
+    el('button', { class: 'act', onclick: () => openActionForm(a.action_api_name) },
+       a.label)));
 }
 
 function renderPanel(panel, rows) {
   const box = el('div', { class: 'panel' });
   if (panel.title) box.append(el('div', { class: 'row' }, el('strong', {}, panel.title)));
+  const bar = panelActionBar(panel);
+  if (bar) box.append(bar);
   if (!rows.length) { box.append(el('div', { class: 'empty' }, 'nothing here')); return box; }
 
   if (CURRENT_VIEW.layout === 'board') {
@@ -384,6 +403,100 @@ function renderPanel(panel, rows) {
   // queue and timeline are ordered tables; the declaration supplied the order.
   box.append(el('div', { class: 'scroll' }, panelTable(panel, rows)));
   return box;
+}
+
+// --- Actions: the params_schema IS the form ---------------------------------
+// One catalogue fetch; each bound action renders a form generated from its
+// JSON Schema. The form also states the governance posture BEFORE the user
+// commits — "needs approval" and "executes immediately" are different promises.
+let ACTIONS = null;
+
+async function actionCatalogue() {
+  if (!ACTIONS) {
+    ACTIONS = {};
+    for (const a of await api('/actions')) ACTIONS[a.api_name] = a;
+  }
+  return ACTIONS;
+}
+
+function fieldInput(name, spec, required, prefill) {
+  const id = 'af-' + name;
+  if (Array.isArray(spec.enum)) {
+    const opts = spec.enum.map(v => el('option', { value: v }, String(v)));
+    if (!required) opts.unshift(el('option', { value: '' }, '—'));
+    const sel = el('select', { id }, ...opts);
+    if (prefill != null) sel.value = String(prefill);
+    return sel;
+  }
+  if (spec.type === 'boolean') {
+    const box = el('input', { type: 'checkbox', id });
+    if (prefill === true || prefill === 'true') box.checked = true;
+    return box;
+  }
+  const input = el('input', {
+    type: (spec.type === 'integer' || spec.type === 'number') ? 'number' : 'text',
+    id, placeholder: spec.description || '',
+  });
+  if (spec.type === 'number') input.step = 'any';
+  if (prefill != null) input.value = String(prefill);
+  return input;
+}
+
+function readField(name, spec, required) {
+  const node = $('#af-' + name);
+  if (spec.type === 'boolean') return node.checked;
+  const raw = node.value.trim();
+  if (raw === '') return undefined;                    // omitted optional
+  if (spec.type === 'integer') return parseInt(raw, 10);
+  if (spec.type === 'number') return Number(raw);
+  return raw;
+}
+
+async function openActionForm(actionName, prefillRow) {
+  const action = (await actionCatalogue())[actionName];
+  if (!action) { say(`unknown action ${actionName}`, 'err'); return; }
+  const schema = action.params_schema || {};
+  const props = schema.properties || {};
+  const required = new Set(schema.required || []);
+
+  const host = $('#viewform');
+  host.replaceChildren();
+  const box = el('div', { class: 'panel' });
+  box.append(el('div', { class: 'row' }, el('strong', {}, action.side_effect || actionName)));
+  // the promise this button makes, stated before commit
+  box.append(el('p', { class: 'hint' }, action.requires_approval
+    ? `needs approval${action.approver_role ? ' by ' + action.approver_role : ''} — submitting proposes, nothing changes yet`
+    : 'executes immediately, audited'));
+
+  for (const [name, spec] of Object.entries(props)) {
+    // Prefill by NAME MATCH against the selected row: a param called the same
+    // as a readable column takes its value, and "id" takes the row id. A
+    // convention, not magic — and everything stays editable before submit.
+    let prefill = prefillRow ? prefillRow[name] : undefined;
+    if (prefill === undefined && name === 'id' && prefillRow) prefill = prefillRow.id;
+    box.append(el('div', { class: 'row' },
+      el('label', {}, name + (required.has(name) ? ' *' : '') + ' ',
+        fieldInput(name, spec, required.has(name), prefill))));
+  }
+
+  box.append(el('div', { class: 'row' },
+    el('button', { class: 'act', onclick: async () => {
+      const params = {};
+      for (const [name, spec] of Object.entries(props)) {
+        const value = readField(name, spec, required.has(name));
+        if (value !== undefined) params[name] = value;
+      }
+      try {
+        const out = await api('/actions/' + actionName,
+                              { method: 'POST', body: JSON.stringify(params) });
+        if (out.proposal_id) say('proposed — awaiting approval in the Proposals tab', 'ok');
+        else { say('executed', 'ok'); renderView(); }
+        host.replaceChildren();
+      } catch (e) { say(e.message, 'err'); }
+    } }, action.requires_approval ? 'Propose' : 'Execute'),
+    el('button', { class: 'act', onclick: () => host.replaceChildren() }, 'Cancel')));
+  host.append(box);
+  box.scrollIntoView({ block: 'nearest' });
 }
 
 // --- tabs (hash-routed, so a screen can be linked to) -----------------------

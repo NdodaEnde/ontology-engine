@@ -26,9 +26,13 @@ def registry(gen):
                              ("ward", "text", False), ("diagnosis", "text", True)):
         gen.execute("INSERT INTO property (object_type_id, api_name, data_type, pii_flag) "
                     "VALUES (%s,%s,%s,%s)", (ot, name, dtype, pii))
+    # DO UPDATE, not DO NOTHING: an action row named the same in another test
+    # file must not hand this fixture a stale governance posture.
     gen.execute("INSERT INTO action_type (api_name, params_schema, function_ref, "
                 "requires_approval, side_effect) VALUES ('close_case','{}','close_case',"
-                "false,'test') ON CONFLICT (api_name) DO NOTHING")
+                "false,'test') ON CONFLICT (api_name) DO UPDATE SET "
+                "requires_approval=false, approver_role=NULL, "
+                "params_schema=EXCLUDED.params_schema")
     return gen
 
 
@@ -114,3 +118,33 @@ def test_healthcare_pack_ships_its_screens(gen):
     # the POPIA posture, visible: nothing on either screen is personal
     for view in (admissions, board):
         assert all(not c["pii"] for p in view["panels"] for c in p["columns"])
+
+
+def test_a_bound_actions_button_path_end_to_end(registry, gen, bearer):
+    """2b minus the browser: the console renders a button from view_action,
+    generates the form from /actions' params_schema, and POSTs. Prove the
+    server side of that path — the catalogue carries the schema and posture
+    the form is generated from, and the POST lands in the approval gate."""
+    gen.execute("UPDATE action_type SET requires_approval = true, "
+                "approver_role = 'approver', params_schema = %s "
+                "WHERE api_name = 'close_case'",
+                ('{"type":"object","properties":{"case_no":{"type":"string"}},'
+                 '"required":["case_no"],"additionalProperties":false}',))
+    views.declare_view(gen, "cases", "Open cases", "queue", [dict(PANEL)])
+
+    # the definition names the binding…
+    v = client.get("/views/cases", headers=bearer("alice")).json()["data"]
+    assert v["panels"][0]["actions"][0]["action_api_name"] == "close_case"
+
+    # …the catalogue carries what the form is generated FROM…
+    catalogue = {a["api_name"]: a for a in
+                 client.get("/actions", headers=bearer("alice")).json()["data"]}
+    assert catalogue["close_case"]["params_schema"]["required"] == ["case_no"]
+    assert catalogue["close_case"]["requires_approval"] is True
+
+    # …and the button's POST lands in the gate, mutating nothing yet.
+    r = client.post("/actions/close_case", json={"case_no": "C9"},
+                    headers=bearer("alice"))
+    assert r.status_code == 202
+    assert "proposal_id" in r.json()["data"]
+    assert "invocation_id" not in r.json()["data"]

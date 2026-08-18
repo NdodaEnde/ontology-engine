@@ -270,10 +270,15 @@ shipping two screens on load: `admissions` (timeline) and `service_board`
 console learns to render any declared view generically. A pack then ships screens
 exactly the way it already ships object types.
 
-**2b — Generated detail and action surfaces.** Detail views, link-traversal
-panels, and action forms generated from the action's `params_schema`. The schema
-is already JSON Schema, so the form is nearly free — this is the single highest
-leverage item in the phase.
+**2b — Generated detail and action surfaces.** *(Action surfaces BUILT
+2026-08-18: forms generated in the console from the catalogue's
+`params_schema` — enum→select, boolean→checkbox, required marked; the
+governance posture stated BEFORE commit ("needs approval by X — submitting
+proposes, nothing changes yet" vs "executes immediately, audited"); panel-level
+buttons open blank forms for create-shaped actions, row buttons prefill by
+name-match; the POST branches on proposal_id/invocation_id. Remaining in 2b:
+link-traversal panels inside declared views — the Objects tab has traversal,
+declared detail views do not yet.)*
 
 **2c — Saved views and visibility.** Users save their own views; view visibility
 is role-scoped and inherits RLS rather than reimplementing it.
