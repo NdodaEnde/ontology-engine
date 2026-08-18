@@ -4,8 +4,35 @@
 # Caddy obtains and renews Let's Encrypt certificates automatically, provided
 # OE_DOMAIN resolves to this machine and ports 80 and 443 are reachable.
 
+# rate_limit is a third-party directive, so Caddy must be told where it sits
+# in the middleware chain — without this line the file refuses to load even
+# with the module compiled in.
+{
+	order rate_limit before basicauth
+}
+
 {$OE_DOMAIN} {
 	encode zstd gzip
+
+	# Operational surfaces never leave the machine. Prometheus scrapes over the
+	# compose network; from the internet these paths do not exist.
+	@internal path /metrics
+	respond @internal 404
+
+	# The auth endpoints are the ones worth brute-forcing, so they get an edge
+	# limit the in-process throttle backstops (that one is per-replica; this one
+	# is per-client-IP at the only door). Caddy's rate_limit ships in the
+	# caddy-ratelimit module — deploy.sh builds the image with it; if the module
+	# is absent Caddy refuses to start, which is the right failure: silently
+	# unprotected is not a fallback.
+	@auth path /auth/token /auth/password-reset/*
+	rate_limit @auth {
+		zone auth_zone {
+			key {remote_host}
+			events 30
+			window 5m
+		}
+	}
 
 	# The API is not published to the host; this is the only way in.
 	reverse_proxy api:8000

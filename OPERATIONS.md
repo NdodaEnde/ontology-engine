@@ -112,6 +112,39 @@ harder to reason about than a fleet stopped at a known tenant.
 Take a backup before any migration whose plan contains a `destructive` or
 `needs_backfill` change.
 
+## The control plane
+
+One named tool for tenant operations — `scripts/oe_admin.py`. It wraps the
+provisioning, fleet-migration, credential and row-scope machinery the test
+suite already exercises; state lives in the tenant databases, never in the
+tool.
+
+```bash
+# migrations: dry-run is the DEFAULT; nothing applies without --apply
+python scripts/oe_admin.py migrate --url $TENANT_DSN
+python scripts/oe_admin.py migrate-fleet --targets tenants.txt --apply
+
+# people: authority in one place, consequences stated
+python scripts/oe_admin.py show-user     --url $TENANT_DSN --user alice
+python scripts/oe_admin.py set-password  --url $TENANT_DSN --user alice
+python scripts/oe_admin.py grant-scope   --url $TENANT_DSN --user alice --type encounter --value W1
+python scripts/oe_admin.py disable-user  --url $TENANT_DSN --user alice
+```
+
+## Metrics and alerting
+
+`GET /metrics` — Prometheus text format, no client library. Per-replica and
+in-memory (like the throttle): scrape every replica and sum. Request counts
+and latency histograms by ROUTE TEMPLATE (never raw paths — cardinality is the
+failure mode), login outcomes, pool gauges, uptime.
+
+Two walls: the endpoint requires `Authorization: Bearer $OE_METRICS_TOKEN`
+when set (production warns when unset), and the Caddyfile answers 404 for
+`/metrics` from the internet — scrape over the compose network.
+
+Alert on: the process not answering `/health` (up), 5xx rate, request p99,
+`oe_db_pool_waiting` sustained above zero, and login failure bursts.
+
 ## Backup and restore
 
 Per-tenant, because tenancy is per-database.
@@ -140,6 +173,18 @@ you attempt should never be during an incident.
 Retention is a POPIA question as much as an operational one: backups contain
 patient data and are subject to the same retention policy as the live database.
 A subject-access or deletion request that ignores backups is not complete.
+
+## The restore drill
+
+`deploy/restore_drill.sh <admin-url> <db> [dump-file]` — dump (or take an
+existing dump: that is how you prove last night's cron file), restore into a
+scratch database with `--exit-on-error`, diff per-table row counts against the
+source, drop the scratch. Exit 0 means the backup is real. Run it on a
+schedule, not during an incident. Rehearsed 2026-08-18 against a provisioned
+tenant: 22 tables, counts identical.
+
+Note it refuses Supabase's own `postgres` database (realtime internals do not
+restore cleanly) — drill TENANT databases, which is what you would restore.
 
 ## Incident triage
 
@@ -179,11 +224,6 @@ Honest list; none of it is hidden behind a "TODO" in code.
   dedicated app user, create it `WITH BYPASSRLS`, or every gated action fails
   at its first `SELECT ... FOR UPDATE`.
 
-- **No rate limiting at the edge.** The in-process throttle is per-replica and
-  therefore defence in depth only. A distributed attack needs a real edge
-  limiter in front.
-- **No metrics endpoint.** `/health/detail` is the only telemetry; there is no
-  Prometheus surface yet.
 - **No password reset or rotation flow**, and no password-strength rule.
 - **No refresh tokens** — a 12h token expires and the user logs in again.
 - **Backups are automated only once the cron entry is installed** — deploy/backup.sh

@@ -17,7 +17,9 @@ for required in OE_DOMAIN POSTGRES_PASSWORD OE_TENANT_DB OE_JWT_SECRET OE_PACKS;
 done
 
 echo "→ pulling images"
-docker compose pull --quiet postgres caddy
+docker compose pull --quiet postgres
+echo "→ building caddy (with the rate-limit module)"
+docker compose build --quiet caddy
 [ -n "${OE_IMAGE:-}" ] && docker compose pull --quiet api 2>/dev/null || true
 
 echo "→ starting postgres"
