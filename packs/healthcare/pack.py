@@ -196,6 +196,35 @@ def load(conn):
         "function_ref=EXCLUDED.function_ref, pii_params=EXCLUDED.pii_params",
         (json.dumps(PRESCRIBE_PARAMS_SCHEMA), json.dumps(PRESCRIBE_PII_PARAMS)))
 
+    # ── the pack ships its screens ───────────────────────────────────────────
+    # Declared exactly like object types: rows, validated at load. A hospital
+    # opens the console on day one and these render — nobody builds an app
+    # first. Note what is ABSENT: nothing identifying. Both screens work
+    # entirely on operational columns, so an app_read analyst uses them without
+    # ever seeing who any of it was — the same POPIA posture as the occupancy
+    # model, now visible on a screen.
+    from ontology_engine.views import declare_view
+    declare_view(
+        conn, "admissions", "Admissions", "timeline", pack_id="healthcare",
+        description="Every encounter as it happened — the ADT stream, readable.",
+        panels=[{
+            "object_type": "encounter",
+            "time_column": "admitted_at", "sort_by": "admitted_at",
+            "columns": ["encounter_number", "admitted_at", "discharged_at",
+                        ("patient_class", "class"), "admission_type", "discipline"],
+            "filters": {"discipline": None, "patient_class": None},
+        }])
+    declare_view(
+        conn, "service_board", "Service board", "board", pack_id="healthcare",
+        description="Encounters laned by service line.",
+        panels=[{
+            "object_type": "encounter", "group_by": "discipline",
+            "sort_by": "admitted_at",
+            "columns": ["encounter_number", ("admitted_at", "admitted"),
+                        ("patient_class", "class")],
+            "filters": {"patient_class": None},
+        }])
+
 
 def install_adt_source(conn, api_name, config, *, adapter="hl7v2"):
     """Declare an ADT feed for this deployment.

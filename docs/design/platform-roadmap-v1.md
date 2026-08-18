@@ -255,15 +255,30 @@ which is a better demo and a shorter time-to-value, on the axis we already win.
 
 It also shrinks 2e from a canvas engine to a form that configures four layouts.
 
-**2a — Views as registry rows.** `view_type`, `panel`, `column_set`, `filter_def`,
+> **Sequencing note, 2026-08-18:** this phase was gated on the first pilot
+> signature; the founder directed it to begin ahead of one, with the Block A
+> external items (hosting, POPIA sign-off, security review) deferred and
+> tracked in OUTSTANDING.md. Recorded so the change of plan is a decision with
+> a date, not a drift.
+
+**2a — Views as registry rows.** *(BUILT 2026-08-18 — `view_type` + panel/
+column/filter/action tables, declare-time validation, `/views` endpoints, the
+console rendering all four layouts generically, and the healthcare pack
+shipping two screens on load: `admissions` (timeline) and `service_board`
+(board), both PII-free by construction.)* `view_type`, `panel`, `column_set`, `filter_def`,
 `action_binding`, with `view_type.layout` constrained to the four above. The
 console learns to render any declared view generically. A pack then ships screens
 exactly the way it already ships object types.
 
-**2b — Generated detail and action surfaces.** Detail views, link-traversal
-panels, and action forms generated from the action's `params_schema`. The schema
-is already JSON Schema, so the form is nearly free — this is the single highest
-leverage item in the phase.
+**2b — Generated detail and action surfaces.** *(Action surfaces BUILT
+2026-08-18: forms generated in the console from the catalogue's
+`params_schema` — enum→select, boolean→checkbox, required marked; the
+governance posture stated BEFORE commit ("needs approval by X — submitting
+proposes, nothing changes yet" vs "executes immediately, audited"); panel-level
+buttons open blank forms for create-shaped actions, row buttons prefill by
+name-match; the POST branches on proposal_id/invocation_id. Remaining in 2b:
+link-traversal panels inside declared views — the Objects tab has traversal,
+declared detail views do not yet.)*
 
 **2c — Saved views and visibility.** Users save their own views; view visibility
 is role-scoped and inherits RLS rather than reimplementing it.

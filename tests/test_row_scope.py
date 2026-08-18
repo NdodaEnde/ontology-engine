@@ -159,11 +159,14 @@ def test_the_engine_still_mutates_scoped_rows(wards, conn):
     from ontology_engine import engine
     from ontology_engine.functions import Mutation, register_function
 
+    # This test's whole point is the ENGINE path, so the action must be
+    # ungated regardless of what any other test left on the shared name.
     conn.execute(
         "INSERT INTO action_type (api_name, params_schema, function_ref, "
         "requires_approval, side_effect) VALUES ('close_case', "
         "'{\"type\":\"object\"}', 'close_case', false, 'test') "
-        "ON CONFLICT (api_name) DO NOTHING")
+        "ON CONFLICT (api_name) DO UPDATE SET requires_approval=false, "
+        "approver_role=NULL, params_schema=EXCLUDED.params_schema")
 
     @register_function("close_case")
     class CloseCase:
