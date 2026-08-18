@@ -300,12 +300,19 @@ Console draws inline-SVG bars/lines on its own theme tokens; the healthcare
 pack ships `admission_volume` — admissions per day, "the shape your averages
 hide".)*
 
-**2e — The visual editor.** *Now* build the thing that writes those rows. This is
-our answer to Workshop, and it is deliberately smaller than Workshop: a form that
-picks a layout, binds panels to object types, and wires action buttons. It is
-tractable at this point precisely because it creates nothing new — it edits
-declarations that already render, already obey RLS, and already pass through the
-approval gate.
+**2e — The visual editor.** *(BUILT 2026-08-18 — and it needed ZERO server
+code, which is the whole thesis proven: New / Edit / Duplicate in the console
+drive a form over layout, type, columns (pii marked), filters, board lanes,
+timeline time, chart spec and action bindings (gated ones labelled), and its
+"brain" is the server's validator — the one-loud-sentence errors ARE the form's
+messages, so form and validator cannot disagree, and anything the API accepts
+the editor can build. Single-panel per view for now; the API takes more.)*
+
+**The exit gate passed 2026-08-18** — as a test, verbatim
+(`test_the_phase_2_exit_gate`): an app_read, ward-scoped analyst builds a board
+with filter, chart and gated action through nothing but the editor's HTTP calls;
+her rows are her ward, her chart omits other wards even as counts, and her
+button lands in the approval gate having mutated nothing.
 
 **A dependency worth stating before anyone sells a "command centre."** Phase 2
 gives you the screen; **Phase 3f gives you the freshness**. A bed board fed by a
