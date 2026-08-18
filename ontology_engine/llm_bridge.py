@@ -84,9 +84,12 @@ def dispatch_tool(conn, role, actor, name, tool_input):
     engine's invoke() — which applies validation and the approval gate and writes
     the audit row. There is no path here that bypasses either."""
     if name == QUERY_TOOL:
+        # actor rides along so scoped types show the model only the rows the
+        # HUMAN it acts for may see — the bridge must not widen anyone's view.
         return {"objects": repository.list_objects(
             conn, role, tool_input["type"],
-            tool_input.get("filters") or {}, tool_input.get("limit"))}
+            tool_input.get("filters") or {}, tool_input.get("limit"),
+            actor=actor)}
     load_action_type(conn, name)            # raises UnknownAction if not a real action
     return engine.invoke(conn, name, tool_input, actor)
 

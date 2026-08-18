@@ -46,7 +46,7 @@ def clean(schema):
     """Reset mutable data and reseed users/roles before each test."""
     with psycopg.connect(DB_URL, autocommit=True) as c:
         c.execute("TRUNCATE purchase_order, delivery, proposal, audit_log CASCADE")
-        c.execute("TRUNCATE app_user, user_role CASCADE")
+        c.execute("TRUNCATE app_user, user_role, row_scope_grant CASCADE")
         # Governance posture is mutable state too — a test that tightens an
         # action's proposer_role must not leak that into the next test.
         c.execute("UPDATE action_type SET proposer_role = NULL")

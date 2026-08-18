@@ -148,7 +148,7 @@ def _all_pages(fetch_page) -> list:
         offset += MAX_LIMIT
 
 
-def subject_access_report(conn, type_api: str, obj_id: str) -> dict:
+def subject_access_report(conn, type_api: str, obj_id: str, actor=None) -> dict:
     """Everything held about one data subject: the record, every object linked
     to it through ANY declared link — every shape, both directions — and every
     change ever made to any of it.
@@ -161,7 +161,27 @@ def subject_access_report(conn, type_api: str, obj_id: str) -> dict:
     from .auth import PII_DB_ROLE
     from .runtime import repository as repo
 
-    subject = repo.get_object(conn, PII_DB_ROLE, type_api, obj_id)
+    # Row scoping and a legal disclosure cannot silently mix: rows RLS hides
+    # from this actor would simply be MISSING from a report presented as
+    # complete — an incomplete legal disclosure wearing a complete one's
+    # clothes. So if any type is row-scoped, the answering actor must hold the
+    # universal grant on all of them, or the request is refused LOUDLY here.
+    cur = conn.cursor(row_factory=dict_row)
+    cur.execute("SELECT api_name FROM object_type WHERE row_scope_column IS NOT NULL")
+    scoped = [r["api_name"] for r in cur.fetchall()]
+    if scoped:
+        cur.execute(
+            "SELECT object_type FROM row_scope_grant "
+            "WHERE username = %s AND scope_value = '*'", (str(actor or ""),))
+        universal = {r["object_type"] for r in cur.fetchall()}
+        blocked = sorted(set(scoped) - universal)
+        if blocked:
+            raise repo.Forbidden(
+                f"subject access must be answered by an actor holding the '*' "
+                f"row-scope grant on every scoped type; {actor!r} lacks it on: "
+                f"{', '.join(blocked)}")
+
+    subject = repo.get_object(conn, PII_DB_ROLE, type_api, obj_id, actor=actor)
 
     # Every link that touches this type, both directions, all three shapes —
     # the same enumeration the console uses to render traversals.
@@ -171,7 +191,8 @@ def subject_access_report(conn, type_api: str, obj_id: str) -> dict:
     related, targets = {}, [(type_api, str(obj_id))]
     for link in my_links:
         rows = _all_pages(lambda limit, offset, _l=link: repo.traverse_link(
-            conn, PII_DB_ROLE, type_api, obj_id, _l["api_name"], limit, offset))
+            conn, PII_DB_ROLE, type_api, obj_id, _l["api_name"], limit, offset,
+            actor=actor))
         if rows:
             related[link["api_name"]] = {
                 "type": link["other_type"], "direction": link["direction"],

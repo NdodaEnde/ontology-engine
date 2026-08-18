@@ -403,6 +403,26 @@ GRANT SELECT ON audit_log, proposal TO app_pii;
 --   3 optional           absence narrows context and nothing else
 -- Default 1 is deliberately the strict end: an undeclared object type is treated
 -- as required rather than silently optional.
+-- row_scope_column: when set, rows of this type are visible to an app-role
+-- caller only where this column's value is covered by a row_scope_grant for
+-- the ACTING USER (set per-transaction as the app.actor GUC). NULL = the type
+-- is unscoped and every intra-client caller sees every row, as before. This is
+-- a DEPLOYMENT decision, not pack truth — a pack must not force every client
+-- to scope a type.
+ALTER TABLE object_type ADD COLUMN IF NOT EXISTS row_scope_column text;
+
+-- Who may see which rows. scope_value matches row_scope_column::text; '*'
+-- grants every row of the type. No grant = no rows: scoping fails CLOSED.
+CREATE TABLE IF NOT EXISTS row_scope_grant (
+    username    text NOT NULL,
+    object_type text NOT NULL,   -- object_type.api_name (soft ref, like user_role)
+    scope_value text NOT NULL,
+    PRIMARY KEY (username, object_type, scope_value)
+);
+-- Policies evaluate as the app role, so the app roles must be able to read
+-- the grants that admit them.
+GRANT SELECT ON row_scope_grant TO app_read, app_pii;
+
 ALTER TABLE object_type ADD COLUMN IF NOT EXISTS source_tier smallint NOT NULL DEFAULT 1;
 DO $$ BEGIN
     ALTER TABLE object_type ADD CONSTRAINT object_type_source_tier_ck

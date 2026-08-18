@@ -300,12 +300,13 @@ def list_objects(type: str, request: Request,
                  limit: int = Query(default=None), offset: int = Query(default=0)):
     filters = {k: v for k, v in request.query_params.items() if k not in ("limit", "offset")}
     return _with_conn(
-        lambda c: repo.list_objects(c, claims.db_role, type, filters, limit, offset))
+        lambda c: repo.list_objects(c, claims.db_role, type, filters, limit, offset,
+                                    actor=claims.username))
 
 
 @app.get("/objects/{type}/{obj_id}")
 def get_object(type: str, obj_id: str, claims: auth.Claims = Depends(current_claims)):
-    return _with_conn(lambda c: repo.get_object(c, claims.db_role, type, obj_id))
+    return _with_conn(lambda c: repo.get_object(c, claims.db_role, type, obj_id, actor=claims.username))
 
 
 @app.get("/objects/{type}/{obj_id}/links/{lt}")
@@ -313,7 +314,8 @@ def traverse(type: str, obj_id: str, lt: str,
              claims: auth.Claims = Depends(current_claims),
              limit: int = Query(default=None), offset: int = Query(default=0)):
     return _with_conn(
-        lambda c: repo.traverse_link(c, claims.db_role, type, obj_id, lt, limit, offset))
+        lambda c: repo.traverse_link(c, claims.db_role, type, obj_id, lt, limit, offset,
+                                     actor=claims.username))
 
 
 # ── writes: actions ──────────────────────────────────────────────────────────
@@ -420,7 +422,8 @@ def subject_access(type: str, obj_id: str,
             status_code=403,
             detail=f"answering a subject access request requires the "
                    f"{auth.PII_ROLE!r} role")
-    return _with_conn(lambda c: privacy.subject_access_report(c, type, obj_id))
+    return _with_conn(lambda c: privacy.subject_access_report(c, type, obj_id,
+                                                              actor=claims.username))
 
 
 # ── operations ───────────────────────────────────────────────────────────────

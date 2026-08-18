@@ -192,9 +192,12 @@ attention than any feature.
    (non-personal mapping, or an explicit `reject_keep` — refused at load if it
    names a personal field). Reasons and personal natural keys covered too.
    Nothing raw is stored, so there is nothing to purge.
-3. **Row-level RLS.** Today RLS is intra-client role plus PII column masking. Add
-   per-actor and per-site row scoping so a ward manager sees their ward, enforced
-   by the database rather than a `WHERE` clause in the API.
+3. ~~**Row-level RLS.**~~ **Built 2026-08-18.** `object_type.row_scope_column`
+   + `row_scope_grant`, enforced by generated policies keyed on the
+   transaction-local `app.actor`. Fails closed (no actor / no grant / bad
+   declaration all yield nothing), orthogonal to PII clearance, flipped by an
+   ordinary generator re-run — and subject access refuses to be quietly
+   incomplete under it.
 4. **Auth completeness.** Refresh tokens, password rotation and strength policy,
    self-service reset. `auth.set_password()` exists; no flow around it does.
 5. **POPIA legal sign-off** on deletion (s24) versus the append-only audit log.

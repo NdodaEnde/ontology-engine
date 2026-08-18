@@ -21,8 +21,13 @@ ROLE_PII = "app_pii"     # PII-cleared role
 ROLES = (ROLE_READ, ROLE_PII)
 
 
-def policy_name(table: str) -> str:
-    return f"{table}_read"
+def policy_name(table: str, scoped: bool = False) -> str:
+    """The policy's NAME carries its version: `_read` admits every row to the
+    app roles, `_read_scoped` admits only rows the acting user holds a
+    row_scope_grant for. Introspection then needs only pg_policies' names to
+    know whether the live policy matches the declaration — no parsing of USING
+    expressions."""
+    return f"{table}_read_scoped" if scoped else f"{table}_read"
 
 
 def desired_grants(tdef) -> dict:
@@ -40,10 +45,24 @@ def _enable_change(table) -> Change:
                   "enable + force row level security", {})
 
 
-def _policy_change(table) -> Change:
-    return Change("create_policy", table, Risk.SAFE,
+def _policy_change(tdef) -> Change:
+    if tdef.scope_column:
+        return Change("create_policy", tdef.name, Risk.SAFE,
+                      f"row read policy scoped by {tdef.scope_column} "
+                      "(fail closed: no grant, no rows)",
+                      {"policy": policy_name(tdef.name, scoped=True),
+                       "roles": list(ROLES),
+                       "scope_object_type": tdef.api_name,
+                       "scope_column": tdef.scope_column})
+    return Change("create_policy", tdef.name, Risk.SAFE,
                   "intra-client row read policy for app roles",
-                  {"policy": policy_name(table), "roles": list(ROLES)})
+                  {"policy": policy_name(tdef.name), "roles": list(ROLES)})
+
+
+def _drop_policy_change(table, name) -> Change:
+    return Change("drop_policy", table, Risk.SAFE,
+                  "replace read policy (scope declaration changed)",
+                  {"policy": name})
 
 
 def _grant_change(table, role, cols) -> Change:
@@ -61,7 +80,7 @@ def _revoke_change(table, role, cols) -> Change:
 def changes_for_new_table(tdef) -> list:
     """A freshly-created table needs the full RLS set (no introspection — it
     doesn't physically exist yet during planning)."""
-    out = [_enable_change(tdef.name), _policy_change(tdef.name)]
+    out = [_enable_change(tdef.name), _policy_change(tdef)]
     for role, cols in desired_grants(tdef).items():
         if cols:
             out.append(_grant_change(tdef.name, role, cols))
@@ -81,13 +100,15 @@ def _rls_forced(conn, table) -> bool:
     return bool(row) and row[0] and row[1]
 
 
-def _policy_exists(conn, table) -> bool:
+def _existing_policies(conn, table) -> set:
+    """Which of this table's OWN policy names exist (either version)."""
     cur = conn.cursor(row_factory=tuple_row)
     cur.execute(
-        "SELECT 1 FROM pg_policies WHERE schemaname='public' AND tablename=%s AND policyname=%s",
-        (table, policy_name(table)),
+        "SELECT policyname FROM pg_policies "
+        "WHERE schemaname='public' AND tablename=%s AND policyname = ANY(%s)",
+        (table, [policy_name(table), policy_name(table, scoped=True)]),
     )
-    return cur.fetchone() is not None
+    return {row[0] for row in cur.fetchall()}
 
 
 def _granted_cols(conn, role, table) -> set:
@@ -107,8 +128,15 @@ def changes_for_existing_table(conn, tdef) -> list:
     out = []
     if not _rls_forced(conn, tdef.name):
         out.append(_enable_change(tdef.name))
-    if not _policy_exists(conn, tdef.name):
-        out.append(_policy_change(tdef.name))
+    # Declarative policy reconciliation: the wrong-version policy is dropped
+    # and the declared one created, so flipping row_scope_column on or off is
+    # an ordinary re-run of the generator, not a manual migration.
+    want = policy_name(tdef.name, scoped=bool(tdef.scope_column))
+    have = _existing_policies(conn, tdef.name)
+    for stale in have - {want}:
+        out.append(_drop_policy_change(tdef.name, stale))
+    if want not in have:
+        out.append(_policy_change(tdef))
 
     desired = desired_grants(tdef)
     desired_cols = set(tdef.columns)

@@ -46,6 +46,7 @@ the guarantee, not demonstrate the happy path.
 | A new ingest adapter needs no pipeline change | `test_ingest_hl7v2.py` |
 | Masking holds on the audit and approval paths, not just the object path | `test_privacy.py` |
 | Governance redaction is enforced by the database — it survives a Python layer that forgot | `test_db_redaction.py` |
+| Row scoping fails closed — no actor, no grant, or a bad declaration all yield nothing | `test_row_scope.py` |
 
 ## Two rules that shape everything
 

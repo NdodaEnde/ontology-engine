@@ -81,7 +81,15 @@ def _link(cur, lt_api):
     return r
 
 
-def _set_role(cur, role):
+def _set_role(cur, role, actor=None):
+    """Adopt the caller's identity for this transaction: the ROLE decides
+    columns (PII masking) and the app.actor GUC decides ROWS on scoped types —
+    a table whose object_type declares row_scope_column admits only rows the
+    acting user holds a row_scope_grant for. set_config(..., true) is
+    transaction-local, so the pooled connection returns with no identity, and
+    an actor left unset fails CLOSED on scoped types (NULL matches no grant)."""
+    if actor is not None:
+        cur.execute("SELECT set_config('app.actor', %s, true)", (str(actor),))
     cur.execute(sql.SQL("SET LOCAL ROLE {}").format(sql.Identifier(role)))
 
 
@@ -149,7 +157,7 @@ def list_types(conn):
     return list(types.values())
 
 
-def list_objects(conn, role, type_api, filters=None, limit=None, offset=0):
+def list_objects(conn, role, type_api, filters=None, limit=None, offset=0, actor=None):
     _require_role(role)
     filters = filters or {}
     with conn.transaction():
@@ -174,12 +182,12 @@ def list_objects(conn, role, type_api, filters=None, limit=None, offset=0):
         q = q + sql.SQL(" ORDER BY {} LIMIT %s OFFSET %s").format(sql.Identifier("id"))
         params.extend([_clamp_limit(limit), max(0, int(offset))])
 
-        _set_role(cur, role)
+        _set_role(cur, role, actor)
         cur.execute(q, params)
         return cur.fetchall()
 
 
-def get_object(conn, role, type_api, obj_id):
+def get_object(conn, role, type_api, obj_id, actor=None):
     _require_role(role)
     with conn.transaction():
         cur = conn.cursor(row_factory=dict_row)
@@ -187,7 +195,7 @@ def get_object(conn, role, type_api, obj_id):
         readable = _readable_columns(cur, table, role)
         q = sql.SQL("SELECT {cols} FROM {tbl} WHERE {id}::text = %s").format(
             cols=_cols_sql(readable), tbl=sql.Identifier(table), id=sql.Identifier("id"))
-        _set_role(cur, role)
+        _set_role(cur, role, actor)
         cur.execute(q, (str(obj_id),))
         row = cur.fetchone()
         if not row:
@@ -226,7 +234,7 @@ def _traversal(link, direction, obj_id):
     raise BadRequest(f"unsupported link mechanism: {mech}")
 
 
-def traverse_link(conn, role, type_api, obj_id, lt_api, limit=None, offset=0):
+def traverse_link(conn, role, type_api, obj_id, lt_api, limit=None, offset=0, actor=None):
     _require_role(role)
     with conn.transaction():
         cur = conn.cursor(row_factory=dict_row)
@@ -245,6 +253,6 @@ def traverse_link(conn, role, type_api, obj_id, lt_api, limit=None, offset=0):
              + where
              + sql.SQL(" ORDER BY {} LIMIT %s OFFSET %s").format(sql.Identifier("id")))
 
-        _set_role(cur, role)
+        _set_role(cur, role, actor)
         cur.execute(q, [param, _clamp_limit(limit), max(0, int(offset))])
         return cur.fetchall()

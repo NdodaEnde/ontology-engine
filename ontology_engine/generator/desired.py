@@ -24,6 +24,7 @@ adding one is a SAFE change even on a populated table.
 
 from psycopg.rows import dict_row
 
+from .errors import InvalidScopeColumn
 from .model import PG_TYPE, ColumnDef, JoinTable, TableDef
 
 ID_COLUMN = ColumnDef(name="id", pg_type="uuid", required=True, indexed=False)
@@ -79,10 +80,11 @@ def desired_tables(conn) -> dict:
     columns that live on the table (so they are covered by drop-detection and
     RLS just like any other column)."""
     cur = conn.cursor(row_factory=dict_row)
-    cur.execute("SELECT id, api_name, backing_table FROM object_type")
+    cur.execute("SELECT id, api_name, backing_table, row_scope_column FROM object_type")
     tables = {}
     for ot in cur.fetchall():
-        t = TableDef(name=ot["backing_table"], api_name=ot["api_name"])
+        t = TableDef(name=ot["backing_table"], api_name=ot["api_name"],
+                     scope_column=ot["row_scope_column"])
         t.columns[ID_COLUMN.name] = ID_COLUMN
         tables[ot["backing_table"]] = (ot["id"], t)
 
@@ -112,4 +114,14 @@ def desired_tables(conn) -> dict:
         table, col = _fk_column_for(link)
         if table in out:
             out[table].columns[col.name] = col
+
+    # Validate scope declarations against the FULL column set (properties and
+    # link FKs alike), so "scope encounters by ward_id" is legal and a typo is
+    # one clear sentence at planning time rather than a broken policy at apply.
+    for t in out.values():
+        if t.scope_column and t.scope_column not in t.columns:
+            raise InvalidScopeColumn(
+                f"object_type {t.api_name!r} declares row_scope_column "
+                f"{t.scope_column!r}, which is not a property or link column "
+                f"of {t.name!r}")
     return out

@@ -171,6 +171,13 @@ and GP-network pilots. Deployment decision: **hosted by us in af-south-1**.
 - Finer RLS row-level scoping (per-actor row filters; today RLS is intra-client + PII column masking).
 
 ### Known gaps worth stating plainly
+- **The engine's connection must bypass RLS (found 2026-08-18).** Generated
+  tables FORCE row security and their only policies are FOR SELECT TO the app
+  roles — so the engine's own reads/locks/writes work because the local
+  connection user (postgres) is superuser. A hardened deployment whose app user
+  is NOT superuser must create it WITH BYPASSRLS, or every action fails at the
+  first `SELECT ... FOR UPDATE`. Documented here so the first non-superuser
+  deploy is a sentence in OPERATIONS.md, not an outage.
 - **No edge rate limiting.** The in-process throttle is per-replica, so it is defence
   in depth only; a distributed attack needs a limiter in front.
 - **No metrics endpoint.** `/health/detail` is the only telemetry.
