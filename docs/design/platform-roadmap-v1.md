@@ -396,12 +396,15 @@ provenance ledger dwarfs the data it describes. So this is a cost-and-semantics
 problem rather than a correctness wall — but it is the difference between
 "supported" and "supported well".
 
-The work: a third `update_mode` that inserts rather than upserts, provenance
-aggregated per run instead of per record, change detection skipped, and the
-partitioning telemetry volumes need. **No longer demand-gated** — see §6: five of
-the eight named verticals are telemetry-shaped, so this is a prerequisite for
-selling into them rather than a response to a client who asks. MQTT/OPC-UA
-adapters and event-table partitioning move into this phase alongside it.
+*(BUILT 2026-08-18 — `update_mode='append'`: no update path, no
+change-detection hash, no `last_seen` churn; a re-arriving key is already-seen
+and can never rewrite history. **One deliberate deviation from this sketch:**
+it proposed aggregating provenance per run; the build keeps the ledger row per
+reading, because that row is what makes a re-run CONVERGE instead of duplicate
+— idempotency was not the part of this pipeline that was for sale. Coercion
+and redacted rejects still guard the path. Remaining for the telemetry
+verticals: the MQTT/OPC-UA transports and event-table partitioning, which need
+a real sensor volume to build against.)*
 
 *Note the inconsistency this closes.* `capability.py` already reasons about
 latency classes and refuses a workflow whose bindings cannot support its declared
