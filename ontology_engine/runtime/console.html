@@ -178,7 +178,11 @@ const $ = s => document.querySelector(s);
 const el = (t, a = {}, ...kids) => {
   const n = document.createElement(t);
   for (const [k, v] of Object.entries(a)) {
-    if (k === 'class') n.className = v; else if (k === 'html') n.innerHTML = v;
+    // No innerHTML branch, deliberately: shared views put USER-AUTHORED
+    // strings (titles, labels) into OTHER users' browsers, and the CSP allows
+    // inline script — so the only safe rendering path is the text-node one,
+    // and the console keeps exactly one path.
+    if (k === 'class') n.className = v;
     else if (k.startsWith('on')) n.addEventListener(k.slice(2), v);
     else n.setAttribute(k, v);
   }

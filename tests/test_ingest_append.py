@@ -122,6 +122,14 @@ def test_a_typoed_mode_is_still_refused(sensor_feed):
     gen, _ = sensor_feed
     gen.execute("ALTER TABLE source_mapping DROP CONSTRAINT IF EXISTS "
                 "source_mapping_update_mode_ck")
-    gen.execute("UPDATE source_mapping SET update_mode='apend'")
-    with pytest.raises(UnknownSource, match="'replace', 'merge' or 'append'"):
-        sync(gen, "scada", "readings")
+    try:
+        gen.execute("UPDATE source_mapping SET update_mode='apend'")
+        with pytest.raises(UnknownSource, match="'replace', 'merge' or 'append'"):
+            sync(gen, "scada", "readings")
+    finally:
+        # a test that mutates schema restores it — the suite after this one
+        # must meet the same database the fixtures declare
+        gen.execute("UPDATE source_mapping SET update_mode='append'")
+        gen.execute("ALTER TABLE source_mapping ADD CONSTRAINT "
+                    "source_mapping_update_mode_ck "
+                    "CHECK (update_mode IN ('replace','merge','append'))")
