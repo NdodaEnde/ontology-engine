@@ -252,15 +252,18 @@ CREATE TABLE IF NOT EXISTS source_mapping (
 );
 ALTER TABLE source_mapping ADD COLUMN IF NOT EXISTS link_map jsonb NOT NULL DEFAULT '{}';
 ALTER TABLE source_mapping ADD COLUMN IF NOT EXISTS update_mode text NOT NULL DEFAULT 'replace';
--- The ALTER path must carry the same CHECK as the fresh CREATE, or a tenant
--- whose baseline predates the column accepts any text — and a typo'd mode
--- would be interpreted by code. (Code also fail-closes; this is belt-and-braces.)
+-- 'append' is the telemetry mode (roadmap §3g): each record is a NEW FACT, so
+-- there is no update path, no change-detection hash, and no last_seen churn —
+-- but the ledger row per reading STAYS, because it is what makes a re-run
+-- converge instead of duplicate, and "run it twice, get the same world" is
+-- not negotiable in this pipeline. Existing tenants carry the two-mode CHECK,
+-- so it is re-made idempotently.
+ALTER TABLE source_mapping DROP CONSTRAINT IF EXISTS source_mapping_update_mode_check;
+ALTER TABLE source_mapping DROP CONSTRAINT IF EXISTS source_mapping_update_mode_ck;
 DO $$ BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                    WHERE conname = 'source_mapping_update_mode_check') THEN
-        ALTER TABLE source_mapping ADD CONSTRAINT source_mapping_update_mode_check
-            CHECK (update_mode IN ('replace','merge'));
-    END IF;
+    ALTER TABLE source_mapping ADD CONSTRAINT source_mapping_update_mode_ck
+        CHECK (update_mode IN ('replace','merge','append'));
+EXCEPTION WHEN duplicate_object THEN NULL;
 END $$;
 
 -- PROVENANCE + IDEMPOTENCY LEDGER. One row per source record we have ever seen.

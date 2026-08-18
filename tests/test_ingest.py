@@ -369,12 +369,12 @@ def test_update_mode_is_validated_in_code_not_only_by_the_constraint(gen, patien
     closed on a value it does not recognise, because _update_object treating a
     typo as merge would silently stop clearing values on a full export."""
     patients(ROW_A)
-    gen.execute("ALTER TABLE source_mapping DROP CONSTRAINT source_mapping_update_mode_check")
+    gen.execute("ALTER TABLE source_mapping DROP CONSTRAINT source_mapping_update_mode_ck")
     try:
         gen.execute("UPDATE source_mapping SET update_mode = 'Replace'")
         with pytest.raises(UnknownSource, match="update_mode"):
             sync(gen, "pas", "patients")
     finally:
         gen.execute("UPDATE source_mapping SET update_mode = 'replace'")
-        gen.execute("ALTER TABLE source_mapping ADD CONSTRAINT source_mapping_update_mode_check "
-                    "CHECK (update_mode IN ('replace','merge'))")
+        gen.execute("ALTER TABLE source_mapping ADD CONSTRAINT source_mapping_update_mode_ck "
+                    "CHECK (update_mode IN ('replace','merge','append'))")

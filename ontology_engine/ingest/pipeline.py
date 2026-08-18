@@ -154,6 +154,31 @@ def _upsert(cur, source, mapping, mapped, natural_key, digest, dry_run,
     return "inserted"
 
 
+def _append(cur, source, mapping, mapped, natural_key, dry_run):
+    """The telemetry write: a reading is a NEW FACT, never an update.
+
+    What append sheds against _upsert: the mapped-record hash (never computed),
+    the change comparison, the last_seen touch, and the entire update path — a
+    reading that "changed" is a contradiction in terms, so a re-arriving
+    natural key is simply already-seen. What it deliberately KEEPS is the
+    ledger row per reading, because that row is what makes a re-run CONVERGE
+    instead of duplicate. The roadmap's sketch traded that for ledger size;
+    idempotency is not the part of this pipeline that was for sale."""
+    if _existing(cur, source.api_name, mapping.feed, natural_key):
+        return "unchanged"                       # already recorded; facts do not change
+    if dry_run:
+        return "inserted"
+    target_id = _insert_object(cur, mapping.backing_table, mapped)
+    cur.execute(
+        """INSERT INTO ingest_record
+               (source_system, feed, natural_key, target_table, target_id, source_hash)
+           VALUES (%s,%s,%s,%s,%s,'')
+           ON CONFLICT (source_system, feed, natural_key) DO NOTHING""",
+        (source.api_name, mapping.feed, natural_key,
+         mapping.backing_table, str(target_id)))
+    return "inserted"
+
+
 # --- the entry point ---------------------------------------------------------
 def sync(conn, source_api_name: str, feed: str, *, dry_run: bool = False) -> dict:
     """Run one feed from one source. Returns {run_id, counts, status}.
@@ -189,9 +214,13 @@ def sync(conn, source_api_name: str, feed: str, *, dry_run: bool = False) -> dic
                     # re-pointed at a different parent counts as changed.
                     resolved, authoritative = resolve_links(cur, raw, mapping, link_cache)
                     mapped.update(resolved)
-                    outcome = _upsert(cur, source, mapping, mapped,
-                                      natural_key, _hash(mapped), dry_run,
-                                      authoritative)
+                    if mapping.update_mode == "append":
+                        outcome = _append(cur, source, mapping, mapped,
+                                          natural_key, dry_run)
+                    else:
+                        outcome = _upsert(cur, source, mapping, mapped,
+                                          natural_key, _hash(mapped), dry_run,
+                                          authoritative)
                 counts[outcome] += 1
             except RecordRejected as e:
                 # The stored payload is redacted AT WRITE — the raw record is

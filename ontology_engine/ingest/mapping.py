@@ -62,7 +62,7 @@ class Mapping:
     natural_key: list         # property api_names
     field_map: dict           # {source field: property api_name}
     properties: dict          # {property api_name: (data_type, required)}
-    update_mode: str = "replace"   # 'replace' for full exports, 'merge' for event streams
+    update_mode: str = "replace"   # replace=full exports, merge=event streams, append=telemetry
     links: list = field(default_factory=list)   # [LinkResolution, ...]
     pii_properties: set = field(default_factory=set)   # property api_names flagged personal
     reject_keep: set = field(default_factory=set)      # source fields kept verbatim in rejects
@@ -139,10 +139,10 @@ def load_mapping(conn, source: SourceSystem, feed: str) -> Mapping:
             f"mapping for {feed!r} declares reject_keep on {sorted(contradiction)}, "
             "which map to personal properties — a reject payload may not keep them")
 
-    if row["update_mode"] not in ("replace", "merge"):
+    if row["update_mode"] not in ("replace", "merge", "append"):
         raise UnknownSource(
             f"mapping for {feed!r} has update_mode {row['update_mode']!r}; "
-            "must be 'replace' or 'merge'")
+            "must be 'replace', 'merge' or 'append'")
 
     return Mapping(
         feed=row["feed"], object_type=row["object_type"], backing_table=row["backing_table"],
