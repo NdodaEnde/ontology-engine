@@ -32,7 +32,8 @@ from psycopg.types.json import Json
 from ..errors import RecordRejected
 from .adapters import get_adapter
 from .mapping import (
-    load_mapping, load_source, map_record, natural_key_of, resolve_links,
+    load_mapping, load_source, map_record, natural_key_is_personal,
+    natural_key_of, redact_reject, resolve_links,
 )
 
 COUNT_KEYS = ("read", "inserted", "updated", "unchanged", "rejected")
@@ -193,7 +194,15 @@ def sync(conn, source_api_name: str, feed: str, *, dry_run: bool = False) -> dic
                                       authoritative)
                 counts[outcome] += 1
             except RecordRejected as e:
-                _reject(conn, run_id, source_api_name, feed, natural_key, raw, str(e))
+                # The stored payload is redacted AT WRITE — the raw record is
+                # the one copy of the source data that would otherwise sit
+                # verbatim (full PID segments included) in a triage table.
+                # What map_record could not produce never existed to store, so
+                # nothing is lost that was ever safe to keep.
+                if natural_key is not None and natural_key_is_personal(mapping):
+                    natural_key = "[redacted]"
+                _reject(conn, run_id, source_api_name, feed, natural_key,
+                        redact_reject(raw, mapping), str(e))
                 counts["rejected"] += 1
     except Exception as e:                          # adapter blew up mid-stream
         _finish_run(conn, run_id, "failed", counts, str(e))

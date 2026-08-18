@@ -117,8 +117,11 @@ def personal_data_register(conn) -> dict:
              "control": "enforced by the database: callers without PII clearance hold "
                         "SELECT only on proposal_redacted"},
             {"store": "ingest_reject",
-             "contains": "the RAW source record that failed, verbatim",
-             "control": "no redaction — see the warning in POPIA.md"},
+             "contains": "the source record that failed, with every key and only "
+                         "the values the registry declares safe",
+             "control": "redacted at write: fields mapped to non-personal properties "
+                        "and declared reject_keep fields survive verbatim; every other "
+                        "value is withheld before it is stored"},
         ],
         "undeclared": {
             "note": "purpose, lawful basis and retention are policy, not schema; "

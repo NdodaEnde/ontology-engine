@@ -413,6 +413,12 @@ END $$;
 -- A source_mapping IS a binding: this feed, from this system, into this object
 -- type. The capability facts are therefore per-mapping, not per-object-type —
 -- the same object bound from a different client's system has a different answer.
+-- reject_keep: source fields stored VERBATIM in a reject row's payload even
+-- though nothing maps them — declared, because core cannot know that MSH-10 is
+-- a harmless message id while PID-11 is a home address. The reject store
+-- redacts at write and keeps only (a) fields mapped to non-personal properties
+-- and (b) this list; everything else keeps its KEY and loses its value.
+ALTER TABLE source_mapping ADD COLUMN IF NOT EXISTS reject_keep jsonb NOT NULL DEFAULT '[]';
 ALTER TABLE source_mapping ADD COLUMN IF NOT EXISTS latency_class text;
 ALTER TABLE source_mapping ADD COLUMN IF NOT EXISTS provides jsonb NOT NULL DEFAULT '[]';
 -- paces: latency says how FRESH a feed is; paces says whether that freshness

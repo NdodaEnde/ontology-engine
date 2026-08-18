@@ -160,9 +160,10 @@ def _declare_hl7_source(conn, config, field_map=PID_MAP, natural_key=("file_numb
         "VALUES ('pas_hl7','hl7v2',%s) RETURNING id", (json.dumps(config),)).fetchone()["id"]
     ot = conn.execute("SELECT id FROM object_type WHERE api_name='patient'").fetchone()["id"]
     conn.execute(
-        "INSERT INTO source_mapping (source_system_id, object_type_id, feed, natural_key, field_map) "
-        "VALUES (%s,%s,'adt',%s,%s)",
-        (src, ot, json.dumps(list(natural_key)), json.dumps(field_map)))
+        "INSERT INTO source_mapping (source_system_id, object_type_id, feed, natural_key, field_map, "
+        "reject_keep) VALUES (%s,%s,'adt',%s,%s,%s)",
+        (src, ot, json.dumps(list(natural_key)), json.dumps(field_map),
+         json.dumps(["MSH-10"])))   # rejects redact at write; the control id is declared safe
 
 
 @pytest.fixture

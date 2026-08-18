@@ -147,8 +147,9 @@ def test_register_warns_about_the_stores_that_hold_copies(clinic, gen, bearer):
     register = client.get("/privacy/register", headers=bearer("clerk")).json()["data"]
     stores = {s["store"]: s for s in register["governance_stores"]}
     assert set(stores) == {"audit_log", "proposal", "ingest_reject"}
-    # the reject queue is the honest gap: it holds raw source records verbatim
-    assert "no redaction" in stores["ingest_reject"]["control"]
+    # the reject queue redacts at write — the register must say so, not warn
+    # about a leak that no longer exists
+    assert "redacted at write" in stores["ingest_reject"]["control"]
 
 
 # ── subject access (POPIA s23) ───────────────────────────────────────────────

@@ -152,11 +152,13 @@ and GP-network pilots. Deployment decision: **hosted by us in af-south-1**.
   action inputs — the same class as `proposal.proposed_params` — and was
   returned raw to uncleared callers while the proposal path was redacted. Fixed
   in both the view and the Python depth layer; regression-pinned.
-- **A redacting reject store.** ingest_reject holds raw source records verbatim
-  (full PID segments), and reject-on-unresolved-link increases its volume. Purge
-  after triage is the current mitigation; redaction-at-write is the fix.
-  (Interim posture: app roles hold no grant on ingest_reject at all — only the
-  connection user can read it.)
+- ~~A redacting reject store~~ — **built 2026-08-18: redaction at write.** A
+  stored payload keeps every KEY and keeps a VALUE only when the registry says
+  it is safe (maps to a non-personal property, or the mapping's `reject_keep`
+  declares it — MSH-10 traceability is a declaration now, and a keep on a
+  personal field is refused at load). Reject REASONS withhold personal values
+  too; a personal natural key is withheld from the reject row. The raw value is
+  never stored, so there is nothing to purge. `tests/test_ingest_redaction.py`.
 - **Repo split** — deprioritised 2026-08-18: the stated rationale was wrong.
   Largest tracked file is ~38KB, the root pitch PDFs are untracked, and CI
   checkout is depth-1. Housekeeping when convenient, not a blocker.

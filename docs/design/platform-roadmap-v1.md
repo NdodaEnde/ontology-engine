@@ -187,9 +187,11 @@ attention than any feature.
    includes deleting the Python redaction layer and showing values stay
    redacted. Building it also found and closed a real leak: `audit_log.params`
    carried action inputs raw while the proposal path was redacted.
-2. **Redacting reject store.** `ingest_reject` holds raw source records verbatim —
-   full PID segments. Purge-after-triage is a mitigation; redaction-at-write is
-   the fix.
+2. ~~**Redacting reject store.**~~ **Built 2026-08-18.** Redaction at write:
+   keys survive, values survive only when the registry declares them safe
+   (non-personal mapping, or an explicit `reject_keep` — refused at load if it
+   names a personal field). Reasons and personal natural keys covered too.
+   Nothing raw is stored, so there is nothing to purge.
 3. **Row-level RLS.** Today RLS is intra-client role plus PII column masking. Add
    per-actor and per-site row scoping so a ward manager sees their ward, enforced
    by the database rather than a `WHERE` clause in the API.
