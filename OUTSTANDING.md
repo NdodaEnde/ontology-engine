@@ -171,6 +171,13 @@ and GP-network pilots. Deployment decision: **hosted by us in af-south-1**.
 - Finer RLS row-level scoping (per-actor row filters; today RLS is intra-client + PII column masking).
 
 ### Known gaps worth stating plainly
+- ~~No edge rate limiting~~ / ~~no metrics endpoint~~ — **built 2026-08-18.**
+  `/metrics` (Prometheus text, token-walled, route-template labels so a probing
+  crawler cannot mint series) + Caddy `rate_limit` on the auth endpoints
+  (custom image via `deploy/Dockerfile.caddy`; a Caddy without the module
+  refuses to start rather than running silently unprotected). Restore drill
+  scripted (`deploy/restore_drill.sh`) and REHEARSED against a provisioned
+  tenant. Control plane named: `scripts/oe_admin.py`.
 - **The engine's connection must bypass RLS (found 2026-08-18).** Generated
   tables FORCE row security and their only policies are FOR SELECT TO the app
   roles — so the engine's own reads/locks/writes work because the local

@@ -60,7 +60,9 @@ services:
       options: { max-size: "20m", max-file: "5" }
 
   caddy:
-    image: caddy:2-alpine
+    build:
+      context: .
+      dockerfile: Dockerfile.caddy
     restart: unless-stopped
     depends_on:
       api:

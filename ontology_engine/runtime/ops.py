@@ -198,6 +198,10 @@ def config_problems() -> list:
         problems.append(
             "OE_REQUIRE_MAIL is set but OE_SMTP_HOST is not: notifications will "
             "be recorded and never delivered")
+    if not os.environ.get("OE_METRICS_TOKEN"):
+        problems.append(
+            "OE_METRICS_TOKEN is not set: /metrics answers without a token. The "
+            "edge blocks the path, but one wall is not two")
     if not os.environ.get("OE_PACKS"):
         problems.append(
             "OE_PACKS is empty: gated actions will be accepted and then fail at "

@@ -41,6 +41,7 @@ database as the enforcer; writes use the governance store. Neither trusts HTTP.
 """
 
 import contextlib
+import secrets
 import importlib
 import os
 import pathlib
@@ -61,7 +62,7 @@ from ..errors import (
     ValidationError,
 )
 from ..functions import _REGISTRY
-from . import db, ops, pack_api
+from . import db, metrics, ops, pack_api
 from . import governance as gov
 from . import repository as repo
 
@@ -157,6 +158,11 @@ async def access_log(request: Request, call_next):
         raise
 
     response.headers["X-Request-Id"] = request.state.request_id
+    # Metrics are labelled by the ROUTE TEMPLATE, never the raw path — a
+    # crawler probing random URLs must not be able to mint a series per probe.
+    route = getattr(request.scope.get("route"), "path", None) or "unmatched"
+    metrics.record_request(request.method, route, response.status_code,
+                           time.perf_counter() - started)
     # Liveness is polled continuously; logging it at INFO buries everything else.
     level = "debug" if request.url.path == "/health" else "info"
     ops.emit(level, "request",
@@ -238,6 +244,7 @@ def issue_token(request: Request, body: dict = Body(...)):
     # Throttle on the pair, and only on failures — see ops.LoginThrottle.
     keys = (f"user:{username}", f"addr:{request.client.host if request.client else '?'}")
     if ops.throttle.blocked(*keys):
+        metrics.inc("oe_logins_total", {"outcome": "throttled"})
         ops.emit("warning", "login throttled", username=username,
                  request_id=getattr(request.state, "request_id", None))
         raise HTTPException(status_code=429, detail="too many failed attempts; try again later",
@@ -254,10 +261,12 @@ def issue_token(request: Request, body: dict = Body(...)):
         raise HTTPException(status_code=403, detail=str(e))
     except auth.AuthError as e:
         ops.throttle.record_failure(*keys)
+        metrics.inc("oe_logins_total", {"outcome": "failure"})
         ops.emit("info", "login failed", username=username,
                  request_id=getattr(request.state, "request_id", None))
         raise HTTPException(status_code=401, detail=str(e))
     ops.throttle.clear(*keys)
+    metrics.inc("oe_logins_total", {"outcome": "success"})
     ops.emit("info", "login succeeded", username=claims.username, roles=claims.roles,
              request_id=getattr(request.state, "request_id", None))
 
@@ -526,3 +535,29 @@ def health_detail(claims: auth.Claims = Depends(current_claims)):
     return {"data": {"status": "ok", "env": ops.ENV, "packs": LOADED_PACKS,
                      "functions": sorted(_REGISTRY), "pool": db.stats(),
                      "warnings": ops.config_problems()}}
+
+
+@app.get("/metrics", include_in_schema=False)
+def prometheus_metrics(authorization: str = Header(default=None)):
+    """Prometheus exposition. Guarded by a STATIC token (OE_METRICS_TOKEN)
+    rather than a user bearer, because a scraper is a machine on a schedule,
+    not a person with a password — and additionally blocked at the edge by the
+    Caddyfile, so the token is the inner of two walls. When no token is
+    configured the endpoint is open, which is a dev posture; production boot
+    warns about it via ops.config_problems.
+
+    Pool gauges are read at scrape time; requests/latency/login counters are
+    recorded where they happen."""
+    expected = os.environ.get("OE_METRICS_TOKEN")
+    if expected:
+        parts = (authorization or "").split(None, 1)
+        supplied = parts[1].strip() if len(parts) == 2 and parts[0].lower() == "bearer" else ""
+        if not secrets.compare_digest(supplied, expected):
+            raise HTTPException(status_code=401, detail="metrics token required")
+    try:
+        pool = db.stats()
+    except Exception:
+        pool = {}
+    from fastapi.responses import PlainTextResponse
+    return PlainTextResponse(metrics.render(pool),
+                             media_type="text/plain; version=0.0.4")

@@ -1,0 +1,10 @@
+# Caddy with the rate-limit module. The stock image cannot enforce the auth
+# rate limit in the Caddyfile — and a Caddyfile directive the binary does not
+# know is a refusal to start, so this build is not optional. That is by
+# design: "silently unprotected" must not be a fallback anyone can reach by
+# pulling the wrong image.
+FROM caddy:2-builder-alpine AS builder
+RUN xcaddy build --with github.com/mholt/caddy-ratelimit
+
+FROM caddy:2-alpine
+COPY --from=builder /usr/bin/caddy /usr/bin/caddy
