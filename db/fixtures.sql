@@ -325,6 +325,72 @@ DO $$ BEGIN
 END $$;
 GRANT USAGE ON SCHEMA public TO app_read, app_pii;
 
+-- ── Governance redaction, enforced by the database ───────────────────────────
+-- audit_log.before_state / after_state snapshot object rows, and BOTH params
+-- columns (audit_log.params, proposal.proposed_params) carry action inputs —
+-- the very values column masking withholds from app_read on the object tables.
+-- Python-side redaction (runtime/governance.py) is opt-in per call site: the
+-- next reader — an LLM tool, an ops script, a report — is safe only if it
+-- remembers. These views make it safe by construction:
+--   * redaction uses the SAME registry flags the schema generator enforces
+--     (property.pii_flag per target_type; action_type.pii_params per action),
+--     so the view and the column masking cannot disagree;
+--   * app_read may SELECT only the view — SELECT on the base table is refused
+--     by Postgres, not by convention;
+--   * app_pii reads the base table.
+-- Values are replaced and KEYS ARE KEPT: "this field changed and you may not
+-- see it" is a usable audit trail; a dropped key reads as "never touched",
+-- which would make the redaction itself misleading.
+
+CREATE OR REPLACE FUNCTION governance_redact(state jsonb, pii_keys text[])
+RETURNS jsonb LANGUAGE sql STABLE AS $$
+    SELECT CASE
+        WHEN state IS NULL OR pii_keys IS NULL THEN state
+        ELSE (SELECT COALESCE(
+                  jsonb_object_agg(e.key,
+                      CASE WHEN e.key = ANY (pii_keys)
+                           THEN '"[redacted]"'::jsonb
+                           ELSE e.value END),
+                  '{}'::jsonb)
+                FROM jsonb_each(state) AS e)
+    END
+$$;
+
+CREATE OR REPLACE VIEW audit_log_redacted AS
+SELECT a.id, a.invocation_id, a.action_api_name, a.actor,
+       a.target_type, a.target_id,
+       governance_redact(a.before_state, tp.pii_keys) AS before_state,
+       governance_redact(a.after_state,  tp.pii_keys) AS after_state,
+       governance_redact(a.params,       ap.pii_keys) AS params,
+       a.created_at
+  FROM audit_log a
+  LEFT JOIN LATERAL (
+      SELECT array_agg(pr.api_name) AS pii_keys
+        FROM property pr JOIN object_type o ON o.id = pr.object_type_id
+       WHERE o.api_name = a.target_type AND pr.pii_flag) tp ON true
+  LEFT JOIN LATERAL (
+      SELECT array_agg(x) AS pii_keys
+        FROM action_type t, jsonb_array_elements_text(t.pii_params) AS x
+       WHERE t.api_name = a.action_api_name) ap ON true;
+
+CREATE OR REPLACE VIEW proposal_redacted AS
+SELECT p.id, p.action_api_name, p.target_type, p.target_id,
+       governance_redact(p.proposed_params, ap.pii_keys) AS proposed_params,
+       p.status, p.proposed_by, p.proposed_at,
+       p.decided_by, p.decided_at, p.decision_note, p.resulting_invocation_id
+  FROM proposal p
+  LEFT JOIN LATERAL (
+      SELECT array_agg(x) AS pii_keys
+        FROM action_type t, jsonb_array_elements_text(t.pii_params) AS x
+       WHERE t.api_name = p.action_api_name) ap ON true;
+
+-- Fail closed. app_read has never been granted the base tables; the REVOKE is
+-- here so a later well-meant broad GRANT cannot silently reopen them without
+-- this line being deleted first.
+REVOKE ALL ON audit_log, proposal FROM app_read;
+GRANT SELECT ON audit_log_redacted, proposal_redacted TO app_read, app_pii;
+GRANT SELECT ON audit_log, proposal TO app_pii;
+
 -- ── Capability declarations ──────────────────────────────────────────────────
 -- Which alert classes a client instance can actually run, and at what tempo,
 -- derived from declarations rather than assumed. See ontology_engine/capability.py

@@ -180,12 +180,13 @@ know within five minutes, and you could restore yesterday's state and prove it.
 Governance is the thing we sell. Every remaining soft edge in it is worth more
 attention than any feature.
 
-1. **DB-enforced audit redaction.** Today, governance redaction is Python-side and
-   opt-in per call site, while object tables get theirs from Postgres. A redacting
-   VIEW over `audit_log` and `proposal` — general role selects the view, cleared
-   role the base table — makes the *next* reader (an LLM tool, an ops script, a
-   report) safe by construction instead of safe by remembering. This is on the
-   2026-08-06 review list and it is the highest-value item in the phase.
+1. ~~**DB-enforced audit redaction.**~~ **Built 2026-08-18.** `audit_log_redacted`
+   and `proposal_redacted` redact with the same registry flags column masking
+   enforces; app_read holds SELECT only on the views; governance reads run under
+   `SET LOCAL ROLE`. The adversarial proof (`tests/test_db_redaction.py`)
+   includes deleting the Python redaction layer and showing values stay
+   redacted. Building it also found and closed a real leak: `audit_log.params`
+   carried action inputs raw while the proposal path was redacted.
 2. **Redacting reject store.** `ingest_reject` holds raw source records verbatim —
    full PID segments. Purge-after-triage is a mitigation; redaction-at-write is
    the fix.

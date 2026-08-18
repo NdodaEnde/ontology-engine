@@ -140,19 +140,29 @@ and GP-network pilots. Deployment decision: **hosted by us in af-south-1**.
   **Needs your legal sign-off before any client data arrives:** deletion (s24) versus
   the append-only audit log. See the gap list in `POPIA.md`.
 
-### From the 2026-08-06 review — roadmap, not yet built
-- **DB-enforced audit redaction.** Governance redaction is Python-side and opt-in per
-  call site; the object tables get theirs from Postgres. A redacting VIEW over
-  audit_log/proposal (general role selects the view, pii role the base table) would
-  make the next audit reader — an LLM-bridge tool, an ops script — safe by
-  construction instead of by remembering.
+### From the 2026-08-06 review
+- ~~DB-enforced audit redaction~~ — **built 2026-08-18**. `audit_log_redacted` /
+  `proposal_redacted` views redact with the SAME registry flags column masking
+  enforces; app_read holds SELECT only on the views (base-table SELECT is a
+  Postgres error); governance reads run under `SET LOCAL ROLE` as the caller.
+  Adversarial proof in `tests/test_db_redaction.py`, including a test that
+  DELETES the Python redaction layer and shows values stay redacted.
+
+  **Building it found a real leak, now closed:** `audit_log.params` carries
+  action inputs — the same class as `proposal.proposed_params` — and was
+  returned raw to uncleared callers while the proposal path was redacted. Fixed
+  in both the view and the Python depth layer; regression-pinned.
 - **A redacting reject store.** ingest_reject holds raw source records verbatim
   (full PID segments), and reject-on-unresolved-link increases its volume. Purge
   after triage is the current mitigation; redaction-at-write is the fix.
-- **Repo split.** ~35MB of pitch decks and investor documents live in this repo's
-  history and are pulled by every CI checkout. Needs a decision on where they move.
-- **.claude/settings.json drift** (uncommitted) pre-approves `rm -rf ~/Library/Caches/*`
-  — revert it or move those grants to user-level settings before it lands in a commit.
+  (Interim posture: app roles hold no grant on ingest_reject at all — only the
+  connection user can read it.)
+- **Repo split** — deprioritised 2026-08-18: the stated rationale was wrong.
+  Largest tracked file is ~38KB, the root pitch PDFs are untracked, and CI
+  checkout is depth-1. Housekeeping when convenient, not a blocker.
+- ~~.claude/settings.json drift~~ — the note itself was stale: the
+  `rm -rf ~/Library/Caches/*` grant was already COMMITTED (f1ac560), not drift.
+  Removed 2026-08-18, along with the Caches additionalDirectories entry.
 
 ### Still deferred (no external dependency)
 - A real LLM run against the Anthropic API (bridge is proven offline with a stub; needs `ANTHROPIC_API_KEY`).

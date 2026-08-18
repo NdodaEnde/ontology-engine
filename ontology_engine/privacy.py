@@ -107,12 +107,15 @@ def personal_data_register(conn) -> dict:
         "sources": sources,
         "governance_stores": [
             {"store": "audit_log",
-             "contains": "before/after snapshots of changed objects, so it may hold any "
-                         "personal property of the object it references",
-             "control": "personal values are redacted for callers without PII clearance"},
+             "contains": "before/after snapshots of changed objects and action parameters, "
+                         "so it may hold any personal property or personal parameter",
+             "control": "enforced by the database: callers without PII clearance hold "
+                        "SELECT only on audit_log_redacted, which redacts personal values "
+                        "using the same registry flags column masking enforces"},
             {"store": "proposal",
              "contains": "action parameters as submitted",
-             "control": "parameters the pack declared personal are redacted without clearance"},
+             "control": "enforced by the database: callers without PII clearance hold "
+                        "SELECT only on proposal_redacted"},
             {"store": "ingest_reject",
              "contains": "the RAW source record that failed, verbatim",
              "control": "no redaction — see the warning in POPIA.md"},
