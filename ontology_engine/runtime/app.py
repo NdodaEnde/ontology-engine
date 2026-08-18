@@ -336,16 +336,24 @@ def password_reset_request(request: Request, body: dict = Body(...)):
     if not username:
         raise HTTPException(status_code=400, detail="username is required")
 
+    # Keyed on address AND username: behind the bundled proxy the address is
+    # only meaningful once uvicorn honors X-Forwarded-For (--proxy-headers in
+    # the Dockerfile); the username key keeps one noisy source from consuming
+    # the whole tenant's budget either way.
     addr = request.client.host if request.client else "?"
-    if ops.throttle.blocked(f"reset:{addr}"):
+    keys = (f"reset:{addr}", f"reset-user:{username}")
+    if ops.throttle.blocked(*keys):
         raise HTTPException(status_code=429, detail="too many requests; try again later",
                             headers={"Retry-After": str(ops.throttle.window)})
-    ops.throttle.record_failure(f"reset:{addr}")   # every request spends budget
+    ops.throttle.record_failure(*keys)   # every request spends budget
 
     with _conn() as conn:
         message = auth.request_password_reset(conn, username)
     if message is not None:
-        notify.get_transport().send(message)
+        # notify.send swallows transport failures BY DESIGN here: a mail
+        # outage answering 500 only when the account exists would turn this
+        # endpoint into the account oracle its always-202 shape forbids.
+        notify.send(message)
     ops.emit("info", "password reset requested", username=username,
              request_id=getattr(request.state, "request_id", None))
     return {"data": {"status": "accepted"}}
@@ -609,8 +617,24 @@ def lineage(type: str, obj_id: str, claims: auth.Claims = Depends(current_claims
         cur = conn.cursor(row_factory=dict_row)
         table = cur.execute("SELECT backing_table FROM object_type WHERE api_name=%s",
                             (type,)).fetchone()
+        # The ledger stores the natural key VERBATIM (idempotency needs the
+        # exact string), and a natural key can be personal — the sa_id-keyed
+        # feed is why the reject store redacts it. So the READ path redacts:
+        # an uncleared caller gets the marker whenever any property in the
+        # feed's natural_key is pii-flagged. Same registry flags, same rule.
         rows = cur.execute(
-            """SELECT ir.source_system, ir.feed, ir.natural_key,
+            """SELECT ir.source_system, ir.feed,
+                      CASE WHEN %s = 'app_pii' THEN ir.natural_key
+                           WHEN EXISTS (
+                               SELECT 1 FROM source_mapping sm
+                                 JOIN source_system ss ON ss.id = sm.source_system_id
+                                 JOIN property p ON p.object_type_id = sm.object_type_id
+                                WHERE ss.api_name = ir.source_system
+                                  AND sm.feed = ir.feed
+                                  AND p.pii_flag
+                                  AND sm.natural_key ? p.api_name)
+                           THEN %s
+                           ELSE ir.natural_key END AS natural_key,
                       ir.first_seen, ir.last_seen,
                       run.started_at AS last_run_at, run.status AS last_run_status
                  FROM ingest_record ir
@@ -620,7 +644,8 @@ def lineage(type: str, obj_id: str, claims: auth.Claims = Depends(current_claims
                       ORDER BY started_at DESC LIMIT 1) run ON true
                 WHERE ir.target_table = %s AND ir.target_id = %s
                 ORDER BY ir.first_seen""",
-            (table["backing_table"], str(obj_id))).fetchall()
+            (claims.db_role, privacy.REDACTED,
+             table["backing_table"], str(obj_id))).fetchall()
         return {"type": type, "id": str(obj_id), "fed_by": rows,
                 "note": None if rows else
                 "no ingest provenance — created through an action or seeded"}

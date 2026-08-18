@@ -60,6 +60,11 @@ def clean(schema):
         # fixture instead.
         # bob is the only approver; alice proposes; carol has no role.
         c.execute("INSERT INTO user_role (username, role) VALUES ('bob', 'approver')")
+    # The login/reset throttle is process-global mutable state like everything
+    # truncated above — without this, one file's reset requests spend another
+    # file's address budget and tests fail only in combination.
+    from ontology_engine.runtime import ops
+    ops.throttle.reset()
     yield
 
 

@@ -120,7 +120,11 @@ suite already exercises; state lives in the tenant databases, never in the
 tool.
 
 ```bash
-# migrations: dry-run is the DEFAULT; nothing applies without --apply
+# migrations: dry-run is the DEFAULT; nothing applies without --apply.
+# --apply re-applies the baseline fixtures FIRST (idempotent) and then the
+# generator plan: fixtures carry the PLATFORM's schema (auth columns,
+# governance views, the view registry), the plan carries the TENANT's —
+# a tenant upgraded by plan alone 500s on its first login.
 python scripts/oe_admin.py migrate --url $TENANT_DSN
 python scripts/oe_admin.py migrate-fleet --targets tenants.txt --apply
 

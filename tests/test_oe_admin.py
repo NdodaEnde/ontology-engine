@@ -81,3 +81,14 @@ def test_show_user_names_the_reset_blocker(conn, capsys):
     conn.execute("INSERT INTO app_user (username) VALUES ('alice') ON CONFLICT DO NOTHING")
     run("show-user", "--url", DB_URL, "--user", "alice")
     assert "cannot self-service reset" in capsys.readouterr().out
+
+
+def test_migrate_apply_reapplies_the_baseline_fixtures(gen, capsys):
+    """The upgrade path must carry fixture-level DDL, not only the generator
+    plan — a pre-change tenant upgraded by plan alone 500s on first login.
+    Drop a fixtures-owned table; migrate --apply must bring it back."""
+    gen.execute("DROP TABLE IF EXISTS row_scope_grant")
+    assert run("migrate", "--url", DB_URL, "--apply") == 0
+    assert "baseline fixtures applied" in capsys.readouterr().out
+    assert gen.execute("SELECT 1 FROM information_schema.tables "
+                       "WHERE table_name='row_scope_grant'").fetchone()

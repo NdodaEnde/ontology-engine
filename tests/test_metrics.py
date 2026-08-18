@@ -92,3 +92,20 @@ def test_security_headers_travel_with_the_app(conn):
     r = client.get("/health")
     assert "default-src 'self'" in r.headers["content-security-policy"]
     assert r.headers["x-content-type-options"] == "nosniff"
+
+
+def test_histogram_buckets_are_monotonic_and_valid(conn):
+    """The regression pin for the double-cumulation bug: observe() stored
+    cumulatively AND render() cumulated, so buckets exceeded +Inf and p99 —
+    the number OPERATIONS.md says to alert on — was garbage. A histogram is
+    valid iff bucket counts are non-decreasing and le=+Inf equals _count."""
+    metrics.observe("oe_request_seconds", 0.002, {"route": "/pin"})   # bucket 0.005
+    metrics.observe("oe_request_seconds", 0.05, {"route": "/pin"})    # bucket 0.1
+    metrics.observe("oe_request_seconds", 9.0, {"route": "/pin"})     # +Inf only
+
+    lines = [l for l in metrics.render().splitlines()
+             if l.startswith("oe_request_seconds_bucket") and "/pin" in l]
+    counts = [int(l.rsplit(" ", 1)[1]) for l in lines]
+    assert counts == sorted(counts), f"buckets must be non-decreasing: {counts}"
+    assert counts == [1, 1, 2, 2, 2, 2, 3], \
+        "exactly one observation per fitting bucket, cumulated once"

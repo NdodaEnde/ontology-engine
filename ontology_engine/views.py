@@ -34,7 +34,18 @@ class NotYours(OntologyEngineError):
     """An attempt to overwrite or delete a view someone else owns — including
     a pack's (owner NULL), which no user owns and only a pack reload replaces.
     Distinct from InvalidView because the HTTP layer answers 403, not 400: the
-    declaration may be perfectly well formed."""
+    declaration may be perfectly well formed.
+
+    ITS MESSAGE NAMES NO OWNER. "belongs to user 'alice'" would disclose the
+    existence and owner of a private view — the very information get_view's
+    404 posture refuses to give away."""
+
+
+# User-saved views live under this prefix; everything outside it is the packs'
+# and the deployment's namespace. The rule is what makes name-squatting a pack
+# view impossible: pack.load() can never collide with a name a user was
+# allowed to create, so an unprivileged POST cannot abort a pack upgrade.
+USER_VIEW_PREFIX = "my_"
 
 
 def declare_view(conn, api_name: str, title: str, layout: str, panels: list,
@@ -57,24 +68,30 @@ def declare_view(conn, api_name: str, title: str, layout: str, panels: list,
     if not panels:
         raise InvalidView(f"view {api_name!r} declares no panels")
 
+    if owner is not None and not api_name.startswith(USER_VIEW_PREFIX):
+        raise InvalidView(
+            f"user-saved view names must start with {USER_VIEW_PREFIX!r} — "
+            "everything else is the packs' and the deployment's namespace")
+
     cur = conn.cursor(row_factory=dict_row)
-    # Ownership is decided BEFORE the upsert: a name that exists under a
-    # different owner is someone else's screen, however well-formed the new
-    # declaration. (Pack loads pass owner=None and may replace pack views.)
-    existing = cur.execute("SELECT owner FROM view_type WHERE api_name = %s",
-                           (api_name,)).fetchone()
-    if existing is not None and existing["owner"] != owner:
-        whose = "a pack" if existing["owner"] is None else f"user {existing['owner']!r}"
-        raise NotYours(f"view {api_name!r} belongs to {whose}")
+    # Ownership is enforced BY THE STATEMENT, not by a prior read: the upsert's
+    # DO UPDATE fires only when the existing row's owner matches, so two
+    # concurrent declarers cannot both pass a check and then overwrite each
+    # other — the race the old SELECT-then-upsert left open. No row back means
+    # someone else holds the name; the refusal names NO owner (see NotYours).
     cur.execute(
         "INSERT INTO view_type (api_name, title, layout, pack_id, description, "
         "owner, visibility) VALUES (%s,%s,%s,%s,%s,%s,%s) "
         "ON CONFLICT (api_name) DO UPDATE SET title=EXCLUDED.title, "
         "layout=EXCLUDED.layout, pack_id=EXCLUDED.pack_id, "
-        "description=EXCLUDED.description, owner=EXCLUDED.owner, "
-        "visibility=EXCLUDED.visibility RETURNING id",
+        "description=EXCLUDED.description, visibility=EXCLUDED.visibility "
+        "WHERE view_type.owner IS NOT DISTINCT FROM EXCLUDED.owner "
+        "RETURNING id",
         (api_name, title, layout, pack_id, description, owner, visibility))
-    view_id = cur.fetchone()["id"]
+    row = cur.fetchone()
+    if row is None:
+        raise NotYours(f"view name {api_name!r} is not available")
+    view_id = row["id"]
     cur.execute("DELETE FROM view_panel WHERE view_type_id = %s", (view_id,))
 
     for position, panel in enumerate(panels):
@@ -184,16 +201,28 @@ def _declare_panel(cur, view_api, view_id, layout, position, panel) -> None:
 def delete_view(conn, api_name: str, owner: str) -> None:
     """Delete one of YOUR views. A pack view (owner NULL) is nobody's to
     delete — it returns on the next pack load anyway, so allowing it would
-    only manufacture drift between deployments."""
+    only manufacture drift between deployments.
+
+    The DELETE carries the owner predicate, so check and mutation are one
+    atomic statement; the follow-up read only decides which refusal to give.
+    Another user's PRIVATE view answers NoSuchView — its existence is not the
+    caller's to learn through a delete probe any more than through a GET."""
+    if owner is None:
+        raise NotYours("deleting requires an owner")
     cur = conn.cursor(row_factory=dict_row)
-    row = cur.execute("SELECT owner FROM view_type WHERE api_name = %s",
+    cur.execute("DELETE FROM view_type WHERE api_name = %s AND owner = %s",
+                (api_name, owner))
+    if cur.rowcount == 1:
+        return
+    row = cur.execute("SELECT owner, visibility FROM view_type WHERE api_name = %s",
                       (api_name,)).fetchone()
     if row is None:
         raise NoSuchView(f"no view {api_name!r}")
-    if row["owner"] != owner or owner is None:
-        whose = "a pack" if row["owner"] is None else f"user {row['owner']!r}"
-        raise NotYours(f"view {api_name!r} belongs to {whose}")
-    cur.execute("DELETE FROM view_type WHERE api_name = %s", (api_name,))
+    if row["owner"] is None:
+        raise NotYours(f"view {api_name!r} belongs to a pack")
+    if row["visibility"] == "shared":
+        raise NotYours(f"view {api_name!r} belongs to user {row['owner']!r}")
+    raise NoSuchView(f"no view {api_name!r}")   # private: not the caller's to learn
 
 
 def _visible(username):

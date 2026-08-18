@@ -48,5 +48,12 @@ HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
 # One worker per container, scaled by running more containers. The connection
 # pool is per-process, so N workers × OE_POOL_MAX must stay under the database's
 # max_connections — keeping workers at 1 makes that arithmetic obvious.
+# --proxy-headers: the throttles key on the CLIENT address, and behind the
+# bundled Caddy every request otherwise arrives from the proxy's one IP — so
+# eight strangers' reset attempts would 429 the whole tenant. Trusting all
+# forwarders is safe HERE because compose publishes no api port: the only
+# route in is Caddy. A deployment that exposes the api directly must narrow
+# --forwarded-allow-ips to its proxy.
 CMD ["python", "-m", "uvicorn", "ontology_engine.runtime.app:app", \
-     "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]
+     "--host", "0.0.0.0", "--port", "8000", "--workers", "1", \
+     "--proxy-headers", "--forwarded-allow-ips", "*"]

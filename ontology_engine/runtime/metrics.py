@@ -52,10 +52,16 @@ def observe(name: str, seconds: float, labels: dict = None) -> None:
     lk = tuple(sorted((labels or {}).items()))
     with _lock:
         _hist_sums[(name, lk)] = _hist_sums.get((name, lk), 0.0) + seconds
+        # Store NON-cumulative: one observation lands in exactly ONE bucket
+        # (the first bound it fits), and render() does the single cumulation
+        # the exposition format requires. Incrementing every qualifying bucket
+        # here made render()'s running sum a double-cumulation — buckets
+        # exceeded +Inf and histogram_quantile() computed garbage.
         for bound in BUCKETS:
             if seconds <= bound:
                 _hist_counts[(name, lk, bound)] = _hist_counts.get((name, lk, bound), 0) + 1
-        _hist_counts[(name, lk, None)] = _hist_counts.get((name, lk, None), 0) + 1  # +Inf
+                break
+        _hist_counts[(name, lk, None)] = _hist_counts.get((name, lk, None), 0) + 1  # total
 
 
 def reset() -> None:

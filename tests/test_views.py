@@ -169,11 +169,11 @@ def test_a_user_saves_a_private_view_and_only_they_see_it(registry, gen, bearer)
 
 
 def test_sharing_a_view_shares_the_screen_not_a_privilege(registry, gen, bearer):
-    body = {"api_name": "team_cases", "title": "Team cases", "layout": "queue",
+    body = {"api_name": "my_team_cases", "title": "Team cases", "layout": "queue",
             "visibility": "shared",
             "panels": [{"object_type": "case", "columns": ["case_no", "diagnosis"]}]}
     client.post("/views", json=body, headers=bearer("alice"))
-    v = client.get("/views/team_cases", headers=bearer("bob")).json()["data"]
+    v = client.get("/views/my_team_cases", headers=bearer("bob")).json()["data"]
     assert v["owner"] == "alice"
     # bob receives the DECLARATION; the pii column arrives flagged, and the
     # data behind it still flows through bob's own role-scoped reads
@@ -181,40 +181,46 @@ def test_sharing_a_view_shares_the_screen_not_a_privilege(registry, gen, bearer)
 
 
 def test_a_name_someone_else_owns_is_refused(registry, gen, bearer):
-    body = {"api_name": "mine_first", "title": "Mine", "layout": "queue",
+    body = {"api_name": "my_first", "title": "Mine", "layout": "queue",
             "panels": [{"object_type": "case", "columns": ["case_no"]}]}
     assert client.post("/views", json=body,
                        headers=bearer("alice")).status_code == 201
     body["title"] = "No, mine"
     r = client.post("/views", json=body, headers=bearer("bob"))
-    assert r.status_code == 403 and "alice" in r.json()["detail"]
+    assert r.status_code == 403
+    assert "alice" not in r.json()["detail"], \
+        "a refusal must not disclose a private view's owner"
 
-    # a pack view is nobody's to overwrite — or delete
+    # the pack namespace cannot even be aimed at: a user name outside my_ is
+    # refused before ownership is a question, so a squatted name can never
+    # abort a future pack.load()
     views.declare_view(gen, "packview", "Pack view", "queue",
                        [{"object_type": "case", "columns": ["case_no"]}])
     body["api_name"] = "packview"
-    assert client.post("/views", json=body,
-                       headers=bearer("bob")).status_code == 403
+    r = client.post("/views", json=body, headers=bearer("bob"))
+    assert r.status_code == 400 and "my_" in r.json()["detail"]
     assert client.delete("/views/packview",
                          headers=bearer("alice")).status_code == 403
 
 
 def test_delete_is_owner_only_and_a_missing_view_is_404(registry, gen, bearer):
-    body = {"api_name": "ephemeral", "title": "E", "layout": "queue",
+    body = {"api_name": "my_ephemeral", "title": "E", "layout": "queue",
             "panels": [{"object_type": "case", "columns": ["case_no"]}]}
     client.post("/views", json=body, headers=bearer("alice"))
-    assert client.delete("/views/ephemeral",
-                         headers=bearer("bob")).status_code == 403
-    assert client.delete("/views/ephemeral",
+    # bob probing alice's PRIVATE view gets 404, not 403 — a delete probe is
+    # not owed the existence any more than a GET is
+    assert client.delete("/views/my_ephemeral",
+                         headers=bearer("bob")).status_code == 404
+    assert client.delete("/views/my_ephemeral",
                          headers=bearer("alice")).status_code == 204
-    assert client.delete("/views/ephemeral",
+    assert client.delete("/views/my_ephemeral",
                          headers=bearer("alice")).status_code == 404
 
 
 def test_a_saved_view_is_validated_like_a_packs(registry, gen, bearer):
     """The same declare-time validation guards the API path — a user cannot
     save a screen that could not draw itself."""
-    body = {"api_name": "broken", "title": "B", "layout": "board",
+    body = {"api_name": "my_broken", "title": "B", "layout": "board",
             "panels": [{"object_type": "case", "columns": ["case_no"]}]}
     r = client.post("/views", json=body, headers=bearer("alice"))
     assert r.status_code == 400 and "group_by" in r.json()["detail"]

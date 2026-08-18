@@ -211,3 +211,21 @@ def test_a_valid_link_still_enforces_the_strength_rule(conn, passwords, mailbox)
     r = _confirm("alice", token, "short")
     assert r.status_code == 400 and "12 characters" in r.json()["detail"]
     assert _confirm("alice", token, STRONG).status_code == 204
+
+
+def test_a_mail_outage_does_not_become_an_account_oracle(conn, passwords):
+    """SMTP down must not split the reset endpoint's responses: a raising
+    transport still answers 202 for a real account with an e-mail, identical
+    to the unknown-account answer."""
+    class Exploding:
+        def send(self, message):
+            raise OSError("smtp is down")
+    notify.set_transport(Exploding())
+    try:
+        conn.execute("UPDATE app_user SET email='a@example.org' WHERE username='alice'")
+        real = _request_reset("alice")
+        ghost = _request_reset("nobody-here")
+        assert real.status_code == ghost.status_code == 202
+        assert real.text == ghost.text
+    finally:
+        notify.set_transport(None)
