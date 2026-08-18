@@ -337,20 +337,24 @@ MQTT/OPC-UA adapters and event-table partitioning into this phase. *We have the 
 declared `latency_class` are already in place. What is missing is everything that
 turns a script you run into a pipeline that runs itself.
 
-**3a — Scheduler.** Feeds run on a declared cadence. `source_mapping` already
-declares `latency_class`; the schedule is the honest operational expression of a
-declaration we already make and currently only check at startup.
+**3a — Scheduler.** *(BUILT 2026-08-18 — as a cron line, deliberately: no
+resident daemon at this scale. `oe_admin sync-due` asks `due_feeds` what to run
+(never-ran / failed / outlived its latency budget, each with a printed reason —
+a scheduler that cannot say WHY it ran something is one nobody trusts) and runs
+it in derived order. An undeclared cadence means a manual feed, never a
+manufactured alarm.)*
 
-**3b — Derived dependency order.** `extract.py` records the discovery that feed
-order is load-bearing — masters before positions, or every row lands in the
-reject ledger with a correct and unhelpful complaint. Derive the DAG from
-`link_map` instead of maintaining it by hand and by memory.
+**3b — Derived dependency order.** *(BUILT 2026-08-18 — `feed_order` derives
+the DAG from `link_map` (a feed whose links resolve against a table another
+feed populates runs after it); a cycle is a loud FeedCycle refusal, never a
+quiet coin toss. The extract.py memory is retired.)*
 
-**3c — Row-level lineage.** Derive the object → source record → run graph from
-`ingest_record` and expose it: `GET /lineage/{type}/{id}`. Foundry's lineage is
-dataset-level. Ours can answer *per field*: this number came from that row of that
-file, ingested by that run, at that time. **That is a better answer than Foundry
-gives**, and it falls out of provenance we already write.
+**3c — Row-level lineage.** *(BUILT 2026-08-18 — `GET /lineage/{type}/{id}`:
+which source rows fed this record, per feed, first/last seen, last run. Gated
+on the caller being able to SEE the object — their role, their row scope — 
+because provenance describes the record, and a caller who may not read the row
+is not owed the fact that it exists. Foundry's lineage is dataset-level; this
+answers per record.)*
 
 **3d — Data health monitors.** Freshness against the declared `latency_class`,
 volume deltas, reject-rate thresholds. `capability.py` already refuses a workflow
@@ -404,9 +408,17 @@ latency classes and refuses a workflow whose bindings cannot support its declare
 mode — so the declaration vocabulary already anticipates real-time sources the
 pipeline cannot yet consume well. The two layers should eventually meet.
 
+**3d note (BUILT 2026-08-18):** `feed_health` compares the run ledger against
+each declared `latency_class` (with grace — a daily feed an hour late must not
+page at 24h01); surfaced three ways: `GET /health/feeds`, `oe_admin
+feed-health` (exit 1 when anything is stale — cron-and-alert friendly), and
+`oe_feed_*` gauges on `/metrics`. This is `capability.py`'s startup check made
+continuous. Volume-delta monitors and 3e backfill remain.
+
 **Exit gate:** a feed silently stops and the platform tells you before the client
 does; any field on any object traces back to the source record and run that
-produced it.
+produced it. *(Both clauses now demonstrable: `test_health_flags_the_feed_that_stopped`,
+`test_lineage_names_the_row_that_fed_the_record`.)*
 
 ---
 

@@ -36,6 +36,9 @@ _META = {
     "oe_db_pool_available": ("gauge", "Idle connections available in the pool"),
     "oe_db_pool_waiting": ("gauge", "Requests waiting for a connection"),
     "oe_db_pool_connection_errors": ("gauge", "Connection errors seen by the pool"),
+    "oe_feed_age_seconds": ("gauge", "Seconds since each declared feed's last run"),
+    "oe_feed_stale": ("gauge", "1 when a feed has outlived its declared latency budget"),
+    "oe_feed_rejected_last_run": ("gauge", "Records rejected by each feed's last run"),
 }
 
 
@@ -70,7 +73,7 @@ def _fmt_labels(label_items, extra: dict = None) -> str:
     return "{" + body + "}"
 
 
-def render(pool_stats: dict = None) -> str:
+def render(pool_stats: dict = None, feeds: list = None) -> str:
     """The exposition document. Gauges that describe live state (uptime, pool)
     are computed at scrape time rather than tracked."""
     lines = []
@@ -117,6 +120,18 @@ def render(pool_stats: dict = None) -> str:
         if value is not None:
             meta(gauge)
             lines.append(f"{gauge} {value:g}")
+
+    # Feed gauges: labels come from the registry's own declarations — a small,
+    # closed set, which is the cardinality rule holding.
+    for f in feeds or []:
+        lk = (("feed", f["feed"]), ("source", f["source"]))
+        if f.get("age_seconds") is not None:
+            meta("oe_feed_age_seconds")
+            lines.append(f"oe_feed_age_seconds{_fmt_labels(lk)} {f['age_seconds']:g}")
+        meta("oe_feed_stale")
+        lines.append(f"oe_feed_stale{_fmt_labels(lk)} {1 if f['stale'] else 0}")
+        meta("oe_feed_rejected_last_run")
+        lines.append(f"oe_feed_rejected_last_run{_fmt_labels(lk)} {f['rejected_last_run']:g}")
 
     return "\n".join(lines) + "\n"
 

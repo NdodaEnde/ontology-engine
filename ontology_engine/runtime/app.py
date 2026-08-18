@@ -47,6 +47,7 @@ import os
 import pathlib
 import time
 
+from psycopg.rows import dict_row
 from fastapi import Body, Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse, RedirectResponse
 
@@ -62,6 +63,7 @@ from ..errors import (
     ValidationError,
 )
 from ..functions import _REGISTRY
+from ..ingest import schedule as ingest_schedule
 from . import db, metrics, ops, pack_api
 from . import governance as gov
 from . import repository as repo
@@ -581,6 +583,45 @@ def subject_access(type: str, obj_id: str,
 
 
 # ── operations ───────────────────────────────────────────────────────────────
+@app.get("/lineage/{type}/{obj_id}")
+def lineage(type: str, obj_id: str, claims: auth.Claims = Depends(current_claims)):
+    """Where one record came from: the source rows that fed it, per feed, with
+    first/last seen — provenance the ingest ledger already writes, exposed.
+    Foundry's lineage is dataset-level; this answers PER RECORD.
+
+    Gated on the caller being able to SEE the object (their role, their row
+    scope): a record's provenance describes the record, and a caller who may
+    not read the row is not owed the fact that it exists."""
+    def fetch(conn):
+        repo.get_object(conn, claims.db_role, type, obj_id, actor=claims.username)
+        cur = conn.cursor(row_factory=dict_row)
+        table = cur.execute("SELECT backing_table FROM object_type WHERE api_name=%s",
+                            (type,)).fetchone()
+        rows = cur.execute(
+            """SELECT ir.source_system, ir.feed, ir.natural_key,
+                      ir.first_seen, ir.last_seen,
+                      run.started_at AS last_run_at, run.status AS last_run_status
+                 FROM ingest_record ir
+                 LEFT JOIN LATERAL (
+                     SELECT started_at, status FROM ingest_run r
+                      WHERE r.source_system = ir.source_system AND r.feed = ir.feed
+                      ORDER BY started_at DESC LIMIT 1) run ON true
+                WHERE ir.target_table = %s AND ir.target_id = %s
+                ORDER BY ir.first_seen""",
+            (table["backing_table"], str(obj_id))).fetchall()
+        return {"type": type, "id": str(obj_id), "fed_by": rows,
+                "note": None if rows else
+                "no ingest provenance — created through an action or seeded"}
+    return _with_conn(fetch)
+
+
+@app.get("/health/feeds")
+def feed_health(claims: auth.Claims = Depends(current_claims)):
+    """Every declared feed against its declared cadence — the page an operator
+    reads when 'is the data current?' is the question."""
+    return _with_conn(lambda c: ingest_schedule.feed_health(c))
+
+
 @app.get("/health")
 def health():
     """Liveness + database reachability, for the load balancer. Public, and
@@ -624,6 +665,11 @@ def prometheus_metrics(authorization: str = Header(default=None)):
         pool = db.stats()
     except Exception:
         pool = {}
+    try:
+        with _conn() as conn:
+            feeds = ingest_schedule.feed_health(conn)
+    except Exception:
+        feeds = []               # a dead DB must not take the scrape down with it
     from fastapi.responses import PlainTextResponse
-    return PlainTextResponse(metrics.render(pool),
+    return PlainTextResponse(metrics.render(pool, feeds),
                              media_type="text/plain; version=0.0.4")

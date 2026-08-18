@@ -145,6 +145,18 @@ when set (production warns when unset), and the Caddyfile answers 404 for
 Alert on: the process not answering `/health` (up), 5xx rate, request p99,
 `oe_db_pool_waiting` sustained above zero, and login failure bursts.
 
+## The pipeline's cron lines
+
+```bash
+# run whatever is due, in derived dependency order (masters first)
+*/15 * * * *  /opt/ontology/scripts/oe_admin.py sync-due --url $TENANT_DSN
+# page when a feed outlives its declared cadence (exit 1 = something is stale)
+7 * * * *     /opt/ontology/scripts/oe_admin.py feed-health --url $TENANT_DSN || notify-oncall
+```
+
+`sync-due --dry-run` prints what would run and why. `/health/feeds` and the
+`oe_feed_*` gauges on `/metrics` carry the same facts for dashboards.
+
 ## Backup and restore
 
 Per-tenant, because tenancy is per-database.
