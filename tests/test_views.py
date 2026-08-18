@@ -1,0 +1,116 @@
+"""Declarative views — screens as registry rows.
+
+Two claims under test. DECLARATION: a bad view is one loud sentence at declare
+time (unknown type, unknown property, a board without its lane column), never
+a broken screen at the client. GOVERNANCE BY CONSTRUCTION: the view endpoints
+serve metadata only, so nothing a view declares can widen what its viewer may
+see — the masked column arrives annotated as pii, and the data itself still
+flows through the role-scoped object reads.
+"""
+
+import pytest
+from fastapi.testclient import TestClient
+
+from ontology_engine import views
+from ontology_engine.runtime.app import app
+
+client = TestClient(app)
+
+
+@pytest.fixture
+def registry(gen):
+    """One object type with a pii column, one action to bind."""
+    ot = gen.execute("INSERT INTO object_type (api_name, backing_table) "
+                     "VALUES ('case','gadget') RETURNING id").fetchone()["id"]
+    for name, dtype, pii in (("case_no", "text", False), ("opened_at", "timestamp", False),
+                             ("ward", "text", False), ("diagnosis", "text", True)):
+        gen.execute("INSERT INTO property (object_type_id, api_name, data_type, pii_flag) "
+                    "VALUES (%s,%s,%s,%s)", (ot, name, dtype, pii))
+    gen.execute("INSERT INTO action_type (api_name, params_schema, function_ref, "
+                "requires_approval, side_effect) VALUES ('close_case','{}','close_case',"
+                "false,'test') ON CONFLICT (api_name) DO NOTHING")
+    return gen
+
+
+PANEL = {"object_type": "case", "columns": ["case_no", "ward", "diagnosis"],
+         "filters": {"ward": None}, "actions": [("close_case", "Close")]}
+
+
+def test_declare_read_round_trip_with_pii_annotation(registry, gen):
+    views.declare_view(gen, "cases", "Open cases", "queue", [dict(PANEL)])
+    v = views.get_view(gen, "cases")
+    assert v["layout"] == "queue"
+    (panel,) = v["panels"]
+    assert [c["property"] for c in panel["columns"]] == ["case_no", "ward", "diagnosis"]
+    by_prop = {c["property"]: c for c in panel["columns"]}
+    assert by_prop["diagnosis"]["pii"] is True, \
+        "the console must know a column is masked POLICY, not absent data"
+    assert by_prop["case_no"]["pii"] is False
+    assert panel["actions"] == [{"action_api_name": "close_case", "label": "Close"}]
+
+
+def test_redeclaring_replaces_wholesale(registry, gen):
+    views.declare_view(gen, "cases", "Open cases", "queue", [dict(PANEL)])
+    slim = {"object_type": "case", "columns": ["case_no"]}
+    views.declare_view(gen, "cases", "Cases", "queue", [slim])
+    v = views.get_view(gen, "cases")
+    assert v["title"] == "Cases"
+    assert [c["property"] for c in v["panels"][0]["columns"]] == ["case_no"]
+    assert v["panels"][0]["actions"] == []
+
+
+@pytest.mark.parametrize("mutation, complaint", [
+    ({"object_type": "no_such_type"}, "not in the registry"),
+    ({"columns": ["case_no", "typo"]}, "not a property"),
+    ({"columns": []}, "no columns"),
+    ({"filters": {"typo": None}}, "not a property"),
+    ({"actions": ["no_such_action"]}, "not in the registry"),
+])
+def test_a_bad_declaration_is_one_loud_sentence(registry, gen, mutation, complaint):
+    panel = {**PANEL, **mutation}
+    with pytest.raises(views.InvalidView, match=complaint):
+        views.declare_view(gen, "bad", "Bad", "queue", [panel])
+
+
+def test_a_layout_missing_its_rendering_column_is_refused(registry, gen):
+    with pytest.raises(views.InvalidView, match="group_by"):
+        views.declare_view(gen, "b", "B", "board", [dict(PANEL)])
+    with pytest.raises(views.InvalidView, match="time_column"):
+        views.declare_view(gen, "t", "T", "timeline", [dict(PANEL)])
+    # and with the column declared, both are legal
+    views.declare_view(gen, "b", "B", "board",
+                       [{**PANEL, "group_by": "ward"}])
+    views.declare_view(gen, "t", "T", "timeline",
+                       [{**PANEL, "time_column": "opened_at"}])
+
+
+def test_http_surface_requires_auth_and_serves_the_definition(registry, gen, bearer):
+    views.declare_view(gen, "cases", "Open cases", "queue", [dict(PANEL)])
+
+    assert client.get("/views").status_code == 401, "metadata is still tenant data"
+
+    listed = client.get("/views", headers=bearer("alice")).json()["data"]
+    assert [v["api_name"] for v in listed] == ["cases"]
+
+    v = client.get("/views/cases", headers=bearer("alice")).json()["data"]
+    assert v["panels"][0]["object_type"] == "case"
+
+    assert client.get("/views/nope", headers=bearer("alice")).status_code == 404
+
+
+def test_healthcare_pack_ships_its_screens(gen):
+    """The Phase 2 exit-gate seed: loading the pack declares working screens —
+    nobody builds an app first."""
+    from packs.healthcare import pack
+    pack.load(gen)
+    declared = {v["api_name"]: v for v in views.list_views(gen)}
+    assert {"admissions", "service_board"} <= set(declared)
+
+    admissions = views.get_view(gen, "admissions")
+    assert admissions["layout"] == "timeline"
+    assert admissions["panels"][0]["time_column"] == "admitted_at"
+    board = views.get_view(gen, "service_board")
+    assert board["panels"][0]["group_by"] == "discipline"
+    # the POPIA posture, visible: nothing on either screen is personal
+    for view in (admissions, board):
+        assert all(not c["pii"] for p in view["panels"] for c in p["columns"])

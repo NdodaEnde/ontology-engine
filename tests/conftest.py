@@ -126,6 +126,7 @@ def gen(conn):
                   "employee", "department", "person", "passport", "student", "course"):
             conn.execute(f'DROP TABLE IF EXISTS "{t}" CASCADE')
         conn.execute("TRUNCATE generated_table, schema_migration")
+        conn.execute("DELETE FROM view_type")          # panels cascade; before object_type
         conn.execute("DELETE FROM link_type")          # before object_type (FK)
         conn.execute("DELETE FROM property")
         conn.execute("DELETE FROM object_type")

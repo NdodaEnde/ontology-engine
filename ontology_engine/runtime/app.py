@@ -50,7 +50,7 @@ import time
 from fastapi import Body, Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse, RedirectResponse
 
-from .. import auth, notify, engine, privacy, proposals
+from .. import auth, notify, engine, privacy, proposals, views as view_registry
 from ..errors import (
     AlreadyDecided,
     LockTimeout,
@@ -407,6 +407,23 @@ def traverse(type: str, obj_id: str, lt: str,
 
 
 # ── writes: actions ──────────────────────────────────────────────────────────
+@app.get("/views")
+def list_views(claims: auth.Claims = Depends(current_claims)):
+    """Declared screens. Metadata only — the data behind each panel comes
+    through /objects, which is where RLS, masking and row scope live."""
+    return _with_conn(view_registry.list_views)
+
+
+@app.get("/views/{api_name}")
+def get_view(api_name: str, claims: auth.Claims = Depends(current_claims)):
+    def fetch(conn):
+        view = view_registry.get_view(conn, api_name)
+        if view is None:
+            raise repo.NotFound(f"no view {api_name!r}")
+        return view
+    return _with_conn(fetch)
+
+
 @app.get("/actions")
 def list_actions(claims: auth.Claims = Depends(current_claims)):
     """The action catalogue, including each action's governance posture — so a

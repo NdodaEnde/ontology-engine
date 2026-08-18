@@ -77,6 +77,7 @@
 <header>
   <h1 style="display:flex;align-items:center;gap:9px"><svg viewBox="0 0 200 200" fill="currentColor" aria-hidden="true" style="height:1.05em;width:auto;flex:none;display:block"><circle cx="22" cy="22" r="9"/><circle cx="61" cy="22" r="15"/><circle cx="100" cy="22" r="21"/><circle cx="139" cy="22" r="15"/><circle cx="178" cy="22" r="9"/><circle cx="22" cy="61" r="16"/><circle cx="61" cy="61" r="9"/><circle cx="100" cy="61" r="13"/><circle cx="139" cy="61" r="9"/><circle cx="178" cy="61" r="16"/><circle cx="22" cy="100" r="21"/><circle cx="61" cy="100" r="13"/><circle cx="100" cy="100" r="9"/><circle cx="139" cy="100" r="13"/><circle cx="178" cy="100" r="21"/><circle cx="22" cy="139" r="16"/><circle cx="61" cy="139" r="9"/><circle cx="100" cy="139" r="13"/><circle cx="139" cy="139" r="9"/><circle cx="178" cy="139" r="16"/><circle cx="22" cy="178" r="9"/><circle cx="61" cy="178" r="15"/><circle cx="100" cy="178" r="21"/><circle cx="139" cy="178" r="15"/><circle cx="178" cy="178" r="9"/></svg><span>Ontology Console</span></h1>
   <nav>
+    <button data-tab="views">Views</button>
     <button data-tab="objects" class="on">Objects</button>
     <button data-tab="proposals">Proposals</button>
     <button data-tab="audit">Audit</button>
@@ -97,6 +98,18 @@
       <p class="hint">What you can see and do is decided by the roles granted to
         your account, not by anything this page sends.</p>
     </div>
+  </section>
+
+  <!-- ── Views: declared screens, rendered generically ───────────────── -->
+  <section id="tab-views" hidden>
+    <div class="panel">
+      <div class="row">
+        <label>view <select id="viewsel"></select></label>
+        <span class="hint" id="viewhint"></span>
+      </div>
+      <div class="row" id="viewfilters"></div>
+    </div>
+    <div id="viewbody"></div>
   </section>
 
   <!-- ── Objects ─────────────────────────────────────────────────────── -->
@@ -262,8 +275,119 @@ const short = v => { const s = fmt(v); return s.length > 90 ? s.slice(0, 88) + '
 // other column.
 const when = ts => String(ts ?? '').replace('T', ' ').slice(0, 19);
 
+// --- Views: any declared view, rendered generically -------------------------
+// The view is METADATA; every row below comes through the same /objects reads
+// as the Objects tab, so masking and row scope are inherited, not reimplemented.
+let VIEWS = [], CURRENT_VIEW = null;
+
+async function loadViews() {
+  if (!VIEWS.length) {
+    VIEWS = await api('/views');
+    $('#viewsel').replaceChildren(...VIEWS.map(v =>
+      el('option', { value: v.api_name }, v.title)));
+    $('#viewsel').onchange = openView;
+  }
+  if (VIEWS.length) openView(); else {
+    $('#viewhint').textContent = 'no views declared — a pack or a deployment declares them';
+  }
+}
+
+async function openView() {
+  const name = $('#viewsel').value || (VIEWS[0] && VIEWS[0].api_name);
+  if (!name) return;
+  CURRENT_VIEW = await api('/views/' + name);
+  $('#viewhint').textContent = `${CURRENT_VIEW.layout} · ${CURRENT_VIEW.description || ''}`;
+  // user-editable declared filters become inputs; defaults prefill
+  const editable = CURRENT_VIEW.panels.flatMap(p =>
+    p.filters.filter(f => f.user_editable).map(f => f.property));
+  $('#viewfilters').replaceChildren(...[...new Set(editable)].map(prop =>
+    el('label', {}, prop + ' ', el('input', { type: 'text', id: 'vf-' + prop,
+        value: filterDefault(prop), onchange: renderView }))));
+  renderView();
+}
+
+function filterDefault(prop) {
+  for (const p of CURRENT_VIEW.panels)
+    for (const f of p.filters)
+      if (f.property === prop && f.default_value != null) return f.default_value;
+  return '';
+}
+
+async function renderView() {
+  const body = $('#viewbody');
+  body.replaceChildren();
+  for (const panel of CURRENT_VIEW.panels) {
+    const params = new URLSearchParams();
+    for (const f of panel.filters) {
+      const box = $('#vf-' + f.property);
+      const value = box ? box.value.trim() : (f.default_value || '');
+      if (value) params.set(f.property, value);
+    }
+    let rows;
+    try { rows = await api(`/objects/${panel.object_type}?${params}`); }
+    catch (e) { say(e.message, 'err'); continue; }
+    body.append(renderPanel(panel, sortRows(panel, rows)));
+  }
+}
+
+function sortRows(panel, rows) {
+  const key = panel.sort_by || panel.time_column;
+  if (!key) return rows;
+  const sorted = [...rows].sort((a, b) => String(a[key] ?? '').localeCompare(String(b[key] ?? '')));
+  return panel.sort_desc ? sorted.reverse() : sorted;
+}
+
+function panelTable(panel, rows) {
+  // A declared column the role cannot read renders as MASKED, not as absent —
+  // the same convention as the Objects tab: policy must look like policy.
+  const cols = panel.columns;
+  return table(rows, cols.map(c => c.label),
+    r => cols.map(c => c.property in r
+      ? short(r[c.property])
+      : el('span', { class: 'masked' }, 'masked')));
+}
+
+function renderPanel(panel, rows) {
+  const box = el('div', { class: 'panel' });
+  if (panel.title) box.append(el('div', { class: 'row' }, el('strong', {}, panel.title)));
+  if (!rows.length) { box.append(el('div', { class: 'empty' }, 'nothing here')); return box; }
+
+  if (CURRENT_VIEW.layout === 'board') {
+    // lanes ARE the group_by column. Unreadable lane values collapse into one
+    // clearly-labelled masked lane rather than pretending to be data.
+    const lanes = new Map();
+    for (const r of rows) {
+      const lane = panel.group_by in r ? String(r[panel.group_by] ?? '—') : '(masked)';
+      if (!lanes.has(lane)) lanes.set(lane, []);
+      lanes.get(lane).push(r);
+    }
+    const wrap = el('div', { style: 'display:flex;gap:12px;align-items:flex-start;overflow-x:auto' });
+    for (const [lane, laneRows] of [...lanes.entries()].sort()) {
+      const col = el('div', { style: 'min-width:230px;flex:1' });
+      col.append(el('div', { class: 'row' },
+        el('span', { class: 'tag' }, `${lane} · ${laneRows.length}`)));
+      col.append(panelTable(panel, laneRows));
+      wrap.append(col);
+    }
+    box.append(wrap);
+    return box;
+  }
+
+  if (CURRENT_VIEW.layout === 'detail') {
+    const r = rows[0];
+    for (const c of panel.columns)
+      box.append(el('div', { class: 'row' }, el('strong', {}, c.label + ': '),
+        c.property in r ? short(r[c.property]) : el('span', { class: 'masked' }, 'masked')));
+    return box;
+  }
+
+  // queue and timeline are ordered tables; the declaration supplied the order.
+  box.append(el('div', { class: 'scroll' }, panelTable(panel, rows)));
+  return box;
+}
+
 // --- tabs (hash-routed, so a screen can be linked to) -----------------------
-const LOADERS = { objects: loadObjects, proposals: loadProposals, audit: loadAudit };
+const LOADERS = { views: loadViews, objects: loadObjects, proposals: loadProposals, audit: loadAudit };
 
 function showTab(name) {
   if (!LOADERS[name]) name = 'objects';

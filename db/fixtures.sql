@@ -403,6 +403,64 @@ REVOKE ALL ON audit_log, proposal FROM app_read;
 GRANT SELECT ON audit_log_redacted, proposal_redacted TO app_read, app_pii;
 GRANT SELECT ON audit_log, proposal TO app_pii;
 
+-- ── Declarative views ────────────────────────────────────────────────────────
+-- Screens as registry rows, exactly as tables are: a pack (or a deployment, or
+-- eventually an analyst) DECLARES a view; the console renders any declared
+-- view generically. The layout vocabulary is deliberately closed — four
+-- opinionated layouts, not a canvas (roadmap §Phase 2, "the layout decision").
+-- Views are METADATA ONLY: the data behind a panel flows through the same
+-- /objects reads as everything else, so RLS, column masking and row scoping
+-- are inherited by construction — there is no way to declare a view that sees
+-- more than its viewer may.
+CREATE TABLE IF NOT EXISTS view_type (
+    id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    api_name    text UNIQUE NOT NULL,
+    title       text NOT NULL,
+    layout      text NOT NULL CHECK (layout IN ('queue','board','timeline','detail')),
+    pack_id     text,
+    description text
+);
+
+CREATE TABLE IF NOT EXISTS view_panel (
+    id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    view_type_id   uuid NOT NULL REFERENCES view_type(id) ON DELETE CASCADE,
+    object_type_id uuid NOT NULL REFERENCES object_type(id) ON DELETE CASCADE,
+    title          text,
+    position       int  NOT NULL DEFAULT 0,
+    group_by       text,             -- board: the lane column
+    time_column    text,             -- timeline: the ordering timestamp
+    sort_by        text,
+    sort_desc      boolean NOT NULL DEFAULT true,
+    UNIQUE (view_type_id, position)
+);
+
+CREATE TABLE IF NOT EXISTS view_column (
+    view_panel_id uuid NOT NULL REFERENCES view_panel(id) ON DELETE CASCADE,
+    property      text NOT NULL,
+    position      int  NOT NULL DEFAULT 0,
+    label         text,
+    PRIMARY KEY (view_panel_id, property)
+);
+
+CREATE TABLE IF NOT EXISTS view_filter (
+    view_panel_id uuid NOT NULL REFERENCES view_panel(id) ON DELETE CASCADE,
+    property      text NOT NULL,
+    default_value text,
+    user_editable boolean NOT NULL DEFAULT true,
+    PRIMARY KEY (view_panel_id, property)
+);
+
+-- Soft ref to action_type by name, validated at declare time — same posture
+-- as the registry's other soft refs. Rendering an action is 2b's job (the
+-- params_schema IS the form); declaring where it belongs is this table's.
+CREATE TABLE IF NOT EXISTS view_action (
+    view_panel_id   uuid NOT NULL REFERENCES view_panel(id) ON DELETE CASCADE,
+    action_api_name text NOT NULL,
+    label           text,
+    position        int  NOT NULL DEFAULT 0,
+    PRIMARY KEY (view_panel_id, action_api_name)
+);
+
 -- ── Capability declarations ──────────────────────────────────────────────────
 -- Which alert classes a client instance can actually run, and at what tempo,
 -- derived from declarations rather than assumed. See ontology_engine/capability.py
