@@ -151,3 +151,24 @@ def test_lineage_is_gated_on_seeing_the_object_itself(two_feeds, gen, bearer):
     site = gen.execute("SELECT id FROM widget").fetchone()["id"]
     assert client.get(f"/lineage/site/{site}",
                       headers=bearer("alice")).status_code == 404
+
+
+def test_lineage_redacts_a_personal_natural_key(two_feeds, gen, bearer):
+    """The ledger stores the key verbatim (idempotency needs the exact
+    string); the READ path must redact it when the feed keys on a pii-flagged
+    property — the sa_id-keyed feed is the realistic case, and provenance must
+    not hand app_read the identifier column masking hides."""
+    from ontology_engine import auth
+    from ontology_engine.privacy import REDACTED
+    gen.execute("UPDATE property SET pii_flag = true WHERE api_name = 'site_code'")
+    sync(gen, "erp", "sites")
+    site = gen.execute("SELECT id FROM widget").fetchone()["id"]
+
+    fed = client.get(f"/lineage/site/{site}",
+                     headers=bearer("alice")).json()["data"]["fed_by"][0]
+    assert fed["natural_key"] == REDACTED
+    assert "S1" not in str(fed)
+
+    cleared = client.get(f"/lineage/site/{site}",
+                         headers=bearer("dr.x", auth.PII_ROLE)).json()["data"]["fed_by"][0]
+    assert cleared["natural_key"] == '["S1"]', "redaction, not deletion"

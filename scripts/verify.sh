@@ -15,38 +15,48 @@ cd "$(dirname "$0")/.." || exit 1
 ROOT="$(pwd)"
 
 # ── One run at a time ────────────────────────────────────────────────────────
-# Layers 2 and 3 share ONE database (conftest.py lays the schema session-scoped
-# and truncates between tests). Two concurrent runs therefore tear down each
-# other's fixtures and BOTH report failures that have nothing to do with the
-# code — which is how a real green suite reported "20 failed, 62 errors" on
-# 2026-08-18, when a backgrounded run and the Stop-hook's own run overlapped.
-#
-# A gate that cries wolf is a gate you learn to ignore, so refuse rather than
-# race. Exit 0: a second run is redundant, not a failure — the first one is
-# already answering the same question.
-#
-# No flock() on macOS by default, so use an atomic mkdir: it either creates the
-# directory or it does not, with no window between the check and the create.
+# Layers 2 and 3 share ONE database, so concurrent runs corrupt each other.
+# The rules, learned the hard way twice on 2026-08-18:
+#   * NEVER report success without verifying — an exit 0 on "another run holds
+#     the lock" let the Stop-hook gate pass with zero verification. Held lock
+#     means WAIT (bounded), then run; timeout is a FAILURE.
+#   * A lost race must ABORT, not proceed — the first lock's stale-recovery
+#     rm+mkdir swallowed a lost mkdir and ran anyway, reproducing the exact
+#     double-run corruption the lock exists to prevent. Acquisition is a loop:
+#     only the process whose mkdir SUCCEEDED owns the lock, writes its pid,
+#     and installs the cleanup trap.
+#   * A holder that has mkdir'd but not yet written its pid reads as '?'; give
+#     it a grace re-read before calling it stale, or a live lock gets cleared.
 LOCKDIR="${TMPDIR:-/tmp}/oe-verify.lock"
-if mkdir "$LOCKDIR" 2>/dev/null; then
-  echo "$$" > "$LOCKDIR/pid"
-  trap 'rm -rf "$LOCKDIR"' EXIT INT TERM
-else
-  HOLDER="$(cat "$LOCKDIR/pid" 2>/dev/null || echo '?')"
-  # A crash can leave the directory behind; a lock nobody holds is not a lock.
-  if [ "$HOLDER" = "?" ] || ! kill -0 "$HOLDER" 2>/dev/null; then
-    echo "  ⚠️  clearing stale verify lock (pid $HOLDER is gone)"
-    rm -rf "$LOCKDIR"
-    mkdir "$LOCKDIR" 2>/dev/null && echo "$$" > "$LOCKDIR/pid"
+WAITED=0
+while true; do
+  if mkdir "$LOCKDIR" 2>/dev/null; then
+    echo "$$" > "$LOCKDIR/pid"
     trap 'rm -rf "$LOCKDIR"' EXIT INT TERM
-  else
-    echo
-    echo "── verify already running (pid $HOLDER) ──"
-    echo "  ⏭️  skipping this run — the one in flight answers the same question."
-    echo "     Concurrent runs share one database and would fail each other."
-    exit 0
+    break
   fi
-fi
+  HOLDER="$(cat "$LOCKDIR/pid" 2>/dev/null || echo '?')"
+  if [ "$HOLDER" = "?" ]; then
+    sleep 2                                   # grace: pid may be mid-write
+    HOLDER="$(cat "$LOCKDIR/pid" 2>/dev/null || echo '?')"
+  fi
+  if [ "$HOLDER" != "?" ] && kill -0 "$HOLDER" 2>/dev/null; then
+    if [ "$WAITED" -eq 0 ]; then
+      echo "── verify already running (pid $HOLDER) — waiting for it to finish ──"
+    fi
+    sleep 5; WAITED=$((WAITED+5))
+    if [ "$WAITED" -ge 900 ]; then
+      echo "  ❌ waited ${WAITED}s for the in-flight verify — giving up. NOT verified."
+      exit 1
+    fi
+    continue
+  fi
+  # holder is dead (or never wrote a pid after grace): clear and RE-LOOP —
+  # the next mkdir decides who owns it; losing that race means waiting, never
+  # running unlocked.
+  echo "  ⚠️  clearing stale verify lock (pid $HOLDER is gone)"
+  rm -rf "$LOCKDIR"
+done
 
 : "${DATABASE_URL:=postgresql://postgres:postgres@127.0.0.1:54322/postgres}"
 export DATABASE_URL

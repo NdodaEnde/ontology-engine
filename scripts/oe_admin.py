@@ -47,10 +47,25 @@ def _connect(url):
 
 
 # ── migrations ───────────────────────────────────────────────────────────────
+def _apply_baseline(conn) -> None:
+    """Re-apply db/fixtures.sql — idempotent by design, and NOT optional on
+    upgrade: fixture-level DDL (new app_user columns, governance views, the
+    view registry, row_scope_grant) never appears in the generator's plan,
+    which reconciles only registry-declared tables. A tenant upgraded by plan
+    alone 500s on its first login. provision_tenant owns the file read; this
+    is the same statement it runs."""
+    conn.execute((ROOT / "db" / "fixtures.sql").read_text())
+
+
 def cmd_migrate(args) -> int:
     """One tenant. Dry-run is the DEFAULT: the plan prints, nothing applies
-    until --apply — reading the plan first is the whole discipline."""
+    until --apply — reading the plan first is the whole discipline. --apply
+    re-applies the baseline fixtures FIRST (idempotent), then the plan: the
+    fixtures carry the platform's own schema, the plan carries the tenant's."""
     with _connect(args.url) as conn:
+        if args.apply:
+            _apply_baseline(conn)
+            print("baseline fixtures applied (idempotent)")
         plan = build_plan(conn)
         if plan.is_noop:
             print("schema already matches the registry — nothing to do")
@@ -83,6 +98,16 @@ def cmd_migrate_fleet(args) -> int:
                   f"{'up to date' if plan.is_noop else f'{len(plan.changes)} change(s) pending'}")
         print("\nRe-run with --apply to roll out.")
         return 0
+    # Baseline first, per tenant, same discipline as the plan rollout:
+    # deterministic order, halt on the first failure, later tenants untouched.
+    for dsn in sorted(targets):
+        try:
+            with _connect(dsn) as conn:
+                _apply_baseline(conn)
+        except Exception as e:
+            print(f"HALTED applying baseline to {dsn.rsplit('/', 1)[-1]}: {e}",
+                  file=sys.stderr)
+            return 1
     outcome = apply_fleet(targets, allow_destructive=args.allow_destructive,
                           allow_backfill=True)
     for r in outcome.results:
