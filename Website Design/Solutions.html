@@ -1,0 +1,426 @@
+<!DOCTYPE html><html class="light" lang="en"><head>
+<meta charset="utf-8">
+<meta content="width=device-width, initial-scale=1.0" name="viewport">
+<title>Progno Labs | Industries</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;700&amp;display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet">
+<script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    "colors": {
+                        "tertiary-fixed": "#e3e2e2",
+                        "secondary": "#5e5e5e",
+                        "surface-bright": "#f9f9f9",
+                        "on-tertiary": "#ffffff",
+                        "on-error": "#ffffff",
+                        "tertiary-container": "#1b1c1c",
+                        "surface": "#f9f9f9",
+                        "on-primary-container": "#848484",
+                        "secondary-container": "#e4e2e2",
+                        "outline": "#7e7576",
+                        "on-surface": "#1a1c1c",
+                        "on-tertiary-fixed-variant": "#464747",
+                        "inverse-on-surface": "#f1f1f1",
+                        "on-tertiary-fixed": "#1b1c1c",
+                        "primary-container": "#1b1b1b",
+                        "on-secondary": "#ffffff",
+                        "surface-container-low": "#f3f3f3",
+                        "surface-container-lowest": "#ffffff",
+                        "surface-variant": "#e2e2e2",
+                        "error-container": "#ffdad6",
+                        "tertiary-fixed-dim": "#c7c6c6",
+                        "surface-container": "#eeeeee",
+                        "primary-fixed-dim": "#c6c6c6",
+                        "surface-dim": "#dadada",
+                        "on-primary-fixed-variant": "#474747",
+                        "surface-tint": "#5e5e5e",
+                        "secondary-fixed-dim": "#c8c6c6",
+                        "on-surface-variant": "#4c4546",
+                        "on-secondary-container": "#646464",
+                        "on-secondary-fixed-variant": "#474747",
+                        "outline-variant": "#cfc4c5",
+                        "primary": "#000000",
+                        "surface-container-high": "#e8e8e8",
+                        "surface-container-highest": "#e2e2e2",
+                        "background": "#f9f9f9",
+                        "on-background": "#1a1c1c",
+                        "on-primary": "#ffffff",
+                        "inverse-surface": "#2f3131",
+                        "secondary-fixed": "#e4e2e2",
+                        "error": "#ba1a1a",
+                        "on-error-container": "#93000a",
+                        "on-secondary-fixed": "#1b1c1c",
+                        "primary-fixed": "#e2e2e2",
+                        "on-primary-fixed": "#1b1b1b",
+                        "inverse-primary": "#c6c6c6",
+                        "tertiary": "#000000",
+                        "on-tertiary-container": "#848484"
+                    },
+                    "borderRadius": {
+                        "DEFAULT": "0.25rem",
+                        "lg": "0.5rem",
+                        "xl": "0.75rem",
+                        "full": "9999px"
+                    },
+                    "spacing": {
+                        "margin-mobile": "1.5rem",
+                        "gutter": "1.5rem",
+                        "margin-edge": "4rem",
+                        "stack-lg": "4rem",
+                        "stack-md": "2rem",
+                        "stack-xl": "8rem"
+                    },
+                    "fontFamily": {
+                        "headline-lg-mobile": ["Hanken Grotesk"],
+                        "headline-md": ["Hanken Grotesk"],
+                        "body-lg": ["Hanken Grotesk"],
+                        "label-md": ["JetBrains Mono"],
+                        "body-md": ["Hanken Grotesk"],
+                        "headline-lg": ["Hanken Grotesk"],
+                        "headline-sm": ["Hanken Grotesk"],
+                        "headline-xl": ["Hanken Grotesk"],
+                        "label-caps": ["JetBrains Mono"]
+                    },
+                    "fontSize": {
+                        "headline-lg-mobile": ["36px", { "lineHeight": "1.2", "fontWeight": "500" }],
+                        "headline-md": ["32px", { "lineHeight": "1.3", "fontWeight": "500" }],
+                        "body-lg": ["20px", { "lineHeight": "1.6", "fontWeight": "400" }],
+                        "label-md": ["14px", { "lineHeight": "1.4", "fontWeight": "400" }],
+                        "body-md": ["16px", { "lineHeight": "1.6", "fontWeight": "400" }],
+                        "headline-lg": ["48px", { "lineHeight": "1.2", "letterSpacing": "-0.02em", "fontWeight": "500" }],
+                        "headline-sm": ["24px", { "lineHeight": "1.4", "fontWeight": "600" }],
+                        "headline-xl": ["72px", { "lineHeight": "1.1", "letterSpacing": "-0.03em", "fontWeight": "600" }],
+                        "label-caps": ["12px", { "lineHeight": "1", "letterSpacing": "0.1em", "fontWeight": "700" }]
+                    }
+                }
+            }
+        }
+    </script>
+<style>
+        .grid-bg {
+            background-size: 40px 40px;
+            background-image: linear-gradient(to right, rgba(0,0,0,0.05) 1px, transparent 1px),
+                              linear-gradient(to bottom, rgba(0,0,0,0.05) 1px, transparent 1px);
+        }
+        .reveal-on-scroll {
+            opacity: 0;
+            transform: translateY(20px);
+            transition: all 0.6s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+        .reveal-on-scroll.is-visible {
+            opacity: 1;
+            transform: translateY(0);
+        }
+    </style>
+</head>
+<body class="bg-background text-on-background font-body-md text-body-md antialiased overflow-x-hidden selection:bg-primary selection:text-on-primary min-h-screen flex flex-col">
+<!-- TopNavBar -->
+<nav class="fixed top-0 left-0 w-full z-50 flex justify-between items-center px-margin-mobile md:px-margin-edge h-16 max-w-[1280px] mx-auto bg-surface border-b border-outline-variant flat no shadows">
+<div class="font-headline-sm text-headline-sm font-bold tracking-tighter text-primary">
+            PROGNO LABS
+        </div>
+<div class="hidden md:flex items-center gap-6">
+<a class="text-secondary font-label-caps text-label-caps hover:text-primary transition-colors duration-200" href="#">Platform</a>
+<a class="text-primary border-b-2 border-primary pb-1 font-label-caps text-label-caps hover:text-primary transition-colors duration-200 opacity-80" href="#">Industries</a>
+<a class="text-secondary font-label-caps text-label-caps hover:text-primary transition-colors duration-200" href="#">Resources</a>
+<a class="text-secondary font-label-caps text-label-caps hover:text-primary transition-colors duration-200" href="#">Company</a>
+</div>
+<div class="flex items-center gap-4">
+<button class="hidden md:block bg-primary text-on-primary font-label-caps text-label-caps px-4 py-2 hover:bg-[#333333] transition-colors">
+                Talk to us
+            </button>
+<button class="md:hidden text-primary">
+<span class="material-symbols-outlined" data-icon="menu">menu</span>
+</button>
+</div>
+</nav>
+<!-- Main Content -->
+<main class="flex-grow pt-32 pb-stack-xl px-margin-mobile md:px-margin-edge max-w-[1280px] mx-auto w-full">
+<!-- Header -->
+<header class="mb-stack-xl reveal-on-scroll is-visible">
+<div class="inline-block mb-4 px-3 py-1 bg-surface-container-high border border-outline-variant font-label-caps text-label-caps text-secondary">
+                /01 INDUSTRIES
+            </div>
+<h1 class="font-headline-lg-mobile md:font-headline-xl text-headline-lg-mobile md:text-headline-xl text-primary max-w-4xl tracking-tighter">
+                The entities differ. The architecture does not.
+            </h1>
+<div class="mt-stack-md max-w-3xl">
+<p class="font-body-lg text-body-lg text-secondary mb-6">
+                When people compare industries, they focus on what makes them different. Healthcare treats patients. Mining extracts minerals. Telecommunications companies connect people. These differences are real. They matter.
+            </p>
+<p class="font-body-lg text-body-lg text-primary mb-6">
+                Yet they obscure a deeper truth. Every organisation, regardless of industry, faces exactly the same fundamental challenge. It must understand itself well enough to make better decisions.
+            </p>
+<p class="font-body-md text-body-md text-secondary mb-4">
+                A hospital possesses patients. A mine possesses production equipment. A logistics network possesses shipments. The entities differ. The architecture does not. Only the vocabulary changes.
+            </p>
+<p class="font-body-md text-body-md text-secondary">
+                Which is why eight industries is a plan rather than a boast. The architecture is built. The vocabulary is declared. Each industry below says plainly which of those two things is already true for it.
+            </p>
+</div>
+</header>
+
+<!-- The eight -->
+<section class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-gutter mb-stack-xl">
+<a class="group reveal-on-scroll is-visible border border-outline-variant p-stack-md bg-surface hover:bg-surface-container-high transition-colors flex flex-col justify-between min-h-[260px]" href="#depth">
+<div>
+<div class="flex items-start justify-between gap-4 mb-4">
+<div class="font-label-caps text-label-caps text-secondary">HEALTHCARE</div>
+<span class="font-label-caps text-[10px] px-2 py-1 border border-outline-variant bg-surface-container text-primary flex items-center gap-2"><span class="w-1.5 h-1.5 rounded-full bg-green-500"></span>RUNNING TODAY</span>
+</div>
+<h3 class="font-headline-sm text-headline-sm text-primary mb-3">Which ward is actually full</h3>
+<p class="font-body-md text-body-md text-secondary">Healthcare experiences many disconnected episodes where a patient experiences one continuous life. Built today: occupancy counted per ward-stay rather than credited whole to the ward that admitted, medicine descriptions resolved to codes, and every AI-written change carrying a named approver.</p>
+</div>
+<div class="mt-stack-md font-label-caps text-label-caps text-secondary group-hover:text-primary transition-colors flex items-center gap-2">WHAT IS BUILT <span class="material-symbols-outlined text-[16px]">arrow_forward</span></div>
+</a>
+<a class="group reveal-on-scroll is-visible border border-outline-variant p-stack-md bg-surface hover:bg-surface-container-high transition-colors flex flex-col justify-between min-h-[260px]" href="#depth">
+<div>
+<div class="flex items-start justify-between gap-4 mb-4">
+<div class="font-label-caps text-label-caps text-secondary">SUPPLY CHAIN</div>
+<span class="font-label-caps text-[10px] px-2 py-1 border border-outline-variant bg-surface-container text-primary flex items-center gap-2"><span class="w-1.5 h-1.5 rounded-full bg-green-500"></span>RUNNING TODAY</span>
+</div>
+<h3 class="font-headline-sm text-headline-sm text-primary mb-3">The alert that carries its own instruction</h3>
+<p class="font-body-md text-body-md text-secondary">One disruption propagates through the entire network. Built today: an exception arrives with the action it recommends, becomes an instruction owned by a named person against an SLA, and closes against a fixed list of outcomes &mdash; so adherence is computed, not felt.</p>
+</div>
+<div class="mt-stack-md font-label-caps text-label-caps text-secondary group-hover:text-primary transition-colors flex items-center gap-2">WHAT IS BUILT <span class="material-symbols-outlined text-[16px]">arrow_forward</span></div>
+</a>
+<a class="group reveal-on-scroll is-visible border border-outline-variant p-stack-md bg-surface hover:bg-surface-container-high transition-colors flex flex-col justify-between min-h-[260px]" href="#add">
+<div>
+<div class="flex items-start justify-between gap-4 mb-4">
+<div class="font-label-caps text-label-caps text-secondary">TELECOMS</div>
+<span class="font-label-caps text-[10px] px-2 py-1 border border-outline-variant text-secondary flex items-center gap-2"><span class="w-1.5 h-1.5 rounded-full bg-secondary"></span>ON THE ROADMAP</span>
+</div>
+<h3 class="font-headline-sm text-headline-sm text-primary mb-3">What was instructed against what was done</h3>
+<p class="font-body-md text-body-md text-secondary">Telecommunications connected people. It is now asked to account for its own field operations with the same precision. Field work orders, asset condition and SLA adherence, where what was instructed and what was done are two separate recorded facts.</p>
+</div>
+<div class="mt-stack-md font-label-caps text-label-caps text-secondary group-hover:text-primary transition-colors flex items-center gap-2">HOW IT GETS ADDED <span class="material-symbols-outlined text-[16px]">arrow_forward</span></div>
+</a>
+<a class="group reveal-on-scroll is-visible border border-outline-variant p-stack-md bg-surface hover:bg-surface-container-high transition-colors flex flex-col justify-between min-h-[260px]" href="#depth">
+<div>
+<div class="flex items-start justify-between gap-4 mb-4">
+<div class="font-label-caps text-label-caps text-secondary">UTILITIES</div>
+<span class="font-label-caps text-[10px] px-2 py-1 border border-outline-variant bg-surface-container text-primary flex items-center gap-2"><span class="w-1.5 h-1.5 rounded-full bg-green-500"></span>RUNNING TODAY</span>
+</div>
+<h3 class="font-headline-sm text-headline-sm text-primary mb-3">An exceedance with an owner, not a red cell</h3>
+<p class="font-body-md text-body-md text-secondary">Water and wastewater today: lab results read against permit limits, flows, energy and chemical cost per works, and a discharger's compliance history visible while the contact person behind it stays masked. Electricity and municipal billing are not built.</p>
+</div>
+<div class="mt-stack-md font-label-caps text-label-caps text-secondary group-hover:text-primary transition-colors flex items-center gap-2">WHAT IS BUILT <span class="material-symbols-outlined text-[16px]">arrow_forward</span></div>
+</a>
+<a class="group reveal-on-scroll is-visible border border-outline-variant p-stack-md bg-surface hover:bg-surface-container-high transition-colors flex flex-col justify-between min-h-[260px]" href="#add">
+<div>
+<div class="flex items-start justify-between gap-4 mb-4">
+<div class="font-label-caps text-label-caps text-secondary">RAIL</div>
+<span class="font-label-caps text-[10px] px-2 py-1 border border-outline-variant text-secondary flex items-center gap-2"><span class="w-1.5 h-1.5 rounded-full bg-secondary"></span>ON THE ROADMAP</span>
+</div>
+<h3 class="font-headline-sm text-headline-sm text-primary mb-3">From a defect to the decision it forced</h3>
+<p class="font-body-md text-body-md text-secondary">Rail operators optimise trains. Ports optimise vessel turnaround. Each is rational alone and the corridor still fails. Rolling stock availability, maintenance compliance, and a chain from a detector reading to the action someone took that survives a regulator's enquiry.</p>
+</div>
+<div class="mt-stack-md font-label-caps text-label-caps text-secondary group-hover:text-primary transition-colors flex items-center gap-2">HOW IT GETS ADDED <span class="material-symbols-outlined text-[16px]">arrow_forward</span></div>
+</a>
+<a class="group reveal-on-scroll is-visible border border-outline-variant p-stack-md bg-surface hover:bg-surface-container-high transition-colors flex flex-col justify-between min-h-[260px]" href="#add">
+<div>
+<div class="flex items-start justify-between gap-4 mb-4">
+<div class="font-label-caps text-label-caps text-secondary">MINING</div>
+<span class="font-label-caps text-[10px] px-2 py-1 border border-outline-variant text-secondary flex items-center gap-2"><span class="w-1.5 h-1.5 rounded-full bg-secondary"></span>ON THE ROADMAP</span>
+</div>
+<h3 class="font-headline-sm text-headline-sm text-primary mb-3">Proving who was cleared for what</h3>
+<p class="font-body-md text-body-md text-secondary">A mine is not a collection of departments. It is a living operational organism, where every decision influences dozens of others. Section 54 stoppages, contractor competency and medical fitness, and the authority behind a decision shown without assembling it from three spreadsheets.</p>
+</div>
+<div class="mt-stack-md font-label-caps text-label-caps text-secondary group-hover:text-primary transition-colors flex items-center gap-2">HOW IT GETS ADDED <span class="material-symbols-outlined text-[16px]">arrow_forward</span></div>
+</a>
+<a class="group reveal-on-scroll is-visible border border-outline-variant p-stack-md bg-surface hover:bg-surface-container-high transition-colors flex flex-col justify-between min-h-[260px]" href="Retail.html">
+<div>
+<div class="flex items-start justify-between gap-4 mb-4">
+<div class="font-label-caps text-label-caps text-secondary">RETAIL</div>
+<span class="font-label-caps text-[10px] px-2 py-1 border border-outline-variant text-secondary flex items-center gap-2"><span class="w-1.5 h-1.5 rounded-full bg-secondary"></span>ON THE ROADMAP</span>
+</div>
+<h3 class="font-headline-sm text-headline-sm text-primary mb-3">Stock loss with a name attached</h3>
+<p class="font-body-md text-body-md text-secondary">Retailers forecast demand while the loss happens on a shop floor nobody is watching in time. Shrinkage and pricing compliance across branches, where an exception raised at head office becomes an instruction a specific store manager owns and closes.</p>
+</div>
+<div class="mt-stack-md font-label-caps text-label-caps text-secondary group-hover:text-primary transition-colors flex items-center gap-2">SEE THE RETAIL BRIEF <span class="material-symbols-outlined text-[16px]">arrow_forward</span></div>
+</a>
+<a class="group reveal-on-scroll is-visible border border-outline-variant p-stack-md bg-surface hover:bg-surface-container-high transition-colors flex flex-col justify-between min-h-[260px]" href="#add">
+<div>
+<div class="flex items-start justify-between gap-4 mb-4">
+<div class="font-label-caps text-label-caps text-secondary">AGRICULTURE</div>
+<span class="font-label-caps text-[10px] px-2 py-1 border border-outline-variant text-secondary flex items-center gap-2"><span class="w-1.5 h-1.5 rounded-full bg-secondary"></span>ON THE ROADMAP</span>
+</div>
+<h3 class="font-headline-sm text-headline-sm text-primary mb-3">Traceability an export auditor will accept</h3>
+<p class="font-body-md text-body-md text-secondary">Agriculture is more than farming: the journey from seed to table spans dozens of organisations, each making decisions that influence the others. Cold chain and consignment history written to a ledger with no update path, so what was recorded at the time is what an auditor sees.</p>
+</div>
+<div class="mt-stack-md font-label-caps text-label-caps text-secondary group-hover:text-primary transition-colors flex items-center gap-2">HOW IT GETS ADDED <span class="material-symbols-outlined text-[16px]">arrow_forward</span></div>
+</a>
+</section>
+
+<!-- DEPTH -->
+<div class="flex items-center gap-4 mb-stack-md reveal-on-scroll is-visible" id="depth">
+<span class="w-2 h-2 rounded-full bg-green-500"></span>
+<span class="font-label-caps text-label-caps text-primary">WHERE WE ARE FURTHEST ALONG</span>
+<span class="flex-grow h-[1px] bg-outline-variant"></span>
+</div>
+<p class="font-body-lg text-body-lg text-secondary max-w-3xl mb-stack-md reveal-on-scroll is-visible">
+            Three of the eight are built and running, on one unchanged core. That is not a claim about ambition &mdash; it is the evidence that the other five are declarations rather than rewrites.
+        </p>
+
+<section class="grid grid-cols-1 md:grid-cols-12 gap-gutter mb-stack-xl">
+<!-- Healthcare -->
+<article class="col-span-1 md:col-span-12 group reveal-on-scroll border border-outline-variant bg-surface relative overflow-hidden min-h-[500px] flex flex-col md:flex-row is-visible">
+<div class="w-full md:w-1/2 p-stack-md flex flex-col justify-between z-10 bg-surface md:bg-transparent">
+<div>
+<div class="font-label-caps text-label-caps text-secondary mb-4 border border-outline-variant inline-block px-2 py-1 bg-surface-container">HEALTHCARE</div>
+<h2 class="font-headline-md text-headline-md text-primary mb-4">Hospital groups and clinical operations</h2>
+<p class="font-body-md text-body-md text-secondary mb-4">
+                            Bed and ward occupancy counted properly &mdash; a stay crossing three wards counted in all three, not credited whole to the ward that admitted. South African ID validation. Free-text medicine descriptions matched to NAPPI codes. Identifying fields masked by role, so a bed scheduler sees a ward while a clinician sees a patient.
+                        </p>
+<p class="font-label-md text-label-md text-secondary">
+                            Being honest about the edges: our SA ICD-10 edit rules are written but not yet signed off by a clinical coder, and the full NAPPI catalogue is licensed and loads once that licence is in place. We will not run either against your live data until then.
+                        </p>
+</div>
+<div class="mt-stack-md">
+<a class="font-label-caps text-label-caps text-primary hover:text-secondary transition-colors flex items-center gap-2" href="homepage.html">
+                            SEE THE BED WORK <span class="material-symbols-outlined text-[16px]" data-icon="arrow_forward">arrow_forward</span>
+</a>
+</div>
+</div>
+<div class="w-full md:w-1/2 h-64 md:h-auto relative border-l border-outline-variant">
+<div class="absolute inset-0 bg-cover bg-center grayscale opacity-80 group-hover:opacity-100 transition-opacity duration-500" data-alt="Abstract, high-resolution generative data visualization resembling a complex network of dependencies, crisp intersecting lines with clinical precision." style="background-image: url('https://lh3.googleusercontent.com/aida-public/AB6AXuC14zqDz2nKCFpysigbzWmrBQoo7jj3HX6TcEG87_NkRcDArHrKII3DbKa5EuHgkeZz3lc7hZAU1VAfzE7zzYOpGwknktPqF61qG1O6be44G7n6pb4YryCvu1ip_vgOwCDDEU0s8YvzWPVcXoVM3TgVQ6fZn8xAeItveuwBl0QL80-vR9ZOj601oCTW6Z_XdCarncaZufDmtDLazb3BnZnhromy0dkDlHbcAYYeSq9km0Etk7Xp8DAY')"></div>
+<div class="absolute inset-0 bg-gradient-to-r from-surface to-transparent hidden md:block"></div>
+</div>
+</article>
+
+<!-- Utilities -->
+<article class="col-span-1 md:col-span-6 group reveal-on-scroll border border-outline-variant bg-surface relative overflow-hidden min-h-[400px] flex flex-col is-visible">
+<div class="h-48 relative border-b border-outline-variant">
+<div class="absolute inset-0 bg-cover bg-center grayscale opacity-70 group-hover:opacity-100 transition-opacity duration-500" data-alt="Macro photography of industrial infrastructure in stark clinical light, extreme depth of field on precise metallic components." style="background-image: url('https://lh3.googleusercontent.com/aida-public/AB6AXuBHcW3giM_0pB2tqB2ynbCEcmg6VS7lxmyZbvbqh5qRqg27VtFqTqvZanQdYj7skUeviHoULRI3PRoIV1J4rKHFq4Wfxy2aDxrIbQhpGY1bd6zFx-tQpaMeUMcRSwZb4CgamdxQvIA6BX03gHiX7fBvQ7ZTz-W9BSenJiIluLX17OIdy8dEtqIXamG7Ebl2sLEPi36x5i4CGkzXDghBMEL0JafuleYkWiaqkh04rv9GQTQjUMIn6AZO')"></div>
+</div>
+<div class="p-stack-md flex-grow flex flex-col justify-between bg-surface">
+<div>
+<div class="font-label-caps text-label-caps text-secondary mb-4 border border-outline-variant inline-block px-2 py-1 bg-surface-container">UTILITIES &mdash; WATER AND WASTEWATER</div>
+<h2 class="font-headline-sm text-headline-sm text-primary mb-2">Treatment works and discharge compliance</h2>
+<p class="font-body-md text-body-md text-secondary">
+                            Lab results ingested and read against permit limits, where an exceedance becomes a recorded event with an owner rather than a red cell in a spreadsheet. Flows, energy and chemical cost per works. A discharger's compliance history is visible to an analyst while the contact person behind it stays masked &mdash; POPIA reaches juristic persons here too.
+                        </p>
+</div>
+</div>
+</article>
+
+<!-- Supply chain -->
+<article class="col-span-1 md:col-span-6 group reveal-on-scroll border border-outline-variant bg-surface relative overflow-hidden min-h-[400px] flex flex-col is-visible">
+<div class="h-48 relative border-b border-outline-variant">
+<div class="absolute inset-0 bg-cover bg-center grayscale opacity-70 group-hover:opacity-100 transition-opacity duration-500" data-alt="High-contrast technical schematic overlaid on a detailed satellite view of a shipping port at night, geometric lines tracking logistics routes." style="background-image: url('https://lh3.googleusercontent.com/aida-public/AB6AXuBJ_xbiV8AUaljRGvVD7ERaqYc4Ktf8qQayXVPCGMgkMJhm8a7cV0TPXNf645pdlZIyQm8xODioDeTtGMHMemp3y-67tGXoVkpqjbi7gxarM_cbr0uvsKY_Mv8j_trdhd1TGLXzM1y27sZ9sRkIld9l3nSZIYPV39vX1iSaXMKFL4aTuhjQFguDVDnl78vH1M2TA9jMvbpCMJhGXL5O54WwrdYnE22nwBX9gNpxPQ_acgZxs1PbuDMY')"></div>
+</div>
+<div class="p-stack-md flex-grow flex flex-col justify-between bg-surface">
+<div>
+<div class="font-label-caps text-label-caps text-secondary mb-4 border border-outline-variant inline-block px-2 py-1 bg-surface-container">SUPPLY CHAIN AND INVENTORY</div>
+<h2 class="font-headline-sm text-headline-sm text-primary mb-2">Alerts that carry an instruction, not just a colour</h2>
+<p class="font-body-md text-body-md text-secondary">
+                            Each alert arrives with the action it recommends. Issuing it creates an instruction against a named owner with an SLA, and closing it records an outcome from a fixed list rather than a comment box &mdash; so &ldquo;83% executed as instructed, and here are the three reasons for the rest&rdquo; is computable instead of anecdotal.
+                        </p>
+</div>
+</div>
+</article>
+</section>
+
+<!-- HOW A PACK IS ADDED -->
+<section class="border border-outline-variant bg-surface p-stack-md md:p-stack-lg mb-stack-xl reveal-on-scroll is-visible" id="add">
+<div class="font-label-caps text-label-caps text-secondary mb-4">/02 HOW THE NEXT FIVE GET BUILT</div>
+<h2 class="font-headline-md text-headline-md text-primary mb-stack-md max-w-3xl">Your industry is a declaration, and we have already tested that claim three times.</h2>
+<div class="grid grid-cols-1 md:grid-cols-2 gap-gutter">
+<div>
+<p class="font-body-md text-body-md text-secondary mb-6">
+                    Nothing in the engine knows what a hospital is. The things your business is made of &mdash; and what may be done to them, by whom, and with whose approval &mdash; are written down in a registry, and the database tables, the permissions and the API are generated from what is written there.
+                </p>
+<p class="font-body-md text-body-md text-secondary mb-6">
+                    That is why a wastewater treatment works and a hospital ward already run on the same core with no changes to it. The water pack declares thirteen kinds of thing healthcare has never heard of. Not one line of the engine moved to accommodate them. A railcar, a work order, a consignment and a shift roster are the same kind of exercise.
+                </p>
+<p class="font-body-md text-body-md text-secondary">
+                    So the open question for rail, mining, telecoms, retail and agriculture is not whether the engine can carry them. It is how your data actually arrives, what your approval rules turn out to be once written down, and which of them are genuinely enforceable rather than merely wished for. That is a scoping conversation, and we would rather have it with you than print a timeline on a web page.
+                </p>
+</div>
+<div class="border-l border-outline-variant pl-8">
+<div class="font-label-caps text-label-caps text-primary mb-6">WHAT IS ALREADY BUILT, WHATEVER YOUR INDUSTRY</div>
+<ul class="font-body-md text-body-md text-secondary space-y-3">
+<li>The governed write path and the audit ledger</li>
+<li>Proposal and approval, including that the approver cannot be the proposer</li>
+<li>Your own database, and access enforced by the database itself</li>
+<li>Role-based masking of identifying fields</li>
+<li>The bridge that lets a model take the same actions a person can, through the same gate</li>
+</ul>
+<div class="font-label-caps text-label-caps text-primary mt-stack-md mb-6">WHAT IS NEW FOR YOU</div>
+<ul class="font-body-md text-body-md text-secondary space-y-3">
+<li>The things your business is made of, and the actions allowed on them</li>
+<li>Your approval thresholds and who holds them</li>
+<li>Checks specific to your rules and your regulator</li>
+<li>The binding to however your existing systems hand over data</li>
+</ul>
+</div>
+</div>
+</section>
+
+<section class="border border-outline-variant bg-surface-container p-stack-md md:p-stack-lg mb-stack-xl reveal-on-scroll is-visible">
+<div class="font-label-caps text-label-caps text-secondary mb-4">/03 WHAT THIS IS FOR</div>
+<h2 class="font-headline-md text-headline-md text-primary mb-stack-md max-w-3xl">Organisations no longer compete on information. They compete on understanding.</h2>
+<div class="grid grid-cols-1 md:grid-cols-2 gap-gutter">
+<div>
+<p class="font-body-md text-body-md text-secondary mb-6">
+                    For decades, enterprise technology has focused on recording work. A hospital, a mine and a rail network each run dozens of systems that record faithfully and understand nothing. Every system performs its individual function exceptionally well. Very few understand the enterprise as a whole.
+                </p>
+<p class="font-body-md text-body-md text-secondary">
+                    The consequence is the same everywhere. Executives wait weeks for answers that should take minutes. Knowledge disappears when experienced people retire. Departments optimise locally while the organisation underperforms globally. Artificial intelligence is deployed onto fragmented data, and produces fragmented intelligence.
+                </p>
+</div>
+<div class="border-l border-outline-variant pl-8">
+<p class="font-body-md text-body-md text-secondary mb-6">
+                    Our premise is different. The problem is not insufficient technology. It is insufficient organisational understanding.
+                </p>
+<p class="font-body-md text-body-md text-secondary">
+                    So we start where understanding is provable rather than asserted: a decision your people make over and over, made inside a system that records what was decided, on whose authority, and what it changed. That record is the beginning of an organisation that can understand itself. Everything else is built on it.
+                </p>
+</div>
+</div>
+</section>
+
+<!-- CTA Section -->
+<section class="mt-stack-xl bg-primary text-on-primary p-stack-md md:p-stack-lg reveal-on-scroll is-visible text-center md:text-left grid grid-cols-1 md:grid-cols-12 gap-gutter items-center">
+<div class="md:col-span-8"><h2 class="font-headline-lg-mobile md:font-headline-lg text-headline-lg-mobile md:text-headline-lg text-on-primary mb-4 tracking-tighter">Yours is on the roadmap. Move it up.</h2><p class="font-body-lg text-body-lg text-on-primary opacity-80 max-w-xl mx-auto md:mx-0">The five ahead of us get built in the order that serious conversations arrive in. Bring the decision your people make over and over that nobody can fully account for afterwards &mdash; thirty minutes, the live system, and a straight answer about where your industry actually stands.</p></div>
+<div class="md:col-span-4 mt-stack-md md:mt-0 md:text-right"><a class="inline-block bg-surface text-primary font-label-caps text-label-caps px-8 py-4 hover:bg-surface-container-high transition-colors border-none" href="mailto:luzuko@bhungane.com?subject=Industry%20enquiry">Talk to us</a></div>
+</section>
+</main>
+<!-- Footer -->
+<footer class="w-full py-stack-md px-margin-mobile md:px-margin-edge flex flex-col md:flex-row justify-between items-center max-w-[1280px] mx-auto bg-primary text-on-primary border-t border-on-tertiary-fixed-variant flat no shadows mt-auto">
+<div class="font-headline-sm text-headline-sm font-bold text-on-primary mb-4 md:mb-0">
+            PROGNO LABS
+        </div>
+<div class="flex flex-col md:flex-row items-center gap-4 text-center md:text-left mb-4 md:mb-0">
+<span class="text-secondary-fixed-dim font-label-caps text-label-caps">© 2026 PROGNO LABS (PTY) LTD. ALL RIGHTS RESERVED. JOHANNESBURG, SOUTH AFRICA.</span>
+</div>
+<div class="flex flex-wrap justify-center gap-4">
+<a class="text-secondary-fixed-dim font-label-caps text-label-caps hover:text-on-primary transition-colors duration-300" href="#">Security</a>
+<a class="text-secondary-fixed-dim font-label-caps text-label-caps hover:text-on-primary transition-colors duration-300" href="#">Privacy Policy</a>
+<a class="text-secondary-fixed-dim font-label-caps text-label-caps hover:text-on-primary transition-colors duration-300" href="#">Terms of Service</a>
+<a class="text-secondary-fixed-dim font-label-caps text-label-caps hover:text-on-primary transition-colors duration-300" href="#">Ethical Framework</a>
+<a class="text-secondary-fixed-dim font-label-caps text-label-caps hover:text-on-primary transition-colors duration-300" href="#">Contact</a>
+</div>
+</footer>
+<script>
+        document.addEventListener("DOMContentLoaded", () => {
+            const observer = new IntersectionObserver((entries) => {
+                entries.forEach(entry => {
+                    if (entry.isIntersecting) {
+                        entry.target.classList.add('is-visible');
+                    }
+                });
+            }, { threshold: 0.1 });
+
+            document.querySelectorAll('.reveal-on-scroll').forEach((el) => {
+                observer.observe(el);
+            });
+        });
+    </script>
+
+
+</body></html>

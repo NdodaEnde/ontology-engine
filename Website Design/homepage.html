@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Progno Labs | Governed AI for South African healthcare</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700;800;900&amp;family=JetBrains+Mono:wght@400;700&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+  tailwind.config = {
+    darkMode: "class",
+    theme: {
+      extend: {
+        "colors": {
+                "on-tertiary-fixed-variant": "#464747",
+                "surface-dim": "#dadada",
+                "surface": "#121212",
+                "primary-fixed-dim": "#c6c6c6",
+                "secondary": "#a0a0a0",
+                "surface-container": "#1e1e1e",
+                "on-error": "#ffffff",
+                "on-primary-fixed-variant": "#474747",
+                "on-error-container": "#93000a",
+                "on-secondary": "#1a1c1c",
+                "surface-container-lowest": "#0a0a0a",
+                "tertiary": "#ffffff",
+                "on-tertiary-fixed": "#1b1c1c",
+                "on-primary-fixed": "#1b1b1b",
+                "surface-container-high": "#2c2c2c",
+                "surface-container-highest": "#333333",
+                "secondary-fixed": "#e4e2e2",
+                "on-secondary-fixed": "#1b1c1c",
+                "outline-variant": "#444444",
+                "secondary-fixed-dim": "#c8c6c6",
+                "secondary-container": "#2c2c2c",
+                "tertiary-fixed": "#e3e2e2",
+                "on-tertiary": "#000000",
+                "inverse-primary": "#333333",
+                "error-container": "#93000a",
+                "inverse-on-surface": "#f1f1f1",
+                "surface-tint": "#ffffff",
+                "surface-variant": "#222222",
+                "on-primary": "#000000",
+                "on-background": "#ffffff",
+                "background": "#0a0a0a",
+                "on-surface-variant": "#c4c4c4",
+                "tertiary-container": "#e4e2e2",
+                "surface-container-low": "#181818",
+                "primary": "#ffffff",
+                "on-secondary-container": "#ffffff",
+                "inverse-surface": "#e2e2e2",
+                "primary-container": "#d4d4d4",
+                "on-surface": "#ffffff",
+                "outline": "#666666",
+                "error": "#ffb4ab",
+                "on-tertiary-container": "#1b1c1c",
+                "surface-bright": "#1a1c1c",
+                "tertiary-fixed-dim": "#c7c6c6",
+                "primary-fixed": "#e2e2e2",
+                "on-secondary-fixed-variant": "#474747",
+                "on-primary-container": "#1b1b1b"
+        },
+        "borderRadius": {
+                "DEFAULT": "0.25rem",
+                "lg": "0.5rem",
+                "xl": "0.75rem",
+                "full": "9999px"
+        },
+        "spacing": {
+                "stack-xl": "8rem",
+                "margin-edge": "4rem",
+                "margin-mobile": "1.5rem",
+                "stack-lg": "4rem",
+                "gutter": "1.5rem",
+                "stack-md": "2rem"
+        },
+        "fontFamily": {
+                "headline-xl": [
+                        "Hanken Grotesk"
+                ],
+                "headline-lg-mobile": [
+                        "Hanken Grotesk"
+                ],
+                "label-md": [
+                        "JetBrains Mono"
+                ],
+                "headline-sm": [
+                        "Hanken Grotesk"
+                ],
+                "headline-lg": [
+                        "Hanken Grotesk"
+                ],
+                "headline-md": [
+                        "Hanken Grotesk"
+                ],
+                "body-lg": [
+                        "Hanken Grotesk"
+                ],
+                "label-caps": [
+                        "JetBrains Mono"
+                ],
+                "body-md": [
+                        "Hanken Grotesk"
+                ]
+        },
+        "fontSize": {
+                "headline-xl": [
+                        "72px",
+                        {
+                                "lineHeight": "1.1",
+                                "letterSpacing": "-0.03em",
+                                "fontWeight": "600"
+                        }
+                ],
+                "headline-lg-mobile": [
+                        "36px",
+                        {
+                                "lineHeight": "1.2",
+                                "fontWeight": "500"
+                        }
+                ],
+                "label-md": [
+                        "14px",
+                        {
+                                "lineHeight": "1.4",
+                                "fontWeight": "400"
+                        }
+                ],
+                "headline-sm": [
+                        "24px",
+                        {
+                                "lineHeight": "1.4",
+                                "fontWeight": "600"
+                        }
+                ],
+                "headline-lg": [
+                        "48px",
+                        {
+                                "lineHeight": "1.2",
+                                "letterSpacing": "-0.02em",
+                                "fontWeight": "500"
+                        }
+                ],
+                "headline-md": [
+                        "32px",
+                        {
+                                "lineHeight": "1.3",
+                                "fontWeight": "500"
+                        }
+                ],
+                "body-lg": [
+                        "20px",
+                        {
+                                "lineHeight": "1.6",
+                                "fontWeight": "400"
+                        }
+                ],
+                "label-caps": [
+                        "12px",
+                        {
+                                "lineHeight": "1",
+                                "letterSpacing": "0.1em",
+                                "fontWeight": "700"
+                        }
+                ],
+                "body-md": [
+                        "16px",
+                        {
+                                "lineHeight": "1.6",
+                                "fontWeight": "400"
+                        }
+                ]
+        }
+},
+    },
+  }
+</script>
+<style>
+        .grid-bg {
+            background-size: 40px 40px;
+            background-image: 
+                linear-gradient(to right, rgba(255, 255, 255, 0.05) 1px, transparent 1px),
+                linear-gradient(to bottom, rgba(255, 255, 255, 0.05) 1px, transparent 1px);
+        }
+        .hide-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .hide-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+    </style>
+</head>
+<body class="bg-background text-on-background font-body-md antialiased selection:bg-primary selection:text-on-primary">
+<!-- Announcement Bar -->
+<div class="bg-surface-container-high text-on-surface py-2 px-margin-edge text-center font-label-md text-label-md flex justify-between items-center z-50 relative border-b border-outline-variant/30">
+<a class="hover:underline opacity-80 hover:opacity-100 transition-opacity" href="#">New field note: why bed planning off admission dates undercounts every ward that receives patients</a>
+<button class="material-symbols-outlined text-[16px] opacity-60 hover:opacity-100">close</button>
+</div>
+<!-- TopNavBar -->
+<nav class="bg-background/80 backdrop-blur-md full-width top-0 border-b border-outline-variant/30 sticky z-40 transition-colors duration-300" id="main-nav">
+<div class="flex justify-between items-center w-full px-margin-edge py-4 max-w-[1280px] mx-auto">
+<!-- Brand -->
+<a class="font-headline-sm text-headline-sm font-black tracking-tighter text-primary flex items-center gap-2 group" href="#">
+<span class="material-symbols-outlined text-[28px] group-hover:rotate-90 transition-transform duration-500 text-on-background">memory</span>
+            PROGNO LABS
+        </a>
+<!-- Navigation Links (Desktop) -->
+<div class="hidden md:flex items-center gap-8">
+<a class="font-label-caps text-label-caps text-primary font-bold border-b-2 border-primary hover:text-primary transition-colors duration-200 pb-1" href="#">Platform</a>
+<a class="font-label-caps text-label-caps text-secondary hover:text-primary transition-colors duration-200 pb-1" href="#">Solutions</a>
+<a class="font-label-caps text-label-caps text-secondary hover:text-primary transition-colors duration-200 pb-1" href="#">Intelligence</a>
+<a class="font-label-caps text-label-caps text-secondary hover:text-primary transition-colors duration-200 pb-1" href="#">Company</a>
+</div>
+<!-- Actions & Status -->
+<div class="flex items-center gap-6">
+<div class="hidden lg:flex items-center gap-2 font-label-caps text-[10px] text-secondary">
+<span class="w-2 h-2 rounded-full bg-green-500 animate-pulse"></span>
+                JOHANNESBURG, ZA
+            </div>
+<button class="hidden lg:flex items-center gap-2 border border-primary px-4 py-2 font-label-caps text-label-caps hover:bg-surface-container transition-colors">
+                See it running
+            </button>
+<button class="bg-primary text-on-primary px-6 py-2 font-label-caps text-label-caps hover:bg-surface-dim transition-colors flex items-center gap-2">
+                Send us your data
+            </button>
+<button class="md:hidden material-symbols-outlined text-primary">menu</button>
+</div>
+</div>
+</nav>
+<main>
+<!-- Hero Section -->
+<section class="relative h-[90vh] min-h-[700px] w-full bg-background flex flex-col justify-center overflow-hidden">
+<!-- Abstract Tech Background -->
+<div class="absolute inset-0 w-full h-full opacity-30 grid-bg"></div>
+<div class="absolute inset-0 w-full h-full bg-gradient-to-r from-background via-background/80 to-transparent z-10"></div>
+<div class="absolute top-1/2 right-0 transform -translate-y-1/2 w-2/3 h-full opacity-40 mix-blend-screen">
+<img alt="Abstract global data network visualization" class="object-cover w-full h-full grayscale" src="https://lh3.googleusercontent.com/aida-public/AB6AXuArjiKdqwgfQf1o5Xwbjy4SUJCWxpvB8p_FDPElh-rWkqI5auDv_L8MeY6GJCXiO3rx5F25CP1Es1xAKQeVAxkJ1qihfkNGJXhYq0DX02SpeuZTmFExYdxmGyGIAjSh-wieUaTFUzEQpDCeESRDM66a_KeGvY3_V-8mPQSTZsh2DUUHowRMAVI_cmUlGzLHuxTDi9VVqGC73DHbl9dU0fg7a-Z-FPJaIiYrCWcF_Hijb-ksNHXUKr9v"/>
+</div>
+<div class="relative z-20 max-w-[1280px] mx-auto px-margin-edge w-full">
+<div class="max-w-4xl">
+<div class="font-label-caps text-label-caps text-secondary mb-6 tracking-widest uppercase flex items-center gap-4">
+<span class="w-8 h-[1px] bg-secondary"></span>
+                    Johannesburg &middot; Healthcare &middot; Supply Chain &middot; Telecoms &middot; Utilities &middot; Rail &middot; Mining &middot; Retail &middot; Agriculture
+                </div>
+<h1 class="font-headline-xl text-headline-xl text-primary mb-8 font-medium tracking-tighter leading-tight">
+                    Organisations no longer compete on information. They compete on understanding.
+                </h1>
+<p class="font-body-lg text-body-lg text-secondary max-w-2xl mb-12">
+                    For decades, enterprise technology has focused on recording work. We build the layer that acts on it &mdash; where every change is authorised by a named person and written to an audit record in the same breath it is made. Your data sits in its own database, not your row in ours.
+                </p>
+<div class="flex items-center gap-4">
+<button class="bg-primary text-on-primary px-8 py-4 font-label-caps text-label-caps hover:bg-surface-dim transition-colors flex items-center gap-2">
+                        Start with your own data
+                        <span class="material-symbols-outlined text-[18px]">arrow_forward</span>
+</button>
+<button class="border border-outline-variant px-8 py-4 font-label-caps text-label-caps hover:bg-surface-container transition-colors flex items-center gap-2">
+<span class="material-symbols-outlined text-[18px]">play_circle</span>
+                        Watch: one action, one audit row
+                    </button>
+</div>
+</div>
+</div>
+</section>
+<!-- Operational Capabilities -->
+<section class="py-stack-xl max-w-[1280px] mx-auto px-margin-edge border-t border-outline-variant/30">
+<div class="grid grid-cols-12 gap-gutter mb-16">
+<div class="col-span-12 md:col-span-8">
+<h2 class="font-headline-lg text-headline-lg text-primary font-medium tracking-tight">
+                    The problem is not insufficient technology. It is insufficient organisational understanding.
+                </h2>
+</div>
+</div>
+<div class="font-label-caps text-label-caps text-secondary mb-8 border-b border-outline-variant/30 pb-2">Where Understanding Begins</div>
+<div class="grid grid-cols-1 md:grid-cols-3 gap-8">
+<!-- Capability 1 -->
+<div class="group bg-surface-container-low p-8 border border-outline-variant/20 hover:border-outline-variant transition-colors relative overflow-hidden">
+<div class="absolute top-0 left-0 w-full h-1 bg-primary transform scale-x-0 group-hover:scale-x-100 origin-left transition-transform duration-500"></div>
+<div class="material-symbols-outlined text-[40px] text-secondary mb-6 group-hover:text-primary transition-colors">account_tree</div>
+<h3 class="font-headline-md text-headline-md font-medium tracking-tight mb-4">Your domain is declared, not coded</h3>
+<p class="font-body-md text-secondary">
+                    A hospital possesses patients. A mine possesses production equipment. A logistics network possesses shipments. The entities differ; the architecture does not. Yours are declared once in a registry, and the tables, the API and the permissions are generated from what is written there. Changing how your organisation works is an edit, not a rewrite.
+                </p>
+</div>
+<!-- Capability 2 -->
+<div class="group bg-surface-container-low p-8 border border-outline-variant/20 hover:border-outline-variant transition-colors relative overflow-hidden">
+<div class="absolute top-0 left-0 w-full h-1 bg-primary transform scale-x-0 group-hover:scale-x-100 origin-left transition-transform duration-500"></div>
+<div class="material-symbols-outlined text-[40px] text-secondary mb-6 group-hover:text-primary transition-colors">memory_alt</div>
+<h3 class="font-headline-md text-headline-md font-medium tracking-tight mb-4">The record cannot be separated from the change</h3>
+<p class="font-body-md text-secondary">
+                    Knowledge disappears when experienced people retire, and every system records work without remembering why it was done. The audit row is written in the same transaction as the change &mdash; not afterwards, not by a listener, not on a schedule. Who acted, under what authority, and what the value was before. The ledger takes inserts only, for anyone.
+                </p>
+</div>
+<!-- Capability 3 -->
+<div class="group bg-surface-container-low p-8 border border-outline-variant/20 hover:border-outline-variant transition-colors relative overflow-hidden">
+<div class="absolute top-0 left-0 w-full h-1 bg-primary transform scale-x-0 group-hover:scale-x-100 origin-left transition-transform duration-500"></div>
+<div class="material-symbols-outlined text-[40px] text-secondary mb-6 group-hover:text-primary transition-colors">database</div>
+<h3 class="font-headline-md text-headline-md font-medium tracking-tight mb-4">Your data is in your own database</h3>
+<p class="font-body-md text-secondary">
+                    Artificial intelligence deployed onto fragmented data produces fragmented intelligence. So the data is consolidated into one database per client &mdash; physical separation, not a tenant column a mistaken query can see past. Access is enforced by the database itself, and identifying fields are masked by role. The shape POPIA asks for.
+                </p>
+</div>
+</div>
+</section>
+<!-- Industries -->
+<section class="py-stack-xl max-w-[1280px] mx-auto px-margin-edge border-t border-outline-variant/30">
+<div class="grid grid-cols-12 gap-gutter mb-16">
+<div class="col-span-12 md:col-span-8">
+<h2 class="font-headline-lg text-headline-lg text-primary font-medium tracking-tight">
+                    Every organisation, regardless of industry, faces exactly the same fundamental challenge. It must understand itself well enough to make better decisions.
+                </h2>
+</div>
+</div>
+<div class="font-label-caps text-label-caps text-secondary mb-8 border-b border-outline-variant/30 pb-2">Industries We Are Building For</div>
+<div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
+<a class="group border border-outline-variant/20 hover:border-outline-variant transition-colors p-6 flex flex-col justify-between min-h-[120px] bg-surface-container-low" href="Solutions.html">
+<div class="font-headline-sm text-headline-sm text-primary mb-4">HEALTHCARE</div>
+<div class="font-label-caps text-[10px] text-secondary flex items-center gap-2"><span class="w-1.5 h-1.5 rounded-full bg-green-500"></span>RUNNING TODAY</div>
+</a>
+<a class="group border border-outline-variant/20 hover:border-outline-variant transition-colors p-6 flex flex-col justify-between min-h-[120px] bg-surface-container-low" href="Solutions.html">
+<div class="font-headline-sm text-headline-sm text-primary mb-4">SUPPLY CHAIN</div>
+<div class="font-label-caps text-[10px] text-secondary flex items-center gap-2"><span class="w-1.5 h-1.5 rounded-full bg-green-500"></span>RUNNING TODAY</div>
+</a>
+<a class="group border border-outline-variant/20 hover:border-outline-variant transition-colors p-6 flex flex-col justify-between min-h-[120px] bg-surface-container-low" href="Solutions.html">
+<div class="font-headline-sm text-headline-sm text-secondary mb-4">TELECOMS</div>
+<div class="font-label-caps text-[10px] text-secondary flex items-center gap-2"><span class="w-1.5 h-1.5 rounded-full bg-secondary"></span>ON THE ROADMAP</div>
+</a>
+<a class="group border border-outline-variant/20 hover:border-outline-variant transition-colors p-6 flex flex-col justify-between min-h-[120px] bg-surface-container-low" href="Solutions.html">
+<div class="font-headline-sm text-headline-sm text-primary mb-4">UTILITIES</div>
+<div class="font-label-caps text-[10px] text-secondary flex items-center gap-2"><span class="w-1.5 h-1.5 rounded-full bg-green-500"></span>RUNNING TODAY</div>
+</a>
+<a class="group border border-outline-variant/20 hover:border-outline-variant transition-colors p-6 flex flex-col justify-between min-h-[120px] bg-surface-container-low" href="Solutions.html">
+<div class="font-headline-sm text-headline-sm text-secondary mb-4">RAIL</div>
+<div class="font-label-caps text-[10px] text-secondary flex items-center gap-2"><span class="w-1.5 h-1.5 rounded-full bg-secondary"></span>ON THE ROADMAP</div>
+</a>
+<a class="group border border-outline-variant/20 hover:border-outline-variant transition-colors p-6 flex flex-col justify-between min-h-[120px] bg-surface-container-low" href="Solutions.html">
+<div class="font-headline-sm text-headline-sm text-secondary mb-4">MINING</div>
+<div class="font-label-caps text-[10px] text-secondary flex items-center gap-2"><span class="w-1.5 h-1.5 rounded-full bg-secondary"></span>ON THE ROADMAP</div>
+</a>
+<a class="group border border-outline-variant/20 hover:border-outline-variant transition-colors p-6 flex flex-col justify-between min-h-[120px] bg-surface-container-low" href="Solutions.html">
+<div class="font-headline-sm text-headline-sm text-secondary mb-4">RETAIL</div>
+<div class="font-label-caps text-[10px] text-secondary flex items-center gap-2"><span class="w-1.5 h-1.5 rounded-full bg-secondary"></span>ON THE ROADMAP</div>
+</a>
+<a class="group border border-outline-variant/20 hover:border-outline-variant transition-colors p-6 flex flex-col justify-between min-h-[120px] bg-surface-container-low" href="Solutions.html">
+<div class="font-headline-sm text-headline-sm text-secondary mb-4">AGRICULTURE</div>
+<div class="font-label-caps text-[10px] text-secondary flex items-center gap-2"><span class="w-1.5 h-1.5 rounded-full bg-secondary"></span>ON THE ROADMAP</div>
+</a>
+</div>
+<p class="font-body-md text-secondary max-w-3xl">
+                Three are running today and five are ahead of us, and we have marked which is which rather than letting you find out later. Only the vocabulary changes between them &mdash; a ward, a railcar, a consignment, a shift roster. The architecture underneath is the same one, already built.
+            </p>
+</section>
+<!-- Strategic Briefings -->
+<section class="py-stack-xl bg-surface-container-low border-y border-outline-variant/30 grid-bg">
+<div class="max-w-[1280px] mx-auto px-margin-edge">
+<div class="flex justify-between items-end mb-12 border-b border-outline-variant/30 pb-4">
+<h2 class="font-headline-lg text-headline-lg text-primary font-medium tracking-tight">Field Notes</h2>
+<a class="font-label-caps text-label-caps text-secondary hover:text-primary transition-colors flex items-center gap-2" href="#">
+                    All field notes <span class="material-symbols-outlined text-[16px]">arrow_forward</span>
+</a>
+</div>
+<div class="grid grid-cols-1 md:grid-cols-2 gap-8">
+<a class="group flex flex-col justify-between p-8 bg-background border border-outline-variant/20 hover:border-primary/50 transition-all duration-300 min-h-[250px]" href="#">
+<div class="font-label-caps text-label-caps text-secondary mb-4">/ Bed Planning</div>
+<h3 class="font-headline-md text-headline-md text-primary group-hover:underline decoration-1 underline-offset-4 mb-4">Why bed planning off admission dates undercounts every ward that receives patients</h3>
+<div class="flex justify-between items-center mt-auto">
+<span class="font-label-caps text-[10px] text-secondary">2026 / PDF</span>
+<span class="material-symbols-outlined opacity-0 group-hover:opacity-100 transition-opacity">download</span>
+</div>
+</a>
+<a class="group flex flex-col justify-between p-8 bg-background border border-outline-variant/20 hover:border-primary/50 transition-all duration-300 min-h-[250px]" href="#">
+<div class="font-label-caps text-label-caps text-secondary mb-4">/ Clinical Governance</div>
+<h3 class="font-headline-md text-headline-md text-primary group-hover:underline decoration-1 underline-offset-4 mb-4">What a hospital board should ask before letting AI write to a clinical system</h3>
+<div class="flex justify-between items-center mt-auto">
+<span class="font-label-caps text-[10px] text-secondary">2026 / PDF</span>
+<span class="material-symbols-outlined opacity-0 group-hover:opacity-100 transition-opacity">download</span>
+</div>
+</a>
+</div>
+</div>
+</section>
+<!-- Global Action Block -->
+<section class="py-stack-xl max-w-[1280px] mx-auto px-margin-edge">
+<div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+<a class="group relative bg-surface-container-high p-8 flex items-center justify-between overflow-hidden border border-outline-variant/20 hover:border-outline-variant" href="#">
+<div class="absolute inset-0 bg-surface-variant transform scale-x-0 group-hover:scale-x-100 origin-left transition-transform duration-500"></div>
+<span class="relative z-10 font-headline-md text-headline-md text-primary">See it running</span>
+<span class="relative z-10 material-symbols-outlined text-[32px] group-hover:translate-x-2 transition-transform">arrow_forward</span>
+</a>
+<a class="group relative bg-primary p-8 flex items-center justify-between overflow-hidden text-on-primary hover:bg-surface-dim transition-colors" href="#">
+<span class="relative z-10 font-headline-md text-headline-md">Send us one month of ward data</span>
+<span class="relative z-10 material-symbols-outlined text-[32px] group-hover:translate-x-2 transition-transform">arrow_forward</span>
+</a>
+</div>
+</section>
+</main>
+<!-- Footer -->
+<footer class="bg-background full-width bottom border-t border-outline-variant/30 font-label-md text-label-md text-primary">
+<div class="grid grid-cols-12 gap-gutter px-margin-edge py-stack-lg max-w-[1280px] mx-auto">
+<!-- Brand Column -->
+<div class="col-span-12 md:col-span-3 flex flex-col gap-8">
+<a class="font-headline-sm text-headline-sm font-bold text-primary flex items-center gap-2" href="#">
+<span class="material-symbols-outlined">memory</span>
+                PROGNO LABS
+            </a>
+<p class="text-secondary text-[11px] font-label-caps leading-relaxed">
+                © 2026 PROGNO LABS (PTY) LTD. ALL RIGHTS RESERVED.<br/>
+                JOHANNESBURG, SOUTH AFRICA.
+            </p>
+</div>
+<!-- Links Column -->
+<div class="col-span-12 md:col-span-9 flex flex-wrap gap-8 justify-end">
+<a class="text-secondary hover:text-primary transition-colors font-label-caps" href="#">Privacy Policy</a>
+<a class="text-secondary hover:text-primary transition-colors font-label-caps" href="#">Terms of Service</a>
+<a class="text-secondary hover:text-primary transition-colors font-label-caps" href="#">Security &amp; POPIA</a>
+<a class="text-secondary hover:text-primary transition-colors font-label-caps" href="#">Who we are</a>
+<a class="text-secondary hover:text-primary transition-colors font-label-caps flex items-center gap-2" href="#">
+<span class="w-1.5 h-1.5 rounded-full bg-green-500"></span> Contact us
+            </a>
+</div>
+</div>
+</footer>
+<script>
+    window.addEventListener('scroll', () => {
+        const nav = document.getElementById('main-nav');
+        if (window.scrollY > 20) {
+            nav.classList.add('shadow-md', 'border-outline-variant/50');
+        } else {
+            nav.classList.remove('shadow-md', 'border-outline-variant/50');
+        }
+    });
+</script>
+</body></html>

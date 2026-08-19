@@ -1,0 +1,517 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Progno Labs | Governed AI for South African hospitals</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700;800;900&amp;family=JetBrains+Mono:wght@400;700&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+  tailwind.config = {
+    darkMode: "class",
+    theme: {
+      extend: {
+        "colors": {
+                "on-tertiary-fixed-variant": "#464747",
+                "surface-dim": "#dadada",
+                "surface": "#121212",
+                "primary-fixed-dim": "#c6c6c6",
+                "secondary": "#a0a0a0",
+                "surface-container": "#1e1e1e",
+                "on-error": "#ffffff",
+                "on-primary-fixed-variant": "#474747",
+                "on-error-container": "#93000a",
+                "on-secondary": "#1a1c1c",
+                "surface-container-lowest": "#0a0a0a",
+                "tertiary": "#ffffff",
+                "on-tertiary-fixed": "#1b1c1c",
+                "on-primary-fixed": "#1b1b1b",
+                "surface-container-high": "#2c2c2c",
+                "surface-container-highest": "#333333",
+                "secondary-fixed": "#e4e2e2",
+                "on-secondary-fixed": "#1b1c1c",
+                "outline-variant": "#444444",
+                "secondary-fixed-dim": "#c8c6c6",
+                "secondary-container": "#2c2c2c",
+                "tertiary-fixed": "#e3e2e2",
+                "on-tertiary": "#000000",
+                "inverse-primary": "#333333",
+                "error-container": "#93000a",
+                "inverse-on-surface": "#f1f1f1",
+                "surface-tint": "#ffffff",
+                "surface-variant": "#222222",
+                "on-primary": "#000000",
+                "on-background": "#ffffff",
+                "background": "#0a0a0a",
+                "on-surface-variant": "#c4c4c4",
+                "tertiary-container": "#e4e2e2",
+                "surface-container-low": "#181818",
+                "primary": "#ffffff",
+                "on-secondary-container": "#ffffff",
+                "inverse-surface": "#e2e2e2",
+                "primary-container": "#d4d4d4",
+                "on-surface": "#ffffff",
+                "outline": "#666666",
+                "error": "#ffb4ab",
+                "on-tertiary-container": "#1b1c1c",
+                "surface-bright": "#1a1c1c",
+                "tertiary-fixed-dim": "#c7c6c6",
+                "primary-fixed": "#e2e2e2",
+                "on-secondary-fixed-variant": "#474747",
+                "on-primary-container": "#1b1b1b"
+        },
+        "borderRadius": {
+                "DEFAULT": "0.25rem",
+                "lg": "0.5rem",
+                "xl": "0.75rem",
+                "full": "9999px"
+        },
+        "spacing": {
+                "stack-xl": "8rem",
+                "margin-edge": "4rem",
+                "margin-mobile": "1.5rem",
+                "stack-lg": "4rem",
+                "gutter": "1.5rem",
+                "stack-md": "2rem"
+        },
+        "fontFamily": {
+                "headline-xl": [
+                        "Hanken Grotesk"
+                ],
+                "headline-lg-mobile": [
+                        "Hanken Grotesk"
+                ],
+                "label-md": [
+                        "JetBrains Mono"
+                ],
+                "headline-sm": [
+                        "Hanken Grotesk"
+                ],
+                "headline-lg": [
+                        "Hanken Grotesk"
+                ],
+                "headline-md": [
+                        "Hanken Grotesk"
+                ],
+                "body-lg": [
+                        "Hanken Grotesk"
+                ],
+                "label-caps": [
+                        "JetBrains Mono"
+                ],
+                "body-md": [
+                        "Hanken Grotesk"
+                ]
+        },
+        "fontSize": {
+                "headline-xl": [
+                        "72px",
+                        {
+                                "lineHeight": "1.1",
+                                "letterSpacing": "-0.03em",
+                                "fontWeight": "600"
+                        }
+                ],
+                "headline-lg-mobile": [
+                        "36px",
+                        {
+                                "lineHeight": "1.2",
+                                "fontWeight": "500"
+                        }
+                ],
+                "label-md": [
+                        "14px",
+                        {
+                                "lineHeight": "1.4",
+                                "fontWeight": "400"
+                        }
+                ],
+                "headline-sm": [
+                        "24px",
+                        {
+                                "lineHeight": "1.4",
+                                "fontWeight": "600"
+                        }
+                ],
+                "headline-lg": [
+                        "48px",
+                        {
+                                "lineHeight": "1.2",
+                                "letterSpacing": "-0.02em",
+                                "fontWeight": "500"
+                        }
+                ],
+                "headline-md": [
+                        "32px",
+                        {
+                                "lineHeight": "1.3",
+                                "fontWeight": "500"
+                        }
+                ],
+                "body-lg": [
+                        "20px",
+                        {
+                                "lineHeight": "1.6",
+                                "fontWeight": "400"
+                        }
+                ],
+                "label-caps": [
+                        "12px",
+                        {
+                                "lineHeight": "1",
+                                "letterSpacing": "0.1em",
+                                "fontWeight": "700"
+                        }
+                ],
+                "body-md": [
+                        "16px",
+                        {
+                                "lineHeight": "1.6",
+                                "fontWeight": "400"
+                        }
+                ]
+        }
+},
+    },
+  }
+</script>
+<style>
+        .grid-bg {
+            background-size: 40px 40px;
+            background-image: 
+                linear-gradient(to right, rgba(255, 255, 255, 0.05) 1px, transparent 1px),
+                linear-gradient(to bottom, rgba(255, 255, 255, 0.05) 1px, transparent 1px);
+        }
+        .hide-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .hide-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+        html { scroll-behavior: smooth; }
+        .rule { border-top: 1px solid rgba(255,255,255,0.12); }
+    </style>
+</head>
+<body class="bg-background text-on-background font-body-md antialiased selection:bg-primary selection:text-on-primary">
+
+<!-- TopNavBar -->
+<nav class="bg-background/85 backdrop-blur-md top-0 border-b border-outline-variant/30 sticky z-40 transition-colors duration-300" id="main-nav">
+<div class="flex justify-between items-center w-full px-margin-mobile md:px-margin-edge py-4 max-w-[1280px] mx-auto">
+<a class="font-headline-sm text-headline-sm font-black tracking-tighter text-primary flex items-center gap-2 group" href="#top">
+<span class="material-symbols-outlined text-[28px] group-hover:rotate-90 transition-transform duration-500 text-on-background">memory</span>
+        PROGNO LABS
+</a>
+<div class="hidden md:flex items-center gap-8">
+<a class="font-label-caps text-label-caps text-secondary hover:text-primary transition-colors duration-200 pb-1" href="#how">How it works</a>
+<a class="font-label-caps text-label-caps text-secondary hover:text-primary transition-colors duration-200 pb-1" href="#built">What's built</a>
+<a class="font-label-caps text-label-caps text-secondary hover:text-primary transition-colors duration-200 pb-1" href="#occupancy">Beds</a>
+<a class="font-label-caps text-label-caps text-secondary hover:text-primary transition-colors duration-200 pb-1" href="#who">Who we are</a>
+</div>
+<div class="flex items-center gap-6">
+<a class="bg-primary text-on-primary px-6 py-2 font-label-caps text-label-caps hover:bg-surface-dim transition-colors flex items-center gap-2" href="#contact">
+        Start with your own data
+</a>
+<button class="md:hidden material-symbols-outlined text-primary">menu</button>
+</div>
+</div>
+</nav>
+
+<main id="top">
+
+<!-- Hero -->
+<section class="relative min-h-[86vh] w-full bg-background flex flex-col justify-center overflow-hidden py-stack-xl">
+<div class="absolute inset-0 w-full h-full opacity-30 grid-bg"></div>
+<div class="absolute inset-0 w-full h-full bg-gradient-to-r from-background via-background/90 to-background/40 z-10"></div>
+<div class="relative z-20 max-w-[1280px] mx-auto px-margin-mobile md:px-margin-edge w-full">
+<div class="max-w-4xl">
+<div class="font-label-caps text-label-caps text-secondary mb-6 tracking-widest uppercase flex items-center gap-4">
+<span class="w-8 h-[1px] bg-secondary"></span>
+        Johannesburg &middot; Built for South African healthcare
+</div>
+<h1 class="font-headline-xl text-headline-xl text-primary mb-8 font-medium tracking-tighter leading-tight">
+        AI that can act inside your hospital — and account for every single thing it does.
+</h1>
+<p class="font-body-lg text-body-lg text-secondary max-w-2xl mb-6">
+        Progno Labs builds the layer between your data and a decision. Nothing it changes goes unrecorded: every action is authorised by a named person and written to an audit log inside the same database transaction as the change itself. If the change happened, the record exists. There is no version of events where it doesn't.
+</p>
+<p class="font-body-md text-secondary max-w-2xl mb-12">
+        Your data sits in its own database. Not your row in ours — your database.
+</p>
+<div class="flex flex-col sm:flex-row items-start sm:items-center gap-4">
+<a class="bg-primary text-on-primary px-8 py-4 font-label-caps text-label-caps hover:bg-surface-dim transition-colors flex items-center gap-2" href="#contact">
+        Start with your own data
+<span class="material-symbols-outlined text-[18px]">arrow_forward</span>
+</a>
+<span class="font-label-md text-label-md text-secondary max-w-sm">Send us one month of ward movement data. We return a bed projection and the backtest behind it.</span>
+</div>
+</div>
+</div>
+</section>
+
+<!-- The problem -->
+<section class="py-stack-xl max-w-[1280px] mx-auto px-margin-mobile md:px-margin-edge border-t border-outline-variant/30">
+<div class="grid grid-cols-12 gap-gutter">
+<div class="col-span-12 md:col-span-4">
+<div class="font-label-caps text-label-caps text-secondary mb-4">/01 The problem</div>
+</div>
+<div class="col-span-12 md:col-span-8">
+<h2 class="font-headline-lg text-headline-lg text-primary font-medium tracking-tight mb-8">
+        AI stalls in hospitals at the same place every time: the moment it has to change something.
+</h2>
+<p class="font-body-lg text-body-lg text-secondary mb-6">
+        Reading data is easy and nobody is afraid of it. Writing is where it stops — because the first question your clinical governance committee asks is not "how accurate is the model." It is: <span class="text-primary">what did it do, who allowed it, and can we undo it.</span>
+</p>
+<p class="font-body-md text-secondary">
+        Most systems cannot answer that, because the record of what happened is written separately from the thing that happened — a log file, a nightly job, a table someone can edit. Two sources of truth that drift. We built the write path first, and the answer is structural rather than promised.
+</p>
+</div>
+</div>
+</section>
+
+<!-- How it works -->
+<section class="py-stack-xl bg-surface-container-low border-y border-outline-variant/30" id="how">
+<div class="max-w-[1280px] mx-auto px-margin-mobile md:px-margin-edge">
+<div class="font-label-caps text-label-caps text-secondary mb-4">/02 How it works</div>
+<h2 class="font-headline-lg text-headline-lg text-primary font-medium tracking-tight mb-12 max-w-3xl">Three decisions, made once, that the rest of the system inherits.</h2>
+
+<!-- write path diagram -->
+<div class="border border-outline-variant/20 bg-background p-6 md:p-10 mb-12 overflow-x-auto">
+<div class="font-label-caps text-label-caps text-secondary mb-6">The write path — every change, human or model</div>
+<svg viewBox="0 0 900 210" class="w-full min-w-[640px] h-auto" role="img" aria-label="Diagram of the governed write path">
+  <defs>
+    <marker id="ar" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto">
+      <path d="M0,0 L9,4.5 L0,9 z" fill="#666666"/>
+    </marker>
+  </defs>
+  <g font-family="JetBrains Mono" font-size="11" fill="#c4c4c4">
+    <rect x="4" y="70" width="140" height="54" fill="#1e1e1e" stroke="#444444"/>
+    <text x="74" y="94" text-anchor="middle" fill="#ffffff">REQUEST</text>
+    <text x="74" y="110" text-anchor="middle" font-size="9.5">person or model</text>
+
+    <line x1="148" y1="97" x2="196" y2="97" stroke="#666666" marker-end="url(#ar)"/>
+
+    <rect x="200" y="52" width="170" height="90" fill="#1e1e1e" stroke="#444444"/>
+    <text x="285" y="76" text-anchor="middle" fill="#ffffff">GATE</text>
+    <text x="285" y="94" text-anchor="middle" font-size="9.5">validate the payload</text>
+    <text x="285" y="109" text-anchor="middle" font-size="9.5">check authority</text>
+    <text x="285" y="124" text-anchor="middle" font-size="9.5">approver &#8800; proposer</text>
+
+    <line x1="374" y1="97" x2="422" y2="97" stroke="#666666" marker-end="url(#ar)"/>
+
+    <rect x="426" y="34" width="240" height="126" fill="#121212" stroke="#ffffff" stroke-dasharray="4 3"/>
+    <text x="546" y="56" text-anchor="middle" fill="#ffffff">ONE TRANSACTION</text>
+    <rect x="446" y="70" width="200" height="34" fill="#2c2c2c" stroke="#444444"/>
+    <text x="546" y="91" text-anchor="middle" font-size="10.5">the change to your data</text>
+    <rect x="446" y="112" width="200" height="34" fill="#2c2c2c" stroke="#444444"/>
+    <text x="546" y="133" text-anchor="middle" font-size="10.5">the audit record of it</text>
+
+    <line x1="670" y1="97" x2="718" y2="97" stroke="#666666" marker-end="url(#ar)"/>
+
+    <rect x="722" y="70" width="170" height="54" fill="#1e1e1e" stroke="#444444"/>
+    <text x="807" y="94" text-anchor="middle" fill="#ffffff">APPEND-ONLY LEDGER</text>
+    <text x="807" y="110" text-anchor="middle" font-size="9.5">no edits, no deletes</text>
+
+    <text x="546" y="182" text-anchor="middle" font-size="10" fill="#a0a0a0">Both succeed or neither does. A change without its record is not a state this system can reach.</text>
+  </g>
+</svg>
+</div>
+
+<div class="grid grid-cols-1 md:grid-cols-3 gap-8">
+<div class="group bg-background p-8 border border-outline-variant/20 hover:border-outline-variant transition-colors relative overflow-hidden">
+<div class="absolute top-0 left-0 w-full h-1 bg-primary transform scale-x-0 group-hover:scale-x-100 origin-left transition-transform duration-500"></div>
+<div class="material-symbols-outlined text-[40px] text-secondary mb-6 group-hover:text-primary transition-colors">verified_user</div>
+<h3 class="font-headline-md text-headline-md font-medium tracking-tight mb-4">The record cannot be separated from the change</h3>
+<p class="font-body-md text-secondary">
+        The audit row is written in the same transaction as the mutation. Not afterwards, not by a listener, not on a schedule. It carries who acted, under what authority, what the value was before, and what it became. The ledger takes inserts only — it has no update path and no delete path, for anyone.
+</p>
+</div>
+<div class="group bg-background p-8 border border-outline-variant/20 hover:border-outline-variant transition-colors relative overflow-hidden">
+<div class="absolute top-0 left-0 w-full h-1 bg-primary transform scale-x-0 group-hover:scale-x-100 origin-left transition-transform duration-500"></div>
+<div class="material-symbols-outlined text-[40px] text-secondary mb-6 group-hover:text-primary transition-colors">database</div>
+<h3 class="font-headline-md text-headline-md font-medium tracking-tight mb-4">Your data is in your own database</h3>
+<p class="font-body-md text-secondary">
+        One database per client — physical separation, not a tenant column that a mistaken query can see past. Inside it, access is enforced by the database itself rather than by application code, and identifying fields are masked by role, so a scheduler sees a bed and a ward while a clinician sees a patient. It is the shape POPIA asks for.
+</p>
+</div>
+<div class="group bg-background p-8 border border-outline-variant/20 hover:border-outline-variant transition-colors relative overflow-hidden">
+<div class="absolute top-0 left-0 w-full h-1 bg-primary transform scale-x-0 group-hover:scale-x-100 origin-left transition-transform duration-500"></div>
+<div class="material-symbols-outlined text-[40px] text-secondary mb-6 group-hover:text-primary transition-colors">account_tree</div>
+<h3 class="font-headline-md text-headline-md font-medium tracking-tight mb-4">Your domain is declared, not coded</h3>
+<p class="font-body-md text-secondary">
+        A ward, an admission, a prescription, an approval threshold — these are declared in a registry, and the database tables, the API and the permissions are generated from that declaration. Changing how your organisation works is an edit to the declaration, not a rewrite. The same unchanged core already runs a second vertical outside healthcare, which is how we know the separation holds.
+</p>
+</div>
+</div>
+</div>
+</section>
+
+<!-- What is built -->
+<section class="py-stack-xl max-w-[1280px] mx-auto px-margin-mobile md:px-margin-edge" id="built">
+<div class="font-label-caps text-label-caps text-secondary mb-4">/03 What is actually built</div>
+<h2 class="font-headline-lg text-headline-lg text-primary font-medium tracking-tight mb-6 max-w-3xl">You have been sold vapour before. So here is the honest inventory.</h2>
+<p class="font-body-lg text-body-lg text-secondary max-w-2xl mb-12">Everything in the first column runs today and we will show it to you running, in a live session, on request. Everything else is listed as what it is.</p>
+
+<div class="grid grid-cols-1 md:grid-cols-3 gap-8">
+<div class="border border-outline-variant/40 p-8 bg-surface-container-low">
+<div class="font-label-caps text-label-caps text-primary mb-6 flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-green-500"></span> RUNS TODAY</div>
+<ul class="font-body-md text-secondary space-y-4">
+<li>Registry and generated schema — object types, links and actions declared once, tables and permissions generated from the declaration</li>
+<li>Governed write path — audit row in the same transaction, locking that closes the gap between checking and changing</li>
+<li>Propose and approve — a proposal cannot be approved by the person who raised it</li>
+<li>Read API with database-enforced access control and role-based masking of identifying fields</li>
+<li>Model bridge — a language model calls the same actions a person does, through the same gate, leaving the same audit trail</li>
+<li>South African ID number validation</li>
+<li>Free-text medicine descriptions matched to NAPPI codes, with confirmed matches accumulating into a corpus that improves</li>
+<li>Ward occupancy mechanism — see below</li>
+<li>A second, non-healthcare vertical on the identical unchanged core</li>
+</ul>
+</div>
+<div class="border border-outline-variant/20 p-8">
+<div class="font-label-caps text-label-caps text-secondary mb-6 flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-amber-500"></span> BUILT, NOT YET CLEARED FOR USE</div>
+<ul class="font-body-md text-secondary space-y-4">
+<li>SA ICD-10 edit rules — coded against the published Master Industry Table concepts, but running on a sample table and not yet signed off by a clinical coder. We will not point it at your claims until it is, and we will tell you when that happens</li>
+<li>The full licensed NAPPI catalogue — the matching engine is built; the catalogue itself is licensed and loads once that licence is in place</li>
+</ul>
+</div>
+<div class="border border-outline-variant/20 p-8">
+<div class="font-label-caps text-label-caps text-secondary mb-6 flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-secondary"></span> NOT BUILT</div>
+<ul class="font-body-md text-secondary space-y-4">
+<li>Anything not named on this page.</li>
+<li class="pt-4 rule text-primary">Progno Labs has no deployed clients yet. The engine is built and we can show you it working; what it has not yet done is run a hospital. If that is disqualifying for you, better that you know it in the first five minutes than in month four. If it is not, the first group to deploy gets a level of attention that stops being available the moment there is a second.</li>
+</ul>
+</div>
+</div>
+</section>
+
+<!-- Occupancy -->
+<section class="py-stack-xl bg-surface-container-low border-y border-outline-variant/30 grid-bg" id="occupancy">
+<div class="max-w-[1280px] mx-auto px-margin-mobile md:px-margin-edge">
+<div class="grid grid-cols-12 gap-gutter">
+<div class="col-span-12 md:col-span-4">
+<div class="font-label-caps text-label-caps text-secondary mb-4">/04 Where we start</div>
+</div>
+<div class="col-span-12 md:col-span-8">
+<h2 class="font-headline-lg text-headline-lg text-primary font-medium tracking-tight mb-8">Beds. Because you already have the data, and the spreadsheet you use today is wrong in a way you can check.</h2>
+<p class="font-body-lg text-body-lg text-secondary mb-10">
+        Bed planning almost always runs off admission and discharge dates. That credits a patient's entire stay to the ward that admitted them — so a stay crossing three wards is counted once instead of three times. Wards that admit look busier than they are; wards that receive look emptier than they are. You are then asked to fund beds against those numbers.
+</p>
+<div class="grid grid-cols-1 sm:grid-cols-3 gap-6 mb-10">
+<div class="border-t border-outline-variant/40 pt-4">
+<div class="font-label-caps text-label-caps text-primary mb-2">Every ward counted</div>
+<p class="font-body-md text-secondary text-[15px]">A stay through three wards is three ward-stays, each counted where and when it happened.</p>
+</div>
+<div class="border-t border-outline-variant/40 pt-4">
+<div class="font-label-caps text-label-caps text-primary mb-2">Open records surfaced</div>
+<p class="font-body-md text-secondary text-[15px]">An encounter never closed occupies a bed forever. How we treat those is a stated choice in the report, not a hidden default.</p>
+</div>
+<div class="border-t border-outline-variant/40 pt-4">
+<div class="font-label-caps text-label-caps text-primary mb-2">No looking ahead</div>
+<p class="font-body-md text-secondary text-[15px]">The backtest reads your history only as it stood at the time, including when each record was captured. A test that peeks measures nothing.</p>
+</div>
+</div>
+<div class="border-l-2 border-primary pl-6">
+<p class="font-body-md text-primary mb-2">One thing to be clear about.</p>
+<p class="font-body-md text-secondary">
+        The mechanism is built and verified. It has no built-in assumptions about your hospital, because every distribution it uses is drawn from the history it is handed and no parameter has a default invented by us. Which means we cannot show you a forecast for your wards until you show us your wards. Any vendor who can is showing you their imagination.
+</p>
+</div>
+</div>
+</div>
+</div>
+</section>
+
+<!-- Who we are -->
+<section class="py-stack-xl max-w-[1280px] mx-auto px-margin-mobile md:px-margin-edge" id="who">
+<div class="grid grid-cols-12 gap-gutter">
+<div class="col-span-12 md:col-span-4">
+<div class="font-label-caps text-label-caps text-secondary mb-4">/05 Who we are</div>
+</div>
+<div class="col-span-12 md:col-span-8">
+<h2 class="font-headline-lg text-headline-lg text-primary font-medium tracking-tight mb-8">A small, senior team. You will work with the person who built it.</h2>
+<p class="font-body-lg text-body-lg text-secondary mb-6">
+        Progno Labs is a South African company, registered with CIPC and based in Johannesburg. It was founded by <span class="text-primary">Luzuko [SURNAME — fill in]</span>, who [ONE LINE OF BACKGROUND — the thing that makes a CIO trust you: years in health data, a system you built that is still running, a qualification, a prior deployment].
+</p>
+<p class="font-body-md text-secondary mb-6">
+        We are deliberately small. There is no account manager between you and the engineering, and no offshore team the work is passed to. When something is wrong you speak to whoever wrote it.
+</p>
+<p class="font-body-md text-secondary">
+        On privacy: patient data stays in South Africa, in a database belonging to your organisation alone. Identifying fields are masked by role at the database, not hidden in the interface. We are happy to take your information officer through it line by line before anything is signed.
+</p>
+</div>
+</div>
+</section>
+
+<!-- Contact / CTA -->
+<section class="border-t border-outline-variant/30" id="contact">
+<div class="max-w-[1280px] mx-auto px-margin-mobile md:px-margin-edge py-stack-xl">
+<div class="grid grid-cols-12 gap-gutter items-start">
+<div class="col-span-12 md:col-span-7">
+<div class="font-label-caps text-label-caps text-secondary mb-4">/06 Start</div>
+<h2 class="font-headline-lg text-headline-lg text-primary font-medium tracking-tight mb-8">Send us one month of ward movement data.</h2>
+<p class="font-body-lg text-body-lg text-secondary mb-8">
+        Admissions, transfers and discharges with their timestamps. De-identified is fine — we do not need names to count beds. We will return your true ward-level occupancy for that month, where it differs from what your current reporting says, and a backtest showing how the projection would have performed against what actually happened.
+</p>
+<ul class="font-body-md text-secondary space-y-3 mb-10">
+<li class="flex gap-3"><span class="material-symbols-outlined text-[18px] text-primary">check</span> No charge and no obligation for the first extract.</li>
+<li class="flex gap-3"><span class="material-symbols-outlined text-[18px] text-primary">check</span> Signed NDA before you send anything, if you would prefer.</li>
+<li class="flex gap-3"><span class="material-symbols-outlined text-[18px] text-primary">check</span> Roughly two weeks from usable extract to findings.</li>
+<li class="flex gap-3"><span class="material-symbols-outlined text-[18px] text-primary">check</span> If the data says your current numbers are fine, we will tell you that and you will have lost nothing.</li>
+</ul>
+</div>
+<div class="col-span-12 md:col-span-5 bg-surface-container-low border border-outline-variant/30 p-8">
+<div class="font-label-caps text-label-caps text-secondary mb-6">Get in touch</div>
+<a class="w-full bg-primary text-on-primary px-6 py-4 font-label-caps text-label-caps hover:bg-surface-dim transition-colors flex items-center justify-between mb-4" href="mailto:luzuko@bhungane.com?subject=Ward%20occupancy%20—%20data%20extract">
+        Email us
+<span class="material-symbols-outlined text-[18px]">arrow_forward</span>
+</a>
+<a class="w-full border border-outline-variant px-6 py-4 font-label-caps text-label-caps hover:bg-surface-container transition-colors flex items-center justify-between mb-8" href="tel:+27000000000">
+        Call [NUMBER — fill in]
+<span class="material-symbols-outlined text-[18px]">call</span>
+</a>
+<div class="rule pt-6 font-body-md text-secondary text-[15px]">
+<p class="mb-3">Not ready to send data? Ask for a 30-minute session instead — we open the running system, make a change through it, and show you the audit record that change produced.</p>
+<p>Progno Labs (Pty) Ltd &middot; Johannesburg, South Africa</p>
+</div>
+</div>
+</div>
+</div>
+</section>
+
+</main>
+
+<!-- Footer -->
+<footer class="bg-background border-t border-outline-variant/30 font-label-md text-label-md text-primary">
+<div class="grid grid-cols-12 gap-gutter px-margin-mobile md:px-margin-edge py-stack-lg max-w-[1280px] mx-auto">
+<div class="col-span-12 md:col-span-4 flex flex-col gap-6">
+<a class="font-headline-sm text-headline-sm font-bold text-primary flex items-center gap-2" href="#top">
+<span class="material-symbols-outlined">memory</span>
+        PROGNO LABS
+</a>
+<p class="text-secondary text-[11px] font-label-caps leading-relaxed">
+        &copy; 2026 PROGNO LABS (PTY) LTD.<br/>
+        JOHANNESBURG, SOUTH AFRICA.
+</p>
+</div>
+<div class="col-span-12 md:col-span-8 flex flex-wrap gap-8 md:justify-end items-start">
+<a class="text-secondary hover:text-primary transition-colors font-label-caps" href="#how">How it works</a>
+<a class="text-secondary hover:text-primary transition-colors font-label-caps" href="#built">What's built</a>
+<a class="text-secondary hover:text-primary transition-colors font-label-caps" href="#occupancy">Beds</a>
+<a class="text-secondary hover:text-primary transition-colors font-label-caps" href="#who">Who we are</a>
+<a class="text-secondary hover:text-primary transition-colors font-label-caps" href="#contact">Contact</a>
+</div>
+</div>
+</footer>
+
+<script>
+    window.addEventListener('scroll', () => {
+        const nav = document.getElementById('main-nav');
+        if (window.scrollY > 20) {
+            nav.classList.add('shadow-md', 'border-outline-variant/50');
+        } else {
+            nav.classList.remove('shadow-md', 'border-outline-variant/50');
+        }
+    });
+</script>
+</body></html>

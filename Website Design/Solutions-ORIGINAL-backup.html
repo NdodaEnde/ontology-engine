@@ -1,0 +1,248 @@
+<!DOCTYPE html><html class="light" lang="en"><head>
+<meta charset="utf-8">
+<meta content="width=device-width, initial-scale=1.0" name="viewport">
+<title>Solutions - Progno Labs</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;700&amp;display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet">
+<script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    "colors": {
+                        "tertiary-fixed": "#e3e2e2",
+                        "secondary": "#5e5e5e",
+                        "surface-bright": "#f9f9f9",
+                        "on-tertiary": "#ffffff",
+                        "on-error": "#ffffff",
+                        "tertiary-container": "#1b1c1c",
+                        "surface": "#f9f9f9",
+                        "on-primary-container": "#848484",
+                        "secondary-container": "#e4e2e2",
+                        "outline": "#7e7576",
+                        "on-surface": "#1a1c1c",
+                        "on-tertiary-fixed-variant": "#464747",
+                        "inverse-on-surface": "#f1f1f1",
+                        "on-tertiary-fixed": "#1b1c1c",
+                        "primary-container": "#1b1b1b",
+                        "on-secondary": "#ffffff",
+                        "surface-container-low": "#f3f3f3",
+                        "surface-container-lowest": "#ffffff",
+                        "surface-variant": "#e2e2e2",
+                        "error-container": "#ffdad6",
+                        "tertiary-fixed-dim": "#c7c6c6",
+                        "surface-container": "#eeeeee",
+                        "primary-fixed-dim": "#c6c6c6",
+                        "surface-dim": "#dadada",
+                        "on-primary-fixed-variant": "#474747",
+                        "surface-tint": "#5e5e5e",
+                        "secondary-fixed-dim": "#c8c6c6",
+                        "on-surface-variant": "#4c4546",
+                        "on-secondary-container": "#646464",
+                        "on-secondary-fixed-variant": "#474747",
+                        "outline-variant": "#cfc4c5",
+                        "primary": "#000000",
+                        "surface-container-high": "#e8e8e8",
+                        "surface-container-highest": "#e2e2e2",
+                        "background": "#f9f9f9",
+                        "on-background": "#1a1c1c",
+                        "on-primary": "#ffffff",
+                        "inverse-surface": "#2f3131",
+                        "secondary-fixed": "#e4e2e2",
+                        "error": "#ba1a1a",
+                        "on-error-container": "#93000a",
+                        "on-secondary-fixed": "#1b1c1c",
+                        "primary-fixed": "#e2e2e2",
+                        "on-primary-fixed": "#1b1b1b",
+                        "inverse-primary": "#c6c6c6",
+                        "tertiary": "#000000",
+                        "on-tertiary-container": "#848484"
+                    },
+                    "borderRadius": {
+                        "DEFAULT": "0.25rem",
+                        "lg": "0.5rem",
+                        "xl": "0.75rem",
+                        "full": "9999px"
+                    },
+                    "spacing": {
+                        "margin-mobile": "1.5rem",
+                        "gutter": "1.5rem",
+                        "margin-edge": "4rem",
+                        "stack-lg": "4rem",
+                        "stack-md": "2rem",
+                        "stack-xl": "8rem"
+                    },
+                    "fontFamily": {
+                        "headline-lg-mobile": ["Hanken Grotesk"],
+                        "headline-md": ["Hanken Grotesk"],
+                        "body-lg": ["Hanken Grotesk"],
+                        "label-md": ["JetBrains Mono"],
+                        "body-md": ["Hanken Grotesk"],
+                        "headline-lg": ["Hanken Grotesk"],
+                        "headline-sm": ["Hanken Grotesk"],
+                        "headline-xl": ["Hanken Grotesk"],
+                        "label-caps": ["JetBrains Mono"]
+                    },
+                    "fontSize": {
+                        "headline-lg-mobile": ["36px", { "lineHeight": "1.2", "fontWeight": "500" }],
+                        "headline-md": ["32px", { "lineHeight": "1.3", "fontWeight": "500" }],
+                        "body-lg": ["20px", { "lineHeight": "1.6", "fontWeight": "400" }],
+                        "label-md": ["14px", { "lineHeight": "1.4", "fontWeight": "400" }],
+                        "body-md": ["16px", { "lineHeight": "1.6", "fontWeight": "400" }],
+                        "headline-lg": ["48px", { "lineHeight": "1.2", "letterSpacing": "-0.02em", "fontWeight": "500" }],
+                        "headline-sm": ["24px", { "lineHeight": "1.4", "fontWeight": "600" }],
+                        "headline-xl": ["72px", { "lineHeight": "1.1", "letterSpacing": "-0.03em", "fontWeight": "600" }],
+                        "label-caps": ["12px", { "lineHeight": "1", "letterSpacing": "0.1em", "fontWeight": "700" }]
+                    }
+                }
+            }
+        }
+    </script>
+<style>
+        .grid-bg {
+            background-size: 40px 40px;
+            background-image: linear-gradient(to right, rgba(0,0,0,0.05) 1px, transparent 1px),
+                              linear-gradient(to bottom, rgba(0,0,0,0.05) 1px, transparent 1px);
+        }
+        .reveal-on-scroll {
+            opacity: 0;
+            transform: translateY(20px);
+            transition: all 0.6s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+        .reveal-on-scroll.is-visible {
+            opacity: 1;
+            transform: translateY(0);
+        }
+    </style>
+</head>
+<body class="bg-background text-on-background font-body-md text-body-md antialiased overflow-x-hidden selection:bg-primary selection:text-on-primary min-h-screen flex flex-col">
+<!-- TopNavBar -->
+<nav class="fixed top-0 left-0 w-full z-50 flex justify-between items-center px-margin-mobile md:px-margin-edge h-16 max-w-[1280px] mx-auto bg-surface border-b border-outline-variant flat no shadows">
+<div class="font-headline-sm text-headline-sm font-bold tracking-tighter text-primary">
+            PROGNO LABS
+        </div>
+<div class="hidden md:flex items-center gap-6">
+<a class="text-secondary font-label-caps text-label-caps hover:text-primary transition-colors duration-200" href="#">Platform</a>
+<a class="text-primary border-b-2 border-primary pb-1 font-label-caps text-label-caps hover:text-primary transition-colors duration-200 opacity-80" href="#">Solutions</a>
+<a class="text-secondary font-label-caps text-label-caps hover:text-primary transition-colors duration-200" href="#">Resources</a>
+<a class="text-secondary font-label-caps text-label-caps hover:text-primary transition-colors duration-200" href="#">Company</a>
+</div>
+<div class="flex items-center gap-4">
+<button class="hidden md:block bg-primary text-on-primary font-label-caps text-label-caps px-4 py-2 hover:bg-[#333333] transition-colors">
+                Secure Login
+            </button>
+<button class="md:hidden text-primary">
+<span class="material-symbols-outlined" data-icon="menu">menu</span>
+</button>
+</div>
+</nav>
+<!-- Main Content -->
+<main class="flex-grow pt-32 pb-stack-xl px-margin-mobile md:px-margin-edge max-w-[1280px] mx-auto w-full">
+<!-- Header -->
+<header class="mb-stack-xl reveal-on-scroll is-visible">
+<div class="inline-block mb-4 px-3 py-1 bg-surface-container-high border border-outline-variant font-label-caps text-label-caps text-secondary">
+                /01 STRATEGIC APPLICATIONS
+            </div>
+<h1 class="font-headline-lg-mobile md:font-headline-xl text-headline-lg-mobile md:text-headline-xl text-primary max-w-4xl tracking-tighter">
+                Mission-Critical Outcomes
+            </h1>
+<p class="mt-stack-md font-body-lg text-body-lg text-secondary max-w-2xl">
+                Deploying advanced intelligence architecture to secure operational advantage in volatile environments. Our solutions are engineered for absolute certainty when failure is not an option.
+            </p>
+</header>
+<!-- Cinematic Grid -->
+<section class="grid grid-cols-1 md:grid-cols-12 gap-gutter mb-stack-xl">
+<!-- Global Supply Chain Security -->
+<article class="col-span-1 md:col-span-12 group reveal-on-scroll border border-outline-variant bg-surface relative overflow-hidden min-h-[500px] flex flex-col md:flex-row is-visible">
+<div class="w-full md:w-1/2 p-stack-md flex flex-col justify-between z-10 bg-surface md:bg-transparent">
+<div>
+<div class="font-label-caps text-label-caps text-secondary mb-4 border border-outline-variant inline-block px-2 py-1 bg-surface-container">NODE: ALPHA</div>
+<h2 class="font-headline-md text-headline-md text-primary mb-4">Global Supply Chain Security</h2>
+<p class="font-body-md text-body-md text-secondary">
+                            Predictive disruption modeling and real-time logistics vector analysis. Maintain asset integrity across hostile or degrading infrastructure channels.
+                        </p>
+</div>
+<div class="mt-stack-md">
+<button class="font-label-caps text-label-caps text-primary hover:text-secondary transition-colors flex items-center gap-2">
+                            VIEW ARCHITECTURE <span class="material-symbols-outlined text-[16px]" data-icon="arrow_forward">arrow_forward</span>
+</button>
+</div>
+</div>
+<div class="w-full md:w-1/2 h-64 md:h-auto relative border-l border-outline-variant">
+<div class="absolute inset-0 bg-cover bg-center grayscale opacity-80 group-hover:opacity-100 transition-opacity duration-500" data-alt="A high-contrast, black and white technical schematic overlaid on a highly detailed satellite view of a massive global shipping port at night. Intense, precise geometric lines track complex logistics routes. Minimalist light-mode aesthetic, stark contrasts, professional intelligence dashboard atmosphere." style="background-image: url('https://lh3.googleusercontent.com/aida-public/AB6AXuBJ_xbiV8AUaljRGvVD7ERaqYc4Ktf8qQayXVPCGMgkMJhm8a7cV0TPXNf645pdlZIyQm8xODioDeTtGMHMemp3y-67tGXoVkpqjbi7gxarM_cbr0uvsKY_Mv8j_trdhd1TGLXzM1y27sZ9sRkIld9l3nSZIYPV39vX1iSaXMKFL4aTuhjQFguDVDnl78vH1M2TA9jMvbpCMJhGXL5O54WwrdYnE22nwBX9gNpxPQ_acgZxs1PbuDMY')"></div>
+<div class="absolute inset-0 bg-gradient-to-r from-surface to-transparent hidden md:block"></div>
+</div>
+</article>
+<!-- Tactical AI -->
+<article class="col-span-1 md:col-span-6 group reveal-on-scroll border border-outline-variant bg-surface relative overflow-hidden min-h-[400px] flex flex-col is-visible">
+<div class="h-48 relative border-b border-outline-variant">
+<div class="absolute inset-0 bg-cover bg-center grayscale opacity-70 group-hover:opacity-100 transition-opacity duration-500" data-alt="Abstract, high-resolution generative data visualization resembling a complex neural network or tactical threat matrix. Crisp black lines intersecting on a stark white background with sparse, clinical precision. Authoritative, modern minimalist aesthetic suitable for a defense contractor." style="background-image: url('https://lh3.googleusercontent.com/aida-public/AB6AXuC14zqDz2nKCFpysigbzWmrBQoo7jj3HX6TcEG87_NkRcDArHrKII3DbKa5EuHgkeZz3lc7hZAU1VAfzE7zzYOpGwknktPqF61qG1O6be44G7n6pb4YryCvu1ip_vgOwCDDEU0s8YvzWPVcXoVM3TgVQ6fZn8xAeItveuwBl0QL80-vR9ZOj601oCTW6Z_XdCarncaZufDmtDLazb3BnZnhromy0dkDlHbcAYYeSq9km0Etk7Xp8DAY')"></div>
+</div>
+<div class="p-stack-md flex-grow flex flex-col justify-between bg-surface">
+<div>
+<div class="font-label-caps text-label-caps text-secondary mb-4 border border-outline-variant inline-block px-2 py-1 bg-surface-container">NODE: BETA</div>
+<h2 class="font-headline-sm text-headline-sm text-primary mb-2">Tactical AI</h2>
+<p class="font-body-md text-body-md text-secondary">
+                            Autonomous threat detection and rapid-response decision matrices deployed at the tactical edge.
+                        </p>
+</div>
+</div>
+</article>
+<!-- Financial Resilience -->
+<article class="col-span-1 md:col-span-6 group reveal-on-scroll border border-outline-variant bg-surface relative overflow-hidden min-h-[400px] flex flex-col is-visible">
+<div class="h-48 relative border-b border-outline-variant">
+<div class="absolute inset-0 bg-cover bg-center grayscale opacity-70 group-hover:opacity-100 transition-opacity duration-500" data-alt="Macro photography of server racks or quantum computing infrastructure bathed in stark, clinical white light. Extreme depth of field focusing on precise, metallic components. High-contrast industrial design, conveying absolute security and financial system resilience in a minimalist style." style="background-image: url('https://lh3.googleusercontent.com/aida-public/AB6AXuBHcW3giM_0pB2tqB2ynbCEcmg6VS7lxmyZbvbqh5qRqg27VtFqTqvZanQdYj7skUeviHoULRI3PRoIV1J4rKHFq4Wfxy2aDxrIbQhpGY1bd6zFx-tQpaMeUMcRSwZb4CgamdxQvIA6BX03gHiX7fBvQ7ZTz-W9BSenJiIluLX17OIdy8dEtqIXamG7Ebl2sLEPi36x5i4CGkzXDghBMEL0JafuleYkWiaqkh04rv9GQTQjUMIn6AZO')"></div>
+</div>
+<div class="p-stack-md flex-grow flex flex-col justify-between bg-surface">
+<div>
+<div class="font-label-caps text-label-caps text-secondary mb-4 border border-outline-variant inline-block px-2 py-1 bg-surface-container">NODE: GAMMA</div>
+<h2 class="font-headline-sm text-headline-sm text-primary mb-2">Financial Resilience</h2>
+<p class="font-body-md text-body-md text-secondary">
+                            Algorithmic stabilization of capital flow during systemic shocks. Secure ledger compartmentalization.
+                        </p>
+</div>
+</div>
+</article>
+</section>
+<!-- CTA Section -->
+<section class="mt-stack-xl bg-primary text-on-primary p-stack-md md:p-stack-lg reveal-on-scroll text-center md:text-left grid grid-cols-1 md:grid-cols-12 gap-gutter items-center">
+<div class="md:col-span-8"><h2 class="font-headline-lg-mobile md:font-headline-lg text-headline-lg-mobile md:text-headline-lg text-on-primary mb-4 tracking-tighter">Deploy Strategic Intelligence</h2><p class="font-body-lg text-body-lg text-on-primary opacity-80 max-w-xl mx-auto md:mx-0">Initiate integration protocol to discuss specific operational parameters and custom deployment paths for your organization.</p></div>
+<div class="md:col-span-4 mt-stack-md md:mt-0 md:text-right"><a class="inline-block bg-surface text-primary font-label-caps text-label-caps px-8 py-4 hover:bg-surface-container-high transition-colors border-none" href="#">Initiate Integration Protocol</a></div>
+</section>
+</main>
+<!-- Footer -->
+<footer class="w-full py-stack-md px-margin-mobile md:px-margin-edge flex flex-col md:flex-row justify-between items-center max-w-[1280px] mx-auto bg-primary text-on-primary border-t border-on-tertiary-fixed-variant flat no shadows mt-auto">
+<div class="font-headline-sm text-headline-sm font-bold text-on-primary mb-4 md:mb-0">
+            PROGNO LABS
+        </div>
+<div class="flex flex-col md:flex-row items-center gap-4 text-center md:text-left mb-4 md:mb-0">
+<span class="text-secondary-fixed-dim font-label-caps text-label-caps">© 2024 PROGNO LABS. ALL RIGHTS RESERVED. STRATEGIC INTELLIGENCE DIVISION.</span>
+</div>
+<div class="flex flex-wrap justify-center gap-4">
+<a class="text-secondary-fixed-dim font-label-caps text-label-caps hover:text-on-primary transition-colors duration-300" href="#">Security</a>
+<a class="text-secondary-fixed-dim font-label-caps text-label-caps hover:text-on-primary transition-colors duration-300" href="#">Privacy Policy</a>
+<a class="text-secondary-fixed-dim font-label-caps text-label-caps hover:text-on-primary transition-colors duration-300" href="#">Terms of Service</a>
+<a class="text-secondary-fixed-dim font-label-caps text-label-caps hover:text-on-primary transition-colors duration-300" href="#">Ethical Framework</a>
+<a class="text-secondary-fixed-dim font-label-caps text-label-caps hover:text-on-primary transition-colors duration-300" href="#">Contact</a>
+</div>
+</footer>
+<script>
+        document.addEventListener("DOMContentLoaded", () => {
+            const observer = new IntersectionObserver((entries) => {
+                entries.forEach(entry => {
+                    if (entry.isIntersecting) {
+                        entry.target.classList.add('is-visible');
+                    }
+                });
+            }, { threshold: 0.1 });
+
+            document.querySelectorAll('.reveal-on-scroll').forEach((el) => {
+                observer.observe(el);
+            });
+        });
+    </script>
+
+
+</body></html>

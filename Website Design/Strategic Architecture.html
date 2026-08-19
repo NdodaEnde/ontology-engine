@@ -1,0 +1,359 @@
+<!DOCTYPE html><html class="dark" lang="en"><head>
+<meta charset="utf-8">
+<meta content="width=device-width, initial-scale=1.0" name="viewport">
+<title>Progno Labs | The Architecture</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com" rel="preconnect">
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect">
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;700&amp;display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet">
+<script id="tailwind-config">
+        tailwind.config = {
+          darkMode: "class",
+          theme: {
+            extend: {
+              "colors": {
+                      "tertiary-fixed": "#e3e2e2",
+                      "secondary": "#5e5e5e",
+                      "surface-bright": "#f9f9f9",
+                      "on-tertiary": "#ffffff",
+                      "on-error": "#ffffff",
+                      "tertiary-container": "#1b1c1c",
+                      "surface": "#f9f9f9",
+                      "on-primary-container": "#848484",
+                      "secondary-container": "#e4e2e2",
+                      "outline": "#7e7576",
+                      "on-surface": "#1a1c1c",
+                      "on-tertiary-fixed-variant": "#464747",
+                      "inverse-on-surface": "#f1f1f1",
+                      "on-tertiary-fixed": "#1b1c1c",
+                      "primary-container": "#1b1b1b",
+                      "on-secondary": "#ffffff",
+                      "surface-container-low": "#f3f3f3",
+                      "surface-container-lowest": "#ffffff",
+                      "surface-variant": "#e2e2e2",
+                      "error-container": "#ffdad6",
+                      "tertiary-fixed-dim": "#c7c6c6",
+                      "surface-container": "#eeeeee",
+                      "primary-fixed-dim": "#c6c6c6",
+                      "surface-dim": "#dadada",
+                      "on-primary-fixed-variant": "#474747",
+                      "surface-tint": "#5e5e5e",
+                      "secondary-fixed-dim": "#c8c6c6",
+                      "on-surface-variant": "#4c4546",
+                      "on-secondary-container": "#646464",
+                      "on-secondary-fixed-variant": "#474747",
+                      "outline-variant": "#cfc4c5",
+                      "primary": "#000000",
+                      "surface-container-high": "#e8e8e8",
+                      "surface-container-highest": "#e2e2e2",
+                      "background": "#f9f9f9",
+                      "on-background": "#1a1c1c",
+                      "on-primary": "#ffffff",
+                      "inverse-surface": "#2f3131",
+                      "secondary-fixed": "#e4e2e2",
+                      "error": "#ba1a1a",
+                      "on-error-container": "#93000a",
+                      "on-secondary-fixed": "#1b1c1c",
+                      "primary-fixed": "#e2e2e2",
+                      "on-primary-fixed": "#1b1b1b",
+                      "inverse-primary": "#c6c6c6",
+                      "tertiary": "#000000",
+                      "on-tertiary-container": "#848484"
+              },
+              "borderRadius": {
+                      "DEFAULT": "0.25rem",
+                      "lg": "0.5rem",
+                      "xl": "0.75rem",
+                      "full": "9999px"
+              },
+              "spacing": {
+                      "margin-mobile": "1.5rem",
+                      "gutter": "1.5rem",
+                      "margin-edge": "4rem",
+                      "stack-lg": "4rem",
+                      "stack-md": "2rem",
+                      "stack-xl": "8rem"
+              },
+              "fontFamily": {
+                      "headline-lg-mobile": [
+                              "Hanken Grotesk"
+                      ],
+                      "headline-md": [
+                              "Hanken Grotesk"
+                      ],
+                      "body-lg": [
+                              "Hanken Grotesk"
+                      ],
+                      "label-md": [
+                              "JetBrains Mono"
+                      ],
+                      "body-md": [
+                              "Hanken Grotesk"
+                      ],
+                      "headline-lg": [
+                              "Hanken Grotesk"
+                      ],
+                      "headline-sm": [
+                              "Hanken Grotesk"
+                      ],
+                      "headline-xl": [
+                              "Hanken Grotesk"
+                      ],
+                      "label-caps": [
+                              "JetBrains Mono"
+                      ]
+              },
+              "fontSize": {
+                      "headline-lg-mobile": [
+                              "36px",
+                              {
+                                      "lineHeight": "1.2",
+                                      "fontWeight": "500"
+                              }
+                      ],
+                      "headline-md": [
+                              "32px",
+                              {
+                                      "lineHeight": "1.3",
+                                      "fontWeight": "500"
+                              }
+                      ],
+                      "body-lg": [
+                              "20px",
+                              {
+                                      "lineHeight": "1.6",
+                                      "fontWeight": "400"
+                              }
+                      ],
+                      "label-md": [
+                              "14px",
+                              {
+                                      "lineHeight": "1.4",
+                                      "fontWeight": "400"
+                              }
+                      ],
+                      "body-md": [
+                              "16px",
+                              {
+                                      "lineHeight": "1.6",
+                                      "fontWeight": "400"
+                              }
+                      ],
+                      "headline-lg": [
+                              "48px",
+                              {
+                                      "lineHeight": "1.2",
+                                      "letterSpacing": "-0.02em",
+                                      "fontWeight": "500"
+                              }
+                      ],
+                      "headline-sm": [
+                              "24px",
+                              {
+                                      "lineHeight": "1.4",
+                                      "fontWeight": "600"
+                              }
+                      ],
+                      "headline-xl": [
+                              "72px",
+                              {
+                                      "lineHeight": "1.1",
+                                      "letterSpacing": "-0.03em",
+                                      "fontWeight": "600"
+                              }
+                      ],
+                      "label-caps": [
+                              "12px",
+                              {
+                                      "lineHeight": "1",
+                                      "letterSpacing": "0.1em",
+                                      "fontWeight": "700"
+                              }
+                      ]
+              }
+      },
+          },
+        }
+    </script>
+<style>
+        body {
+            background-color: #0a0a0a; /* Forcing dark mode aesthetic despite config */
+            color: #ffffff;
+        }
+        .grid-bg {
+            background-image: linear-gradient(to right, rgba(255,255,255,0.05) 1px, transparent 1px),
+                              linear-gradient(to bottom, rgba(255,255,255,0.05) 1px, transparent 1px);
+            background-size: 40px 40px;
+        }
+        .glass-panel {
+            background: rgba(255, 255, 255, 0.03);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+    </style>
+</head>
+<body class="font-body-md text-body-md antialiased overflow-x-hidden relative grid-bg min-h-screen">
+<!-- TopNavBar -->
+<header class="bg-surface dark:bg-on-tertiary-fixed border-b border-outline-variant dark:border-on-tertiary-fixed-variant fixed top-0 left-0 w-full z-50 flex justify-between items-center px-margin-edge h-16 max-w-[1280px] mx-auto hidden md:flex">
+<div class="font-headline-sm text-headline-sm font-bold tracking-tighter text-primary dark:text-on-primary">
+            PROGNO LABS
+        </div>
+<nav class="flex items-center gap-8">
+<a class="text-primary dark:text-on-primary border-b-2 border-primary dark:border-on-primary pb-1 font-label-caps text-label-caps hover:text-primary dark:hover:text-on-primary transition-colors duration-200 opacity-80 transition-opacity duration-150" href="#">Platform</a>
+<a class="text-secondary dark:text-on-secondary-fixed-variant font-label-caps text-label-caps hover:text-primary dark:hover:text-on-primary transition-colors duration-200" href="#">Industries</a>
+<a class="text-secondary dark:text-on-secondary-fixed-variant font-label-caps text-label-caps hover:text-primary dark:hover:text-on-primary transition-colors duration-200" href="#">Resources</a>
+<a class="text-secondary dark:text-on-secondary-fixed-variant font-label-caps text-label-caps hover:text-primary dark:hover:text-on-primary transition-colors duration-200" href="#">Company</a>
+</nav>
+<div class="flex items-center gap-4">
+<button class="bg-on-primary text-primary font-label-caps text-label-caps px-6 py-2 hover:bg-surface-variant transition-colors">
+                Talk to us
+            </button>
+</div>
+</header>
+<!-- Mobile Header -->
+<header class="md:hidden bg-on-tertiary-fixed border-b border-on-tertiary-fixed-variant fixed top-0 left-0 w-full z-50 flex justify-between items-center px-margin-mobile h-16">
+<div class="font-headline-sm text-headline-sm font-bold tracking-tighter text-on-primary">
+            PROGNO LABS
+        </div>
+<button class="text-on-primary">
+<span class="material-symbols-outlined">menu</span>
+</button>
+</header>
+<!-- Main Content -->
+<main class="pt-24 md:pt-32 pb-stack-xl max-w-[1280px] mx-auto px-margin-mobile md:px-margin-edge">
+<!-- Hero Section -->
+<section class="mb-stack-xl grid grid-cols-1 md:grid-cols-12 gap-gutter items-end">
+<div class="md:col-span-8">
+<span class="inline-block px-3 py-1 bg-surface-variant text-primary font-label-caps text-label-caps mb-6 uppercase border border-outline/20">System Overview</span>
+<h1 class="font-headline-xl text-headline-xl text-on-primary mb-6">Every organisation already thinks. The question is whether it thinks well.</h1>
+<p class="font-body-lg text-body-lg text-tertiary-fixed-dim max-w-2xl">
+                    Every organisation observes, remembers, reasons, decides and learns &mdash; whether or not anyone designed it to. Most do it through people, habit and spreadsheets, and lose it when those people leave. This is the layer that makes those functions explicit, so the organisation keeps them.
+                </p>
+</div>
+<div class="md:col-span-4 flex md:justify-end mt-8 md:mt-0">
+<div class="text-right border-l border-on-tertiary-fixed-variant pl-6">
+<p class="font-label-caps text-label-caps text-secondary mb-2 uppercase">Status</p>
+<p class="font-headline-sm text-headline-sm text-on-primary flex items-center gap-2 justify-end">
+<span class="w-2 h-2 bg-on-primary rounded-full animate-pulse"></span>
+                        Built and running
+                    </p>
+</div>
+</div>
+</section>
+<!-- Matrix -->
+<section class="mb-stack-xl">
+<div class="flex items-center justify-between mb-8 border-b border-on-tertiary-fixed-variant pb-4">
+<h2 class="font-headline-md text-headline-md text-on-primary">Capability Matrix</h2>
+<span class="font-label-caps text-label-caps text-secondary">/01</span>
+</div>
+<div class="grid grid-cols-1 md:grid-cols-3 gap-gutter">
+<!-- Card 1 -->
+<div class="glass-panel p-8 relative overflow-hidden group">
+<div class="absolute top-0 right-0 p-4 opacity-10 group-hover:opacity-20 transition-opacity">
+<span class="material-symbols-outlined text-6xl">account_tree</span>
+</div>
+<span class="font-label-caps text-label-caps text-secondary block mb-4 uppercase">Node Alpha</span>
+<h3 class="font-headline-sm text-headline-sm text-on-primary mb-4">A Shared Language</h3>
+<p class="font-body-md text-body-md text-tertiary-fixed-dim mb-8">
+                        The things your business is made of &mdash; and what may be done to them, by whom, with whose approval &mdash; written down once in a registry. The tables, the permissions and the API are generated from what is written there. A hospital possesses patients; a mine possesses equipment. The entities differ; the architecture does not.
+                    </p>
+<div class="h-1 w-12 bg-on-primary group-hover:w-24 transition-all duration-300"></div>
+</div>
+<!-- Card 2 -->
+<div class="glass-panel p-8 relative overflow-hidden group">
+<div class="absolute top-0 right-0 p-4 opacity-10 group-hover:opacity-20 transition-opacity">
+<span class="material-symbols-outlined text-6xl">router</span>
+</div>
+<span class="font-label-caps text-label-caps text-secondary block mb-4 uppercase">Node Beta</span>
+<h3 class="font-headline-sm text-headline-sm text-on-primary mb-4">Institutional Memory</h3>
+<p class="font-body-md text-body-md text-tertiary-fixed-dim mb-8">
+                        Knowledge disappears when experienced people retire, because systems record what was done and never why. Here the record of a change is written in the same transaction as the change itself, carrying who acted and under what authority, into a ledger with no update path and no delete path.
+                    </p>
+<div class="h-1 w-12 bg-on-primary group-hover:w-24 transition-all duration-300"></div>
+</div>
+<!-- Card 3 -->
+<div class="glass-panel p-8 relative overflow-hidden group">
+<div class="absolute top-0 right-0 p-4 opacity-10 group-hover:opacity-20 transition-opacity">
+<span class="material-symbols-outlined text-6xl">memory</span>
+</div>
+<span class="font-label-caps text-label-caps text-secondary block mb-4 uppercase">Node Gamma</span>
+<h3 class="font-headline-sm text-headline-sm text-on-primary mb-4">Institutional Memory</h3>
+<p class="font-body-md text-body-md text-tertiary-fixed-dim mb-8">
+                        One database per client &mdash; physical separation, not a tenant column a mistaken query can see past. Access is enforced by the database itself, and identifying fields are masked by role, so an analyst can see every operational number without seeing who is behind it.
+                    </p>
+<div class="h-1 w-12 bg-on-primary group-hover:w-24 transition-all duration-300"></div>
+</div>
+</div>
+</section>
+<!-- Deployment Section -->
+<section>
+<div class="flex items-center justify-between mb-8 border-b border-on-tertiary-fixed-variant pb-4">
+<h2 class="font-headline-md text-headline-md text-on-primary">Where understanding begins</h2>
+<span class="font-label-caps text-label-caps text-secondary">/02</span>
+</div>
+<div class="grid grid-cols-1 md:grid-cols-12 gap-gutter">
+<div class="md:col-span-4 glass-panel p-8 flex flex-col justify-center">
+<h3 class="font-headline-sm text-headline-sm text-on-primary mb-4">The Same Gate For A Model As For A Person</h3>
+<p class="font-body-md text-body-md text-tertiary-fixed-dim mb-6">
+                        Artificial intelligence deployed onto fragmented data produces fragmented intelligence. A model here does not get a private door &mdash; it takes the same actions a person can, through the same validation, the same approval rules, and leaves the same audit trail. Nothing it changes is unaccounted for.
+                    </p>
+<button class="flex items-center gap-2 text-on-primary font-label-caps text-label-caps uppercase hover:text-secondary transition-colors w-fit">
+                        View Deployment Specs <span class="material-symbols-outlined text-sm">arrow_forward</span>
+</button>
+</div>
+<div class="md:col-span-8 h-96 relative border border-on-tertiary-fixed-variant">
+<div class="absolute inset-0 bg-primary-container opacity-50"></div>
+<div class="absolute inset-0 flex items-center justify-center p-8">
+<div class="w-full h-full border border-secondary border-dashed flex items-center justify-center relative">
+<span class="absolute top-2 left-2 font-label-caps text-label-caps text-secondary">TOPOLOGY_MAP</span>
+<div class="w-32 h-32 border border-on-primary rounded-full flex items-center justify-center animate-[spin_10s_linear_infinite]">
+<div class="w-24 h-24 border border-secondary rounded-full border-dashed"></div>
+</div>
+<!-- Connecting lines mock -->
+<div class="absolute w-full h-[1px] bg-secondary top-1/2 left-0 -translate-y-1/2 opacity-30"></div>
+<div class="absolute h-full w-[1px] bg-secondary left-1/2 top-0 -translate-x-1/2 opacity-30"></div>
+</div>
+</div>
+</div>
+</div>
+</section>
+</main>
+<!-- Footer -->
+<section class="max-w-[1280px] mx-auto px-margin-mobile md:px-margin-edge mt-stack-xl">
+    <div class="glass-panel p-8 md:p-16 flex flex-col md:flex-row items-center justify-between gap-8 border border-on-tertiary-fixed-variant">
+        <div class="max-w-2xl">
+            <span class="inline-block px-3 py-1 bg-surface-variant text-primary font-label-caps text-label-caps mb-4 uppercase border border-outline/20">Next Steps</span>
+            <h2 class="font-headline-lg text-headline-lg text-on-primary mb-4">Bring us one decision your people make over and over.</h2>
+            <p class="font-body-lg text-body-lg text-tertiary-fixed-dim">
+                Not a strategy engagement. One recurring decision that nobody can fully account for afterwards &mdash; thirty minutes, the live system, and a straight answer about what it would take.
+            </p>
+        </div>
+        <div class="flex-shrink-0">
+            <button class="bg-on-primary text-primary font-label-caps text-label-caps px-8 py-4 hover:bg-surface-variant transition-all duration-300 flex items-center gap-3 group">
+                Talk to us
+                <span class="material-symbols-outlined group-hover:translate-x-1 transition-transform">arrow_forward</span>
+            </button>
+        </div>
+    </div>
+</section><footer class="bg-primary dark:bg-tertiary-container border-t border-on-tertiary-fixed-variant w-full py-stack-md px-margin-edge flex flex-col md:flex-row justify-between items-center max-w-[1280px] mx-auto mt-stack-xl">
+<div class="mb-6 md:mb-0 text-center md:text-left flex flex-col items-center md:items-start gap-4">
+<div class="font-headline-sm text-headline-sm font-bold text-on-primary">
+                PROGNO LABS
+            </div>
+<p class="font-label-caps text-label-caps text-secondary-fixed-dim">
+                © 2026 PROGNO LABS (PTY) LTD. ALL RIGHTS RESERVED. JOHANNESBURG, SOUTH AFRICA.
+            </p>
+</div>
+<nav class="flex flex-wrap justify-center md:justify-end gap-6">
+<a class="text-secondary-fixed-dim font-label-caps text-label-caps hover:text-on-primary transition-colors duration-300" href="#">Security</a>
+<a class="text-secondary-fixed-dim font-label-caps text-label-caps hover:text-on-primary transition-colors duration-300" href="#">Privacy Policy</a>
+<a class="text-secondary-fixed-dim font-label-caps text-label-caps hover:text-on-primary transition-colors duration-300" href="#">Terms of Service</a>
+<a class="text-secondary-fixed-dim font-label-caps text-label-caps hover:text-on-primary transition-colors duration-300" href="#">Ethical Framework</a>
+<a class="text-secondary-fixed-dim font-label-caps text-label-caps hover:text-on-primary transition-colors duration-300" href="#">Contact</a>
+</nav>
+</footer>
+
+
+</body></html>

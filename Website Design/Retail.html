@@ -1,0 +1,451 @@
+<!DOCTYPE html><html class="light" lang="en"><head>
+<meta charset="utf-8">
+<meta content="width=device-width, initial-scale=1.0" name="viewport">
+<title>Progno Labs | Retail</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;700&amp;display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet">
+<script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    "colors": {
+                        "tertiary-fixed": "#e3e2e2",
+                        "secondary": "#5e5e5e",
+                        "surface-bright": "#f9f9f9",
+                        "on-tertiary": "#ffffff",
+                        "on-error": "#ffffff",
+                        "tertiary-container": "#1b1c1c",
+                        "surface": "#f9f9f9",
+                        "on-primary-container": "#848484",
+                        "secondary-container": "#e4e2e2",
+                        "outline": "#7e7576",
+                        "on-surface": "#1a1c1c",
+                        "on-tertiary-fixed-variant": "#464747",
+                        "inverse-on-surface": "#f1f1f1",
+                        "on-tertiary-fixed": "#1b1c1c",
+                        "primary-container": "#1b1b1b",
+                        "on-secondary": "#ffffff",
+                        "surface-container-low": "#f3f3f3",
+                        "surface-container-lowest": "#ffffff",
+                        "surface-variant": "#e2e2e2",
+                        "error-container": "#ffdad6",
+                        "tertiary-fixed-dim": "#c7c6c6",
+                        "surface-container": "#eeeeee",
+                        "primary-fixed-dim": "#c6c6c6",
+                        "surface-dim": "#dadada",
+                        "on-primary-fixed-variant": "#474747",
+                        "surface-tint": "#5e5e5e",
+                        "secondary-fixed-dim": "#c8c6c6",
+                        "on-surface-variant": "#4c4546",
+                        "on-secondary-container": "#646464",
+                        "on-secondary-fixed-variant": "#474747",
+                        "outline-variant": "#cfc4c5",
+                        "primary": "#000000",
+                        "surface-container-high": "#e8e8e8",
+                        "surface-container-highest": "#e2e2e2",
+                        "background": "#f9f9f9",
+                        "on-background": "#1a1c1c",
+                        "on-primary": "#ffffff",
+                        "inverse-surface": "#2f3131",
+                        "secondary-fixed": "#e4e2e2",
+                        "error": "#ba1a1a",
+                        "on-error-container": "#93000a",
+                        "on-secondary-fixed": "#1b1c1c",
+                        "primary-fixed": "#e2e2e2",
+                        "on-primary-fixed": "#1b1b1b",
+                        "inverse-primary": "#c6c6c6",
+                        "tertiary": "#000000",
+                        "on-tertiary-container": "#848484"
+                    },
+                    "borderRadius": {
+                        "DEFAULT": "0.25rem",
+                        "lg": "0.5rem",
+                        "xl": "0.75rem",
+                        "full": "9999px"
+                    },
+                    "spacing": {
+                        "margin-mobile": "1.5rem",
+                        "gutter": "1.5rem",
+                        "margin-edge": "4rem",
+                        "stack-lg": "4rem",
+                        "stack-md": "2rem",
+                        "stack-xl": "8rem"
+                    },
+                    "fontFamily": {
+                        "headline-lg-mobile": ["Hanken Grotesk"],
+                        "headline-md": ["Hanken Grotesk"],
+                        "body-lg": ["Hanken Grotesk"],
+                        "label-md": ["JetBrains Mono"],
+                        "body-md": ["Hanken Grotesk"],
+                        "headline-lg": ["Hanken Grotesk"],
+                        "headline-sm": ["Hanken Grotesk"],
+                        "headline-xl": ["Hanken Grotesk"],
+                        "label-caps": ["JetBrains Mono"]
+                    },
+                    "fontSize": {
+                        "headline-lg-mobile": ["36px", { "lineHeight": "1.2", "fontWeight": "500" }],
+                        "headline-md": ["32px", { "lineHeight": "1.3", "fontWeight": "500" }],
+                        "body-lg": ["20px", { "lineHeight": "1.6", "fontWeight": "400" }],
+                        "label-md": ["14px", { "lineHeight": "1.4", "fontWeight": "400" }],
+                        "body-md": ["16px", { "lineHeight": "1.6", "fontWeight": "400" }],
+                        "headline-lg": ["48px", { "lineHeight": "1.2", "letterSpacing": "-0.02em", "fontWeight": "500" }],
+                        "headline-sm": ["24px", { "lineHeight": "1.4", "fontWeight": "600" }],
+                        "headline-xl": ["72px", { "lineHeight": "1.1", "letterSpacing": "-0.03em", "fontWeight": "600" }],
+                        "label-caps": ["12px", { "lineHeight": "1", "letterSpacing": "0.1em", "fontWeight": "700" }]
+                    }
+                }
+            }
+        }
+    </script>
+<style>
+        .grid-bg {
+            background-size: 40px 40px;
+            background-image: linear-gradient(to right, rgba(0,0,0,0.05) 1px, transparent 1px),
+                              linear-gradient(to bottom, rgba(0,0,0,0.05) 1px, transparent 1px);
+        }
+        .reveal-on-scroll {
+            opacity: 0;
+            transform: translateY(20px);
+            transition: all 0.6s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+        .reveal-on-scroll.is-visible {
+            opacity: 1;
+            transform: translateY(0);
+        }
+    </style>
+</head>
+<body class="bg-background text-on-background font-body-md text-body-md antialiased overflow-x-hidden selection:bg-primary selection:text-on-primary min-h-screen flex flex-col">
+<!-- TopNavBar -->
+<nav class="fixed top-0 left-0 w-full z-50 flex justify-between items-center px-margin-mobile md:px-margin-edge h-16 max-w-[1280px] mx-auto bg-surface border-b border-outline-variant flat no shadows">
+<div class="font-headline-sm text-headline-sm font-bold tracking-tighter text-primary">
+            PROGNO LABS
+        </div>
+<div class="hidden md:flex items-center gap-6">
+<a class="text-secondary font-label-caps text-label-caps hover:text-primary transition-colors duration-200" href="#">Platform</a>
+<a class="text-primary border-b-2 border-primary pb-1 font-label-caps text-label-caps hover:text-primary transition-colors duration-200 opacity-80" href="#">Industries</a>
+<a class="text-secondary font-label-caps text-label-caps hover:text-primary transition-colors duration-200" href="#">Resources</a>
+<a class="text-secondary font-label-caps text-label-caps hover:text-primary transition-colors duration-200" href="#">Company</a>
+</div>
+<div class="flex items-center gap-4">
+<button class="hidden md:block bg-primary text-on-primary font-label-caps text-label-caps px-4 py-2 hover:bg-[#333333] transition-colors">
+                Talk to us
+            </button>
+<button class="md:hidden text-primary">
+<span class="material-symbols-outlined" data-icon="menu">menu</span>
+</button>
+</div>
+</nav>
+<!-- Main Content -->
+<main class="flex-grow pt-32 pb-stack-xl px-margin-mobile md:px-margin-edge max-w-[1280px] mx-auto w-full">
+
+<!-- Header -->
+<header class="mb-stack-xl reveal-on-scroll is-visible">
+<a class="font-label-caps text-label-caps text-secondary hover:text-primary transition-colors flex items-center gap-2 mb-6" href="Solutions.html">
+<span class="material-symbols-outlined text-[16px]">arrow_back</span> ALL INDUSTRIES
+</a>
+<div class="flex flex-wrap items-center gap-4 mb-4">
+<div class="inline-block px-3 py-1 bg-surface-container-high border border-outline-variant font-label-caps text-label-caps text-secondary">
+                RETAIL
+            </div>
+<span class="font-label-caps text-[10px] px-2 py-1 border border-outline-variant text-secondary flex items-center gap-2"><span class="w-1.5 h-1.5 rounded-full bg-secondary"></span>ON THE ROADMAP</span>
+</div>
+<h1 class="font-headline-lg-mobile md:font-headline-xl text-headline-lg-mobile md:text-headline-xl text-primary max-w-4xl tracking-tighter">
+                A dashboard tells you the shelf is empty.
+            </h1>
+<div class="mt-stack-md max-w-3xl">
+<p class="font-body-lg text-body-lg text-secondary mb-6">
+                It does not tell you who was asked to fix it, whether they did it, or what they said when they didn't. That gap &mdash; between knowing and someone actually having done something &mdash; is where retail margin goes.
+            </p>
+<p class="font-body-md text-body-md text-secondary">
+                Retail is on our roadmap and not yet built. This page says exactly what exists today, what does not, and what closing that gap would involve. We would rather you read that here than discover it in month three.
+            </p>
+</div>
+</header>
+
+<!-- The fragmentation -->
+<section class="mb-stack-xl reveal-on-scroll is-visible">
+<div class="grid grid-cols-1 md:grid-cols-12 gap-gutter">
+<div class="md:col-span-4">
+<div class="font-label-caps text-label-caps text-secondary mb-4">/01 THE PROBLEM</div>
+</div>
+<div class="md:col-span-8">
+<h2 class="font-headline-md text-headline-md text-primary mb-6">Every part of the chain optimises locally while the group underperforms globally.</h2>
+<p class="font-body-md text-body-md text-secondary mb-4">
+                Buyers optimise margin. Planners optimise stock cover. Distribution centres optimise throughput. Store managers optimise the floor in front of them. Suppliers optimise their own order book. Each is rational on its own terms, and each has valuable information the others never see.
+            </p>
+<p class="font-body-md text-body-md text-secondary mb-4">
+                So a shelf sits empty while the same item sits in a distribution centre forty kilometres away. A promotion runs at three quarters of the estate and nobody knows which quarter missed it or why. A markdown gives away margin that a transfer would have saved. Shrinkage is recorded accurately, monthly, and acted on by nobody in particular.
+            </p>
+<p class="font-body-md text-body-md text-primary">
+                None of that is a reporting failure. The numbers are usually correct. It is a failure of the step after the number: the instruction, the owner, and the record of whether anything actually happened.
+            </p>
+</div>
+</div>
+</section>
+
+<section class="mb-stack-xl reveal-on-scroll is-visible">
+<div class="grid grid-cols-1 md:grid-cols-12 gap-gutter mb-stack-md">
+<div class="md:col-span-4">
+<div class="font-label-caps text-label-caps text-secondary mb-4">/02 THE MAP</div>
+</div>
+<div class="md:col-span-8">
+<h2 class="font-headline-md text-headline-md text-primary mb-6">A retail group is not a set of departments. It is one system that nobody can see whole.</h2>
+<p class="font-body-md text-body-md text-secondary">
+                Sourcing decides what arrives. Supply chain decides where it goes. Stores decide what happens to it in front of a customer. Strategy decides what it should have cost. Each holds information the others never see, and the losses collect in the space between them &mdash; in decisions that belong to no single function and therefore to no single person.
+            </p>
+</div>
+</div>
+<div class="border border-outline-variant bg-surface p-6 md:p-10 mb-stack-md overflow-x-auto">
+<div class="font-label-caps text-label-caps text-secondary mb-2">THE CONNECTED RETAIL COMPANY</div>
+<p class="font-body-md text-body-md text-secondary mb-8 max-w-2xl">Seven functions, each optimising well on its own terms. The lines between them are where the money is lost &mdash; and where nobody is accountable, because the decision belongs to no single function.</p>
+<svg viewBox="0 0 1000 640" class="w-full min-w-[720px] h-auto" role="img" aria-label="Map of seven connected retail functions, showing where Progno Labs enters">
+<g stroke="#444444" stroke-width="1" fill="none">
+<line x1="180" y1="262" x2="360" y2="130"/>
+<line x1="215" y1="318" x2="315" y2="315"/>
+<line x1="150" y1="352" x2="180" y2="464"/>
+<line x1="515" y1="105" x2="630" y2="112"/>
+<line x1="430" y1="147" x2="440" y2="242"/>
+<line x1="512" y1="118" x2="740" y2="290"/>
+<line x1="560" y1="270" x2="640" y2="150"/>
+<line x1="568" y1="322" x2="692" y2="330"/>
+<line x1="500" y1="374" x2="520" y2="490"/>
+<line x1="620" y1="378" x2="560" y2="500"/>
+<line x1="800" y1="278" x2="760" y2="162"/>
+</g>
+<g stroke="#ffffff" stroke-width="1.6" fill="none">
+<line x1="330" y1="360" x2="252" y2="470"/>
+</g>
+<rect x="212" y="392" width="112" height="26" fill="#0a0a0a" stroke="#ffffff" stroke-width="1"/>
+<text x="268" y="409" text-anchor="middle" font-family="JetBrains Mono" font-size="11" letter-spacing="1.5" fill="#ffffff">PROGNO</text>
+
+<g font-family="JetBrains Mono" font-size="11.5" letter-spacing="0.8">
+<ellipse cx="130" cy="307" rx="92" ry="50" fill="#1e1e1e" stroke="#444444" stroke-dasharray="3 3"/>
+<text x="130" y="303" text-anchor="middle" fill="#a0a0a0">SOURCING</text>
+<text x="130" y="320" text-anchor="middle" font-size="9" fill="#666666">PARTIAL</text>
+
+<ellipse cx="437" cy="95" rx="96" ry="50" fill="#1e1e1e" stroke="#444444" stroke-dasharray="3 3"/>
+<text x="437" y="99" text-anchor="middle" fill="#a0a0a0">CONSUMERS</text>
+
+<ellipse cx="742" cy="112" rx="112" ry="52" fill="#1e1e1e" stroke="#444444" stroke-dasharray="3 3"/>
+<text x="742" y="107" text-anchor="middle" fill="#a0a0a0">REGIONAL</text>
+<text x="742" y="124" text-anchor="middle" fill="#a0a0a0">OPERATIONS</text>
+
+<ellipse cx="440" cy="308" rx="128" ry="68" fill="#2c2c2c" stroke="#ffffff" stroke-width="1.4"/>
+<text x="440" y="300" text-anchor="middle" font-size="13" fill="#ffffff">SUPPLY CHAIN</text>
+<text x="440" y="320" text-anchor="middle" font-size="13" fill="#ffffff">&amp; LOGISTICS</text>
+<text x="440" y="341" text-anchor="middle" font-size="9" fill="#c4c4c4">WHERE WE ENTER</text>
+
+<ellipse cx="805" cy="330" rx="110" ry="52" fill="#1e1e1e" stroke="#444444" stroke-dasharray="3 3"/>
+<text x="805" y="326" text-anchor="middle" fill="#a0a0a0">MARKETING</text>
+<text x="805" y="343" text-anchor="middle" fill="#a0a0a0">&amp; SALES</text>
+
+<ellipse cx="180" cy="522" rx="116" ry="56" fill="#2c2c2c" stroke="#ffffff" stroke-width="1.4"/>
+<text x="180" y="513" text-anchor="middle" font-size="13" fill="#ffffff">STORE</text>
+<text x="180" y="533" text-anchor="middle" font-size="13" fill="#ffffff">OPERATIONS</text>
+<text x="180" y="554" text-anchor="middle" font-size="9" fill="#c4c4c4">WHERE WE ENTER</text>
+
+<ellipse cx="545" cy="545" rx="116" ry="54" fill="#1e1e1e" stroke="#444444" stroke-dasharray="3 3"/>
+<text x="545" y="541" text-anchor="middle" fill="#a0a0a0">STRATEGY</text>
+<text x="545" y="558" text-anchor="middle" fill="#a0a0a0">&amp; PLANNING</text>
+
+<ellipse cx="855" cy="500" rx="112" ry="52" fill="#1e1e1e" stroke="#444444" stroke-dasharray="3 3"/>
+<text x="855" y="496" text-anchor="middle" fill="#a0a0a0">CUSTOMER</text>
+<text x="855" y="513" text-anchor="middle" fill="#a0a0a0">EXPERIENCE</text>
+</g>
+<g stroke="#444444" stroke-width="1" fill="none">
+<line x1="661" y1="545" x2="748" y2="516"/>
+<line x1="820" y1="382" x2="850" y2="448"/>
+</g>
+<g font-family="JetBrains Mono" font-size="9.5" fill="#666666">
+<text x="8" y="628">SOLID = BUILT AND RUNNING ON ONE UNCHANGED CORE, IN OTHER INDUSTRIES</text>
+<text x="8" y="612">DASHED = NOT OUR LANE, OR NOT BUILT</text>
+</g>
+</svg>
+</div>
+</section>
+
+<section class="mb-stack-xl reveal-on-scroll is-visible">
+<div class="font-label-caps text-label-caps text-secondary mb-8 border-b border-outline-variant pb-2">/03 THE SEVEN FUNCTIONS, AND WHERE WE HONESTLY STAND</div>
+<p class="font-body-lg text-body-lg text-secondary max-w-3xl mb-stack-md">
+                Platforms are sold to retailers as whole-enterprise transformations covering every function at once. We are not that, and pretending otherwise would waste your time in the first meeting rather than the fourth. Here is each function and what we would say about it.
+            </p>
+<div class="border border-outline-variant divide-y divide-[#444444]">
+<div class="p-stack-md grid grid-cols-1 md:grid-cols-12 gap-gutter items-start bg-surface-container">
+<div class="md:col-span-4 flex items-center gap-4">
+<h3 class="font-headline-sm text-headline-sm text-primary">SUPPLY CHAIN &amp; LOGISTICS</h3>
+</div>
+<div class="md:col-span-2"><span class="font-label-caps text-[10px] px-2 py-1 border border-primary text-primary whitespace-nowrap">WHERE WE ENTER</span></div>
+<div class="md:col-span-6"><p class="font-body-md text-body-md text-secondary">Out-of-stock that becomes an owned instruction rather than an alert. Supplier issues routed to a named person with a deadline. The loop itself is built and running in our supply-chain work today; retail's vocabulary is what is missing.</p></div>
+</div>
+<div class="p-stack-md grid grid-cols-1 md:grid-cols-12 gap-gutter items-start bg-surface-container">
+<div class="md:col-span-4 flex items-center gap-4">
+<h3 class="font-headline-sm text-headline-sm text-primary">STORE OPERATIONS</h3>
+</div>
+<div class="md:col-span-2"><span class="font-label-caps text-[10px] px-2 py-1 border border-primary text-primary whitespace-nowrap">WHERE WE ENTER</span></div>
+<div class="md:col-span-6"><p class="font-body-md text-body-md text-secondary">Allocation, loss prevention, price and promotion compliance. Every one is a decision made repeatedly, executed by someone far from head office, and almost never reconstructable afterwards. This is the sharpest fit for what we have built.</p></div>
+</div>
+<div class="p-stack-md grid grid-cols-1 md:grid-cols-12 gap-gutter items-start ">
+<div class="md:col-span-4 flex items-center gap-4">
+<h3 class="font-headline-sm text-headline-sm text-secondary">SOURCING</h3>
+</div>
+<div class="md:col-span-2"><span class="font-label-caps text-[10px] px-2 py-1 border border-outline-variant text-secondary whitespace-nowrap">PARTIAL</span></div>
+<div class="md:col-span-6"><p class="font-body-md text-body-md text-secondary">Supplier performance becomes instructions that close against a recorded outcome, so adherence is computable. We do not do raw material planning or sourcing strategy, and we would not pretend to.</p></div>
+</div>
+<div class="p-stack-md grid grid-cols-1 md:grid-cols-12 gap-gutter items-start ">
+<div class="md:col-span-4 flex items-center gap-4">
+<h3 class="font-headline-sm text-headline-sm text-secondary">STRATEGY &amp; PLANNING</h3>
+</div>
+<div class="md:col-span-2"><span class="font-label-caps text-[10px] px-2 py-1 border border-outline-variant text-secondary whitespace-nowrap">NOT US</span></div>
+<div class="md:col-span-6"><p class="font-body-md text-body-md text-secondary">Demand forecasting, assortment simulation, scenario planning. Genuinely valuable, genuinely not what we have built. You have vendors for this and they are better at it than we would be.</p></div>
+</div>
+<div class="p-stack-md grid grid-cols-1 md:grid-cols-12 gap-gutter items-start ">
+<div class="md:col-span-4 flex items-center gap-4">
+<h3 class="font-headline-sm text-headline-sm text-secondary">MARKETING &amp; SALES</h3>
+</div>
+<div class="md:col-span-2"><span class="font-label-caps text-[10px] px-2 py-1 border border-outline-variant text-secondary whitespace-nowrap">NOT US</span></div>
+<div class="md:col-span-6"><p class="font-body-md text-body-md text-secondary">Campaign optimisation, segmentation, dynamic pricing. Outside our lane entirely.</p></div>
+</div>
+<div class="p-stack-md grid grid-cols-1 md:grid-cols-12 gap-gutter items-start ">
+<div class="md:col-span-4 flex items-center gap-4">
+<h3 class="font-headline-sm text-headline-sm text-secondary">CUSTOMER EXPERIENCE</h3>
+</div>
+<div class="md:col-span-2"><span class="font-label-caps text-[10px] px-2 py-1 border border-outline-variant text-secondary whitespace-nowrap">NOT US</span></div>
+<div class="md:col-span-6"><p class="font-body-md text-body-md text-secondary">Loyalty, omnichannel, unified customer view. Outside our lane entirely.</p></div>
+</div>
+<div class="p-stack-md grid grid-cols-1 md:grid-cols-12 gap-gutter items-start ">
+<div class="md:col-span-4 flex items-center gap-4">
+<h3 class="font-headline-sm text-headline-sm text-secondary">SUSTAINABILITY &amp; CIRCULARITY</h3>
+</div>
+<div class="md:col-span-2"><span class="font-label-caps text-[10px] px-2 py-1 border border-outline-variant text-secondary whitespace-nowrap">NOT BUILT</span></div>
+<div class="md:col-span-6"><p class="font-body-md text-body-md text-secondary">An append-only ledger is a natural fit for emissions and waste attestation, since a record written at the time cannot be quietly revised later. We have not built it, so we are listing it as an idea rather than an offering.</p></div>
+</div>
+</div>
+</section>
+
+<!-- The decisions -->
+<section class="mb-stack-xl reveal-on-scroll is-visible">
+<div class="font-label-caps text-label-caps text-secondary mb-8 border-b border-outline-variant pb-2">/04 THE DECISIONS THIS WOULD SIT UNDER</div>
+<div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-gutter">
+<div class="border border-outline-variant p-stack-md bg-surface">
+<h3 class="font-headline-sm text-headline-sm text-primary mb-3">Allocation under scarcity</h3>
+<p class="font-body-md text-body-md text-secondary">Limited stock, more stores than units. The decision is made every week, usually reactively, and afterwards nobody can reconstruct why this store got twelve and that one got none.</p>
+</div>
+<div class="border border-outline-variant p-stack-md bg-surface">
+<h3 class="font-headline-sm text-headline-sm text-primary mb-3">The empty shelf with stock in the network</h3>
+<p class="font-body-md text-body-md text-secondary">Not a forecasting problem &mdash; a routing and follow-through problem. Somebody must be asked to move it, and the asking must be recorded, owned and closed.</p>
+</div>
+<div class="border border-outline-variant p-stack-md bg-surface">
+<h3 class="font-headline-sm text-headline-sm text-primary mb-3">Markdown authority</h3>
+<p class="font-body-md text-body-md text-secondary">Margin given away is a decision with a signature on it, or it should be. Who approved this cut, against what alternative, and what did the last hundred of these actually recover?</p>
+</div>
+<div class="border border-outline-variant p-stack-md bg-surface">
+<h3 class="font-headline-sm text-headline-sm text-primary mb-3">Shrinkage with a name attached</h3>
+<p class="font-body-md text-body-md text-secondary">A loss number nobody owns is a report. A loss that raises an instruction to a named person, with a date and a recorded outcome, is a control.</p>
+</div>
+<div class="border border-outline-variant p-stack-md bg-surface">
+<h3 class="font-headline-sm text-headline-sm text-primary mb-3">Price and promotion compliance</h3>
+<p class="font-body-md text-body-md text-secondary">Head office sets one price. Two hundred stores implement it in two hundred ways. The gap between what was instructed and what is on the shelf is measurable, and almost nobody measures it.</p>
+</div>
+<div class="border border-outline-variant p-stack-md bg-surface">
+<h3 class="font-headline-sm text-headline-sm text-primary mb-3">The override</h3>
+<p class="font-body-md text-body-md text-secondary">A store manager overrides the replenishment system, and is often right. Without a record of who overrode what and how it turned out, the organisation learns nothing from either the good calls or the bad ones.</p>
+</div>
+</div>
+</section>
+
+<!-- What exists -->
+<section class="mb-stack-xl reveal-on-scroll is-visible">
+<div class="font-label-caps text-label-caps text-secondary mb-8 border-b border-outline-variant pb-2">/05 THE HONEST INVENTORY</div>
+<div class="grid grid-cols-1 md:grid-cols-2 gap-gutter">
+<div class="border border-outline-variant p-stack-md bg-surface-container">
+<div class="font-label-caps text-label-caps text-primary mb-6 flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-green-500"></span>BUILT, AND CLOSER THAN YOU WOULD EXPECT</div>
+<p class="font-body-md text-body-md text-secondary mb-6">
+                    The loop those six decisions need is already built, in our supply-chain work. An exception arrives carrying the action it recommends. Issuing it creates an instruction owned by a named person against an SLA. Closing it records an outcome from a fixed list rather than a comment box &mdash; which is what makes &ldquo;83% executed as instructed, and here are the three systematic reasons for the rest&rdquo; a number you compute instead of a feeling you have.
+                </p>
+<ul class="font-body-md text-body-md text-secondary space-y-3">
+<li>Alerts that carry an executable recommendation</li>
+<li>Instructions with a named owner and an SLA</li>
+<li>Closure against a controlled vocabulary, so adherence is computable</li>
+<li>Every change written with its audit record in the same transaction</li>
+<li>Approval thresholds, where the approver cannot be the proposer</li>
+<li>Your own database, with access enforced by the database itself</li>
+<li>A model that acts through the same gate as a person, or not at all</li>
+</ul>
+</div>
+<div class="border border-outline-variant p-stack-md">
+<div class="font-label-caps text-label-caps text-secondary mb-6 flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-secondary"></span>NOT BUILT</div>
+<p class="font-body-md text-body-md text-secondary mb-6">
+                    Retail's vocabulary. None of it is declared, and until it is, this is a roadmap page rather than a product page.
+                </p>
+<ul class="font-body-md text-body-md text-secondary space-y-3">
+<li>Store, region, format and trading calendar</li>
+<li>SKU, range, planogram and space</li>
+<li>Distribution centre, transfer and replenishment order</li>
+<li>Promotion, price change and markdown authority</li>
+<li>Shrinkage event, count and investigation</li>
+<li>The bindings to your point-of-sale, ERP and warehouse systems</li>
+</ul>
+<p class="font-body-md text-body-md text-secondary mt-6">
+                    That list is a declaration, not an engineering programme. It is the same exercise that already stood up a hospital ward and a wastewater treatment works on one unchanged core.
+                </p>
+</div>
+</div>
+</section>
+
+<!-- Distinction -->
+<section class="border border-outline-variant bg-surface-container p-stack-md md:p-stack-lg mb-stack-xl reveal-on-scroll is-visible">
+<div class="font-label-caps text-label-caps text-secondary mb-4">/06 WHAT THIS IS NOT</div>
+<h2 class="font-headline-md text-headline-md text-primary mb-6 max-w-3xl">Not a whole-enterprise transformation, not another dashboard, and not a replacement for your ERP.</h2>
+<div class="grid grid-cols-1 md:grid-cols-2 gap-gutter">
+<p class="font-body-md text-body-md text-secondary">
+                We are not proposing to model your entire enterprise or simulate it. You already know your out-of-stock rate; adding a fourth screen that also knows it changes nothing. What is missing is the step afterwards &mdash; an instruction that exists, belongs to someone, has a deadline, and closes with a recorded outcome that can be counted later. Your ERP keeps running and keeps being the system of record. This sits above it and holds the decisions it was never designed to hold.
+            </p>
+<p class="font-body-md text-body-md text-secondary">
+                And it is deliberately unglamorous. Retail in this country also runs through power interruptions, cold chain at risk, and store networks where the person closest to the problem is furthest from the system. A recommendation nobody is accountable for is worth nothing on a Saturday in a store with no power. An instruction with a name and a deadline is worth something.
+            </p>
+</div>
+</section>
+
+<!-- CTA -->
+<section class="mt-stack-xl bg-primary text-on-primary p-stack-md md:p-stack-lg reveal-on-scroll is-visible text-center md:text-left grid grid-cols-1 md:grid-cols-12 gap-gutter items-center">
+<div class="md:col-span-8"><h2 class="font-headline-lg-mobile md:font-headline-lg text-headline-lg-mobile md:text-headline-lg text-on-primary mb-4 tracking-tighter">Retail gets built in the order serious conversations arrive.</h2><p class="font-body-lg text-body-lg text-on-primary opacity-80 max-w-xl mx-auto md:mx-0">Bring one of the six decisions above &mdash; whichever one costs you most and is hardest to reconstruct afterwards. Thirty minutes, the live system running the loop for a different industry, and a straight answer about what declaring retail would take.</p></div>
+<div class="md:col-span-4 mt-stack-md md:mt-0 md:text-right"><a class="inline-block bg-surface text-primary font-label-caps text-label-caps px-8 py-4 hover:bg-surface-container-high transition-colors border-none" href="mailto:luzuko@bhungane.com?subject=Retail%20enquiry">Talk to us</a></div>
+</section>
+</main>
+<!-- Footer -->
+<footer class="w-full py-stack-md px-margin-mobile md:px-margin-edge flex flex-col md:flex-row justify-between items-center max-w-[1280px] mx-auto bg-primary text-on-primary border-t border-on-tertiary-fixed-variant flat no shadows mt-auto">
+<div class="font-headline-sm text-headline-sm font-bold text-on-primary mb-4 md:mb-0">
+            PROGNO LABS
+        </div>
+<div class="flex flex-col md:flex-row items-center gap-4 text-center md:text-left mb-4 md:mb-0">
+<span class="text-secondary-fixed-dim font-label-caps text-label-caps">© 2026 PROGNO LABS (PTY) LTD. ALL RIGHTS RESERVED. JOHANNESBURG, SOUTH AFRICA.</span>
+</div>
+<div class="flex flex-wrap justify-center gap-4">
+<a class="text-secondary-fixed-dim font-label-caps text-label-caps hover:text-on-primary transition-colors duration-300" href="#">Security</a>
+<a class="text-secondary-fixed-dim font-label-caps text-label-caps hover:text-on-primary transition-colors duration-300" href="#">Privacy Policy</a>
+<a class="text-secondary-fixed-dim font-label-caps text-label-caps hover:text-on-primary transition-colors duration-300" href="#">Terms of Service</a>
+<a class="text-secondary-fixed-dim font-label-caps text-label-caps hover:text-on-primary transition-colors duration-300" href="#">Ethical Framework</a>
+<a class="text-secondary-fixed-dim font-label-caps text-label-caps hover:text-on-primary transition-colors duration-300" href="#">Contact</a>
+</div>
+</footer>
+<script>
+        document.addEventListener("DOMContentLoaded", () => {
+            const observer = new IntersectionObserver((entries) => {
+                entries.forEach(entry => {
+                    if (entry.isIntersecting) {
+                        entry.target.classList.add('is-visible');
+                    }
+                });
+            }, { threshold: 0.1 });
+
+            document.querySelectorAll('.reveal-on-scroll').forEach((el) => {
+                observer.observe(el);
+            });
+        });
+    </script>
+
+
+</body></html>
