@@ -194,15 +194,20 @@ def _free_gaps(cur, theatre_id, day, duration, limit=2):
 
 
 def _refuse_overlap(cur, theatre_id, code, start, end, clashes):
+    # Every time in the message renders DEPLOYMENT-LOCAL: rows come back in
+    # the session zone (UTC), and a refusal quoting "11:45" for a 13:45 case
+    # is worse than no message at all.
+    local = lambda dt: dt.astimezone()  # noqa: E731
     named = ", ".join(
-        f"{c['case_number']} ({c['starts_at']:%H:%M}–{c['ends_at']:%H:%M}, {c['status']})"
+        f"{c['case_number']} ({local(c['starts_at']):%H:%M}–{local(c['ends_at']):%H:%M}, "
+        f"{c['status']})"
         for c in clashes)
     gaps = _free_gaps(cur, theatre_id, start.date(), end - start)
     alternatives = ("; free that day: "
-                    + ", ".join(f"{a:%H:%M}–{b:%H:%M}" for a, b in gaps)
+                    + ", ".join(f"{local(a):%H:%M}–{local(b):%H:%M}" for a, b in gaps)
                     ) if gaps else "; no gap that day fits this duration"
     raise RevalidationError(
-        f"theatre {code!r} is taken {start:%Y-%m-%d %H:%M}–{end:%H:%M} "
+        f"theatre {code!r} is taken {local(start):%Y-%m-%d %H:%M}–{local(end):%H:%M} "
         f"by {named}{alternatives}")
 
 

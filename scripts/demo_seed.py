@@ -80,6 +80,9 @@ USERS = [  # (username, roles)
     ("clerk",     []),
     ("dr.mbeki",  ["clinician", auth.PII_ROLE]),
     ("dr.pillay", ["pharmacist", auth.PII_ROLE]),
+    # the theatre demo's two hands: the clerk proposes, the matron approves
+    ("clerk.sithole", []),
+    ("matron",    ["theatre_matron", "approver"]),
 ]
 
 
@@ -264,6 +267,14 @@ def main():
     seed_reference(conn)
     seed_users(conn)
     install_and_sync(conn, include_day2=not args.day1)
+
+    # The theatre story: three weeks of engine-driven history with its planted
+    # truths (contested slot free, the bump in the audit trail, T3's idle
+    # Tuesdays), plus the at-risk forward week. Sign in as clerk.sithole /
+    # matron and open the theatre_board view.
+    from packs.healthcare import theatre_synthetic
+    outcome = theatre_synthetic.seed(conn)
+    print(f"   theatre story: {outcome}")
     seed_governance(conn)
 
     pending = conn.execute(
