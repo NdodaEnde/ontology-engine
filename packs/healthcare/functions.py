@@ -9,6 +9,7 @@ from ontology_engine.errors import RevalidationError, ValidationError
 from ontology_engine.functions import Mutation, register_function
 
 from .validators import resolve_nappi, validate_diagnosis, validate_sa_id
+from . import theatre  # noqa: F401 — registers the theatre domain functions
 
 
 @register_function("prescribe")
