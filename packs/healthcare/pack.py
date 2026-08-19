@@ -196,6 +196,10 @@ def load(conn):
         "function_ref=EXCLUDED.function_ref, pii_params=EXCLUDED.pii_params",
         (json.dumps(PRESCRIBE_PARAMS_SCHEMA), json.dumps(PRESCRIBE_PII_PARAMS)))
 
+    # ── operating theatres (the Clinix CIO demo extension) ──────────────────
+    from . import theatre
+    theatre.declare(cur, _upsert_object_type, _upsert_property, patient_id)
+
     # ── the pack ships its screens ───────────────────────────────────────────
     # Declared exactly like object types: rows, validated at load. A hospital
     # opens the console on day one and these render — nobody builds an app
