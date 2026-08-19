@@ -109,3 +109,11 @@ def test_histogram_buckets_are_monotonic_and_valid(conn):
     assert counts == sorted(counts), f"buckets must be non-decreasing: {counts}"
     assert counts == [1, 1, 2, 2, 2, 2, 3], \
         "exactly one observation per fitting bucket, cumulated once"
+
+
+def test_invented_http_verbs_cannot_mint_series(conn):
+    client.request("QUERY", "/health")
+    client.request("MADEUP", "/health")
+    body = client.get("/metrics").text
+    assert 'method="QUERY"' not in body and 'method="MADEUP"' not in body
+    assert 'method="other"' in body

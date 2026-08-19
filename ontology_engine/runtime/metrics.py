@@ -142,11 +142,17 @@ def render(pool_stats: dict = None, feeds: list = None) -> str:
     return "\n".join(lines) + "\n"
 
 
+METHODS = frozenset(("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"))
+
+
 def record_request(method: str, route_template: str, status: int, seconds: float) -> None:
     """One call per request, from the access-log middleware. The status is
     bucketed to its class (2xx/4xx/5xx) — per-code series are cardinality spent
-    on distinctions no alert actually fires on."""
-    labels = {"method": method, "route": route_template,
+    on distinctions no alert actually fires on. The METHOD is bucketed to the
+    closed set for the same reason the route is templated: it arrives from the
+    wire, and a crawler sending invented verbs must not mint series."""
+    labels = {"method": method if method in METHODS else "other",
+              "route": route_template,
               "status": f"{status // 100}xx"}
     inc("oe_requests_total", labels)
     observe("oe_request_seconds", seconds, {"route": route_template})

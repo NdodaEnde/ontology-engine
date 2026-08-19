@@ -350,3 +350,12 @@ def test_the_phase_2_exit_gate(charted, gen, bearer):
     hit = client.post("/actions/close_case", json={},
                       headers=bearer("alice")).json()["data"]
     assert "proposal_id" in hit and "invocation_id" not in hit
+
+
+def test_a_chart_without_a_dimension_is_one_loud_sentence(registry, gen):
+    """require() skips None, so absence needs its own refusal — otherwise the
+    INSERT dies on the CHECK constraint as an unmapped 500."""
+    with pytest.raises(views.InvalidView, match="dimension"):
+        views.declare_view(gen, "my_c", "C", "queue",
+                           [{"object_type": "case", "columns": ["case_no"],
+                             "chart": {"kind": "bar"}}])

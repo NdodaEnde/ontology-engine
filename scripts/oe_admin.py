@@ -135,10 +135,12 @@ def cmd_sync_due(args) -> int:
             print(f"  due: {source}/{feed} — {reason}")
         if args.dry_run:
             return 0
-        ran = schedule.run_due(conn, args.source)
-        for source, feed in ran:
+        outcome = schedule.run_due(conn, args.source)
+        for source, feed in outcome["ran"]:
             print(f"  ran: {source}/{feed}")
-    return 0
+        for source, feed, error in outcome["failed"]:
+            print(f"  FAILED: {source}/{feed} — {error}", file=sys.stderr)
+    return 1 if outcome["failed"] else 0
 
 
 def cmd_feed_health(args) -> int:

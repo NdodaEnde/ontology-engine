@@ -146,6 +146,11 @@ def _declare_panel(cur, view_api, view_id, layout, position, panel) -> None:
     if chart:
         if chart.get("kind") not in ("bar", "line"):
             raise InvalidView(f"view {view_api!r}: chart kind must be bar or line")
+        # require() skips None by design (absent optional column), so absence
+        # must be refused HERE — otherwise the INSERT dies on the CHECK
+        # constraint as an unmapped 500 instead of one clear sentence.
+        if not chart.get("dimension"):
+            raise InvalidView(f"view {view_api!r}: a chart needs a dimension")
         require(chart.get("dimension"), "chart dimension")
         agg = chart.get("agg", "count")
         if agg not in ("count", "sum"):
