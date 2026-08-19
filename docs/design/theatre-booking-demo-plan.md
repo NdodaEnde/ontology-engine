@@ -175,3 +175,43 @@ early — the extract spec pattern from the Clinix pilot work applies verbatim).
 | CIO asks "our real booking sheet looks like X" | ask for their columns at scheduling time; the field_map is per-deployment by design |
 | Scope creep toward optimizer promises in the room | §7 said aloud early; the roadmap exists to point at |
 | Demo machine/DB issues | the restore drill + `deploy.sh` make a rebuild boring; rehearse from clean |
+
+---
+
+## Addendum v1.1 (2026-08-19) — two feedback rounds, folded in at G0
+
+**GO given 2026-08-19; no fixed demo date — build the full plan (7–9 solo days).**
+
+**Adopted from round 1:** "twins, not graphs" as the demo language; theatre
+`status` (open/cleaning/closed) + `lock_for_cleaning`/`reopen` actions, with
+booking revalidation refusing a non-open theatre; coded `delay_reason` on
+reschedule; `actual_starts_at`/`actual_ends_at` for planned-vs-actual; the
+historical-data checklist as the demo's CLOSING ask (2–3 years of anonymised
+logs = pitch line 4's 8-week measurable result); whiteboard beats for the
+what-if simulation and the kit-alert story (sketch, never fake).
+
+**Adopted from round 2:** readiness fields on the case (`consent_ok`,
+`bloods_ok`, `preop_ok`, `authorisation_status`) and an **at-risk** declared
+view — the pending-authorisation beat is the strongest new material; refusals
+OFFER ALTERNATIVES (free gaps that day) alongside the named conflict; the case
+event log is the audit trail filtered to one object (free, and transactional
+truth); demo name **"Clinix Theatre Operations Hub"** positioned as
+operational coordination, explicitly NOT part of the formal patient record;
+**no surgeon-level rankings** in any analytics (political/labour-relations
+catch — utilisation by theatre and specialty only); §10's discovery questions
+adopted as the demo-day question sheet; the phased commercial model goes into
+a SEPARATE buyer-facing one-pager, not this spec.
+
+**Refused, with reasons stated in the room:** a standalone app beside the
+platform (the feedback's own pricing says that is an 8–12-week build; the pack
+demos its core in days because the engine is the head start — that gap IS the
+pitch); a booking wizard (the schema-generated form is the trick, a wizard
+would hide it); drag-to-move (canvas); equipment/implant objects and the
+resource screen (same overlap invariant demonstrated twice — pilot scope, once
+their asset list exists); staff/anaesthetist availability objects (no roster
+feed = a demo lie; capability honesty is the differentiator); optimiser and
+predictions (post-data, per both feedbacks and §7).
+
+**Denormalisation note:** `theatre_case.theatre_code` is carried alongside the
+`theatre_id` FK (the water_ops sample_number precedent) so board lanes and
+row-scoping can key on the code.
