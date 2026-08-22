@@ -147,14 +147,20 @@ HL7_PATH = pathlib.Path(tempfile.gettempdir()) / "progno_demo_adt.hl7"
 
 
 def reset(conn):
-    for table in ("prescription", "encounter", "bed", "ward", "patient"):
+    # Drop whatever the generator registered — a hand-list rots the moment a
+    # pack declares a new type (it did: the theatre tables).
+    for r in conn.execute("SELECT backing_table FROM generated_table").fetchall():
+        conn.execute(f'DROP TABLE IF EXISTS "{r["backing_table"]}" CASCADE')
+    for table in ("prescription", "encounter", "bed", "ward", "patient",
+                  "theatre_case", "theatre"):
         conn.execute(f'DROP TABLE IF EXISTS "{table}" CASCADE')
     conn.execute("TRUNCATE proposal, audit_log, ingest_record, ingest_reject, ingest_run, "
                  "source_mapping, source_system, generated_table, schema_migration CASCADE")
+    conn.execute("DELETE FROM view_type")
     conn.execute("DELETE FROM link_type")
     conn.execute("DELETE FROM property")
     conn.execute("DELETE FROM object_type")
-    conn.execute("TRUNCATE app_user, user_role CASCADE")
+    conn.execute("TRUNCATE app_user, user_role, row_scope_grant CASCADE")
 
 
 def seed_reference(conn):

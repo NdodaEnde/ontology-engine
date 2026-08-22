@@ -70,20 +70,113 @@
   .msg.ok  { border-color:var(--ok); color:var(--ok); }
   .empty { color:var(--muted); padding:14px 0; font-style:italic; }
   code { font-family:var(--mono); font-size:12px; }
+
+  /* ── the shell: a left navigation, the way an operations hub reads ─────── */
+  body { display:flex; min-height:100vh; }
+  aside { width:230px; flex:none; background:var(--panel); border-right:1px solid var(--line);
+          display:flex; flex-direction:column; padding:14px 12px; gap:6px; position:sticky; top:0;
+          height:100vh; overflow-y:auto; }
+  aside .brand { display:flex; align-items:center; gap:9px; padding:6px 8px 14px;
+                 font-weight:650; font-size:14px; letter-spacing:.01em; line-height:1.25; }
+  aside .brand svg { height:20px; width:auto; flex:none; color:var(--accent); }
+  aside .navlabel { font-size:10.5px; text-transform:uppercase; letter-spacing:.1em;
+                    color:var(--muted); padding:10px 8px 4px; }
+  aside nav { display:flex; flex-direction:column; gap:2px; margin:0; }
+  aside nav button { text-align:left; border-radius:7px; padding:7px 10px; font-size:13.5px; }
+  aside nav button.on { background:var(--bg); border-color:var(--line); color:var(--ink); font-weight:600; }
+  aside .ident { margin-top:auto; padding:10px 8px 0; border-top:1px solid var(--line);
+                 flex-direction:column; align-items:flex-start; gap:4px; }
+  main { flex:1; min-width:0; padding:18px 22px; }
+  .toolbar { display:flex; flex-wrap:wrap; gap:10px 14px; align-items:center; margin-bottom:12px; }
+  .toolbar h2 { margin:0 8px 0 0; font-size:19px; font-weight:650; letter-spacing:-.01em; }
+  .toolbar input[type=date] { padding:4px 8px; }
+
+  /* status chips: colour IS state — scanned, not read */
+  .chip { display:inline-block; padding:2px 8px; border-radius:999px; font-size:11px;
+          font-weight:600; letter-spacing:.02em; border:1px solid transparent; white-space:nowrap; }
+  .chip.ok    { background:color-mix(in srgb, var(--ok) 14%, transparent); color:var(--ok); }
+  .chip.warn  { background:color-mix(in srgb, var(--warn) 16%, transparent); color:var(--warn); }
+  .chip.bad   { background:color-mix(in srgb, var(--danger) 14%, transparent); color:var(--danger); }
+  .chip.info  { background:color-mix(in srgb, var(--accent) 14%, transparent); color:var(--accent); }
+  .chip.purple{ background:color-mix(in srgb, #7c4dbd 16%, transparent); color:#7c4dbd; }
+  .chip.grey  { background:var(--bg); color:var(--muted); border-color:var(--line); }
+
+  /* KPI strip */
+  .kpis { display:grid; grid-template-columns:repeat(auto-fit, minmax(130px, 1fr)); gap:10px; margin-bottom:14px; }
+  .kpi { background:var(--panel); border:1px solid var(--line); border-radius:9px; padding:10px 12px; }
+  .kpi .v { font-size:24px; font-weight:650; letter-spacing:-.02em; font-variant-numeric:tabular-nums; }
+  .kpi .l { font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:.08em; }
+
+  /* the time grid: rooms as rows, hours as columns, cases spanning */
+  .tgrid { overflow-x:auto; background:var(--panel); border:1px solid var(--line); border-radius:9px; }
+  .tgrid table { border-collapse:separate; border-spacing:0; min-width:900px; table-layout:fixed; }
+  .tgrid th.hour { font-family:var(--mono); font-weight:500; font-size:11px; color:var(--muted);
+                   text-align:left; padding:8px 6px; border-bottom:1px solid var(--line); }
+  .tgrid th.room { width:150px; text-align:left; padding:8px 10px; border-bottom:1px solid var(--line);
+                   border-right:1px solid var(--line); font-size:13px; }
+  .tgrid td.lane { position:relative; height:64px; border-bottom:1px solid var(--line); padding:0; }
+  .tgrid td.lane.hatched { background:repeating-linear-gradient(135deg, transparent 0 8px, var(--line) 8px 9px); }
+  .tgrid .lanebox { position:relative; height:64px; }
+  .card { position:absolute; top:7px; bottom:7px; border-radius:6px; padding:5px 7px; font-size:11.5px;
+          line-height:1.25; overflow:hidden; cursor:pointer; border:1px solid var(--line);
+          background:var(--bg); color:var(--ink); box-shadow:0 1px 2px rgba(0,0,0,.06); }
+  .card:hover, .card:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+  .card .t { font-family:var(--mono); font-size:10.5px; color:var(--muted); }
+  .card .n { font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .card.ok     { border-left:3px solid var(--ok); }
+  .card.warn   { border-left:3px solid var(--warn); }
+  .card.bad    { border-left:3px solid var(--danger); opacity:.7; }
+  .card.info   { border-left:3px solid var(--accent); }
+  .card.purple { border-left:3px solid #7c4dbd; }
+  .card.grey   { border-left:3px solid var(--muted); opacity:.6; }
+  .legend { display:flex; gap:14px; flex-wrap:wrap; font-size:11.5px; color:var(--muted); margin:8px 2px 0; }
+  .legend i { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:5px; vertical-align:-1px; }
+
+  /* side panels: case, conflict, form */
+  .drawer { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:16px; margin-bottom:14px; }
+  .drawer h3 { margin:0 0 10px; font-size:16px; font-weight:650; display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .kv { display:grid; grid-template-columns:150px 1fr; gap:6px 14px; font-size:13px; margin:8px 0 12px; }
+  .kv .k { color:var(--muted); }
+  .protected { color:var(--muted); font-style:italic; }
+  .check { font-weight:600; } .check.yes { color:var(--ok); } .check.no { color:var(--danger); }
+  .log { font-size:12.5px; border-top:1px solid var(--line); }
+  .log div { display:grid; grid-template-columns:150px 120px 1fr; gap:12px; padding:6px 0; border-bottom:1px solid var(--line); }
+  .log .w { font-family:var(--mono); font-size:11.5px; color:var(--muted); }
+  .conflict { border-left:4px solid var(--danger); }
+  .conflict .why { font-size:13.5px; margin-bottom:10px; }
+  .slots { display:flex; gap:8px; flex-wrap:wrap; }
+  .slot { border:1px solid var(--ok); color:var(--ok); background:var(--panel); border-radius:7px;
+          padding:7px 10px; font-family:var(--mono); font-size:12.5px; cursor:pointer; }
+  .slot:hover { background:color-mix(in srgb, var(--ok) 10%, transparent); }
+  .posture { font-size:13px; padding:8px 10px; border-radius:7px; margin-bottom:10px;
+             background:color-mix(in srgb, var(--accent) 8%, transparent); color:var(--ink); }
+  .posture.gated { background:color-mix(in srgb, var(--danger) 9%, transparent); }
+  .pcard { border:1px solid var(--line); border-radius:9px; padding:12px 14px; margin-bottom:10px; background:var(--panel); }
+  .pcard .head { display:flex; justify-content:space-between; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:6px; }
+  .pcard .params { font-family:var(--mono); font-size:12px; color:var(--muted); white-space:pre-wrap; }
+  form.gen .row { margin-bottom:8px; }
+  form.gen label { display:grid; grid-template-columns:170px 1fr; gap:10px; align-items:center; font-size:13px; }
+  @media (max-width:760px) { body { flex-direction:column; } aside { width:auto; height:auto; position:static; }
+    .kv, form.gen label { grid-template-columns:1fr; } }
 </style>
 </head>
 <body>
 
-<header>
-  <h1 style="display:flex;align-items:center;gap:9px"><svg viewBox="0 0 200 200" fill="currentColor" aria-hidden="true" style="height:1.05em;width:auto;flex:none;display:block"><circle cx="22" cy="22" r="9"/><circle cx="61" cy="22" r="15"/><circle cx="100" cy="22" r="21"/><circle cx="139" cy="22" r="15"/><circle cx="178" cy="22" r="9"/><circle cx="22" cy="61" r="16"/><circle cx="61" cy="61" r="9"/><circle cx="100" cy="61" r="13"/><circle cx="139" cy="61" r="9"/><circle cx="178" cy="61" r="16"/><circle cx="22" cy="100" r="21"/><circle cx="61" cy="100" r="13"/><circle cx="100" cy="100" r="9"/><circle cx="139" cy="100" r="13"/><circle cx="178" cy="100" r="21"/><circle cx="22" cy="139" r="16"/><circle cx="61" cy="139" r="9"/><circle cx="100" cy="139" r="13"/><circle cx="139" cy="139" r="9"/><circle cx="178" cy="139" r="16"/><circle cx="22" cy="178" r="9"/><circle cx="61" cy="178" r="15"/><circle cx="100" cy="178" r="21"/><circle cx="139" cy="178" r="15"/><circle cx="178" cy="178" r="9"/></svg><span>Ontology Console</span></h1>
+<aside>
+  <div class="brand"><svg viewBox="0 0 200 200" fill="currentColor" aria-hidden="true" style="height:1.05em;width:auto;flex:none;display:block"><circle cx="22" cy="22" r="9"/><circle cx="61" cy="22" r="15"/><circle cx="100" cy="22" r="21"/><circle cx="139" cy="22" r="15"/><circle cx="178" cy="22" r="9"/><circle cx="22" cy="61" r="16"/><circle cx="61" cy="61" r="9"/><circle cx="100" cy="61" r="13"/><circle cx="139" cy="61" r="9"/><circle cx="178" cy="61" r="16"/><circle cx="22" cy="100" r="21"/><circle cx="61" cy="100" r="13"/><circle cx="100" cy="100" r="9"/><circle cx="139" cy="100" r="13"/><circle cx="178" cy="100" r="21"/><circle cx="22" cy="139" r="16"/><circle cx="61" cy="139" r="9"/><circle cx="100" cy="139" r="13"/><circle cx="139" cy="139" r="9"/><circle cx="178" cy="139" r="16"/><circle cx="22" cy="178" r="9"/><circle cx="61" cy="178" r="15"/><circle cx="100" cy="178" r="21"/><circle cx="139" cy="178" r="15"/><circle cx="178" cy="178" r="9"/></svg><span id="brand">Ontology Console</span></div>
+  <div class="navlabel">Screens</div>
+  <nav id="viewnav"></nav>
+  <div class="navlabel">Governance</div>
   <nav>
-    <button data-tab="views">Views</button>
-    <button data-tab="objects" class="on">Objects</button>
-    <button data-tab="proposals">Proposals</button>
-    <button data-tab="audit">Audit</button>
+    <button data-tab="proposals">Approvals</button>
+    <button data-tab="audit">Audit log</button>
+  </nav>
+  <div class="navlabel">Engineering</div>
+  <nav>
+    <button data-tab="objects">Objects</button>
   </nav>
   <div class="ident" id="ident"></div>
-</header>
+</aside>
 
 <main>
   <div id="msg"></div>
@@ -102,17 +195,20 @@
 
   <!-- ── Views: declared screens, rendered generically ───────────────── -->
   <section id="tab-views" hidden>
-    <div class="panel">
-      <div class="row">
-        <label>view <select id="viewsel"></select></label>
-        <button id="newview" class="act">New</button>
-        <button id="dupview" class="act" title="copy this view into your own editable one">Duplicate</button>
-        <span class="hint" id="viewhint"></span>
-      </div>
-      <div class="row" id="viewfilters"></div>
+    <div class="toolbar">
+      <h2 id="viewtitle"></h2>
+      <select id="viewsel" hidden></select>
+      <span id="viewday"></span>
+      <span id="viewfilters" style="display:contents"></span>
+      <span style="margin-left:auto"></span>
+      <button id="newview" class="act">New screen</button>
+      <button id="dupview" class="act" title="copy this screen into your own editable one">Duplicate</button>
     </div>
+    <p class="hint" id="viewhint" style="margin:-6px 0 12px"></p>
     <div id="veditor"></div>
+    <div id="conflict"></div>
     <div id="viewform"></div>
+    <div id="casepanel"></div>
     <div id="viewbody"></div>
   </section>
 
@@ -298,18 +394,42 @@ const when = ts => String(ts ?? '').replace('T', ' ').slice(0, 19);
 // --- Views: any declared view, rendered generically -------------------------
 // The view is METADATA; every row below comes through the same /objects reads
 // as the Objects tab, so masking and row scope are inherited, not reimplemented.
-let VIEWS = [], CURRENT_VIEW = null;
+let VIEWS = [], CURRENT_VIEW = null, CURRENT_ROWS = {}, CURRENT_LANES = [];
+
+const STATUS_CLASS = {
+  scheduled: 'ok', ready: 'ok', open: 'ok', approved: 'ok', completed: 'grey',
+  pending: 'warn', at_risk: 'warn', cleaning: 'grey',
+  cancelled: 'bad', rejected: 'bad', closed: 'bad',
+  in_progress: 'info', emergency: 'purple',
+};
+// A row's colour: emergency first, then the readiness/authorisation warning,
+// then its status — the order a theatre manager would triage in.
+function rowClass(r) {
+  if (r.urgency === 'emergency' && r.status !== 'cancelled') return 'purple';
+  if (r.status === 'scheduled' && r.authorisation_status === 'pending') return 'warn';
+  return STATUS_CLASS[r.status] || 'grey';
+}
+const chip = (text, cls) => el('span', { class: 'chip ' + (cls || STATUS_CLASS[text] || 'grey') },
+                               String(text ?? '').replace(/_/g, ' '));
+const hhmm = ts => { const d = new Date(ts); return isNaN(d) ? '' :
+  d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }); };
+const today = () => { const d = new Date(); const p = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
 
 async function loadViews(force) {
   if (force || !VIEWS.length) {
     VIEWS = await api('/views');
-    $('#viewsel').replaceChildren(...VIEWS.map(v =>
-      el('option', { value: v.api_name },
-         `${v.title}${v.owner ? (v.visibility === 'private' ? ' · mine' : ' · ' + v.owner) : ''}`)));
+    $('#viewsel').replaceChildren(...VIEWS.map(v => el('option', { value: v.api_name }, v.title)));
     $('#viewsel').onchange = openView;
+    // the sidebar lists screens the way staff think of them: by title
+    $('#viewnav').replaceChildren(...VIEWS.map(v =>
+      el('button', { 'data-tab': 'view:' + v.api_name,
+                     onclick: () => { location.hash = 'view:' + v.api_name; } },
+         v.title + (v.owner ? (v.visibility === 'private' ? ' · mine' : ' · ' + v.owner) : ''))));
   }
   if (VIEWS.length) openView(); else {
-    $('#viewhint').textContent = 'no views declared — a pack, a deployment, or "save as view" on the Objects tab';
+    $('#viewtitle').textContent = 'No screens yet';
+    $('#viewhint').textContent = 'a pack, a deployment, or "Save as view" on the Objects tab declares them';
   }
 }
 
@@ -317,25 +437,38 @@ async function openView() {
   const name = $('#viewsel').value || (VIEWS[0] && VIEWS[0].api_name);
   if (!name) return;
   CURRENT_VIEW = await api('/views/' + name);
+  document.querySelectorAll('#viewnav button').forEach(b =>
+    b.classList.toggle('on', b.dataset.tab === 'view:' + name));
+  $('#viewtitle').textContent = CURRENT_VIEW.title;
   const origin = CURRENT_VIEW.owner
     ? (CURRENT_VIEW.visibility === 'private' ? 'private' : `shared by ${CURRENT_VIEW.owner}`)
-    : 'pack';
+    : 'standard screen';
   $('#viewhint').replaceChildren(
-    `${CURRENT_VIEW.layout} · ${origin} · ${CURRENT_VIEW.description || ''} `,
+    `${CURRENT_VIEW.description || ''} · ${origin} `,
     ...(CURRENT_VIEW.owner && ME && CURRENT_VIEW.owner === ME.username
       ? [el('button', { class: 'act', onclick: () => openEditor(CURRENT_VIEW) }, 'Edit'),
+         ' ',
          el('button', { class: 'act reject', onclick: async () => {
           try {
             await api('/views/' + CURRENT_VIEW.api_name, { method: 'DELETE' });
-            say('view deleted', 'ok'); loadViews(true);
+            say('screen deleted', 'ok'); loadViews(true);
           } catch (e) { say(e.message, 'err'); }
         } }, 'Delete')] : []));
-  // user-editable declared filters become inputs; defaults prefill
+
+  // a board or timeline with a time column gets a day picker, defaulting to
+  // today — "today's board" has to mean today
+  const dayPanel = CURRENT_VIEW.panels.find(p => p.time_column && CURRENT_VIEW.layout !== 'queue');
+  $('#viewday').replaceChildren(...(dayPanel
+    ? [el('label', {}, 'day ', el('input', { type: 'date', id: 'vday', value: today(),
+                                            onchange: renderView }))]
+    : []));
   const editable = CURRENT_VIEW.panels.flatMap(p =>
     p.filters.filter(f => f.user_editable).map(f => f.property));
   $('#viewfilters').replaceChildren(...[...new Set(editable)].map(prop =>
-    el('label', {}, prop + ' ', el('input', { type: 'text', id: 'vf-' + prop,
-        value: filterDefault(prop), onchange: renderView }))));
+    el('label', {}, prop.replace(/_/g, ' ') + ' ',
+      el('input', { type: 'text', id: 'vf-' + prop, value: filterDefault(prop),
+                    onchange: renderView, style: 'min-width:90px' }))));
+  for (const id of ['conflict', 'viewform', 'casepanel']) $('#' + id).replaceChildren();
   renderView();
 }
 
@@ -349,6 +482,7 @@ function filterDefault(prop) {
 async function renderView() {
   const body = $('#viewbody');
   body.replaceChildren();
+  CURRENT_ROWS = {};
   for (const panel of CURRENT_VIEW.panels) {
     const params = new URLSearchParams();
     for (const f of panel.filters) {
@@ -363,31 +497,40 @@ async function renderView() {
       body.append(box);
       continue;
     }
-    // Declared order drives the SQL: the page fetched IS the top of the
-    // queue/timeline, not an arbitrary slice re-sorted in the browser.
     const orderKey = panel.sort_by || panel.time_column;
-    if (orderKey) {
-      params.set('order_by', orderKey);
-      params.set('order_desc', panel.sort_desc ? 'true' : 'false');
+    if (orderKey) { params.set('order_by', orderKey); params.set('order_desc', panel.sort_desc ? 'true' : 'false'); }
+    const day = $('#vday');
+    if (day && panel.time_column && CURRENT_VIEW.layout !== 'queue') {
+      params.set('day_column', panel.time_column); params.set('day', day.value);
     }
+    params.set('limit', '200');
     let rows;
     try { rows = await api(`/objects/${panel.object_type}?${params}`); }
     catch (e) { say(e.message, 'err'); continue; }
+    CURRENT_ROWS[panel.object_type] = rows;
+    if (panel.group_by) CURRENT_LANES = [...new Set(rows.map(r => r[panel.group_by]).filter(Boolean))].sort();
     body.append(renderPanel(panel, rows));
   }
 }
 
 function panelTable(panel, rows) {
-  // A declared column the role cannot read renders as MASKED, not as absent —
-  // the same convention as the Objects tab: policy must look like policy.
+  // A declared column the role cannot read renders as PROTECTED, not as
+  // absent — policy must look like policy.
   const cols = panel.columns;
   const heads = cols.map(c => c.label);
-  if (panel.actions.length) heads.push('');
+  heads.push('');
   return table(rows, heads, r => {
-    const cells = cols.map(c => c.property in r
-      ? short(r[c.property])
-      : el('span', { class: 'masked' }, 'masked'));
-    if (panel.actions.length) cells.push(el('span', {},
+    const cells = cols.map(c => {
+      if (!(c.property in r)) return el('span', { class: 'protected' }, 'protected');
+      const v = r[c.property];
+      if (typeof v === 'boolean') return el('span', { class: 'check ' + (v ? 'yes' : 'no') }, v ? '✓' : '✗');
+      if (c.property === 'status' || c.property === 'urgency' || c.property === 'authorisation_status')
+        return chip(v, c.property === 'authorisation_status' && v === 'pending' ? 'warn' : undefined);
+      if (/_at$/.test(c.property) && v) return new Date(v).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' });
+      return short(v);
+    });
+    cells.push(el('span', {},
+      el('button', { class: 'act', onclick: () => openCasePanel(panel, r) }, 'Open'),
       ...panel.actions.map(a => el('button', { class: 'act',
         onclick: () => openActionForm(a.action_api_name, r) }, a.label))));
     return cells;
@@ -395,12 +538,113 @@ function panelTable(panel, rows) {
 }
 
 function panelActionBar(panel) {
-  // Panel-level buttons open a BLANK form — for create-shaped actions that
-  // target no existing row. Row buttons prefill from their row.
   if (!panel.actions.length) return null;
   return el('div', { class: 'row' }, ...panel.actions.map(a =>
-    el('button', { class: 'act', onclick: () => openActionForm(a.action_api_name) },
-       a.label)));
+    el('button', { class: 'act', onclick: () => openActionForm(a.action_api_name) }, a.label)));
+}
+
+// the KPI strip: derived from the day's rows, so it can never disagree with the board
+function kpiStrip(rows) {
+  const n = rows.length;
+  const by = k => rows.filter(k).length;
+  const active = rows.filter(r => r.status === 'scheduled' || r.status === 'in_progress');
+  const mins = active.reduce((s, r) => s + Math.max(0, (new Date(r.ends_at) - new Date(r.starts_at)) / 60000), 0);
+  const lanes = Math.max(1, CURRENT_LANES.length);
+  const util = Math.round(100 * mins / (lanes * 11 * 60));
+  const items = [
+    ['booked', n],
+    ['ready', by(r => r.status === 'scheduled' && r.authorisation_status !== 'pending')],
+    ['awaiting authorisation', by(r => r.status === 'scheduled' && r.authorisation_status === 'pending')],
+    ['emergency', by(r => r.urgency === 'emergency' && r.status !== 'cancelled')],
+    ['cancelled', by(r => r.status === 'cancelled')],
+    ['utilisation', isFinite(util) ? util + '%' : '—'],
+  ];
+  return el('div', { class: 'kpis' }, ...items.map(([l, v]) =>
+    el('div', { class: 'kpi' }, el('div', { class: 'v' }, String(v)), el('div', { class: 'l' }, l))));
+}
+
+// THE TIME GRID: rooms as rows, hours as columns, cards spanning their window.
+function renderTimeGrid(panel, rows) {
+  const H0 = 7, H1 = 19;                      // 07:00–19:00, the theatre day
+  const lanes = CURRENT_LANES.length ? CURRENT_LANES : [...new Set(rows.map(r => r[panel.group_by]))].sort();
+  const hours = []; for (let h = H0; h < H1; h++) hours.push(h);
+  const head = el('tr', {}, el('th', { class: 'room' }, 'Theatre'),
+    ...hours.map(h => el('th', { class: 'hour' }, String(h).padStart(2, '0') + ':00')));
+  const body = lanes.map(lane => {
+    const laneRows = rows.filter(r => r[panel.group_by] === lane && r.status !== 'cancelled');
+    const box = el('div', { class: 'lanebox' });
+    for (const r of laneRows) {
+      const s = new Date(r[panel.time_column]), e = new Date(r[panel.end_column]);
+      const sh = s.getHours() + s.getMinutes() / 60, eh = e.getHours() + e.getMinutes() / 60;
+      const left = Math.max(0, (sh - H0) / (H1 - H0)) * 100;
+      const right = Math.min(1, (eh - H0) / (H1 - H0)) * 100;
+      if (right <= 0 || left >= 100) continue;
+      const card = el('div', { class: 'card ' + rowClass(r), tabindex: '0',
+        style: `left:${left}%;width:${Math.max(right - left, 3)}%`,
+        onclick: () => openCasePanel(panel, r),
+        onkeydown: ev => { if (ev.key === 'Enter') openCasePanel(panel, r); } },
+        el('div', { class: 't' }, `${hhmm(r[panel.time_column])}–${hhmm(r[panel.end_column])}`),
+        el('div', { class: 'n' }, r[panel.columns[0].property] ?? ''),
+        el('div', { class: 't' }, String(r.status ?? '').replace(/_/g, ' ')
+          + (r.authorisation_status === 'pending' ? ' · auth pending' : '')));
+      box.append(card);
+    }
+    const cell = el('td', { class: 'lane', colspan: String(hours.length) }, box);
+    return el('tr', {}, el('th', { class: 'room' }, lane, ' ',
+      el('span', { class: 'hint' }, `${laneRows.length} case${laneRows.length === 1 ? '' : 's'}`)), cell);
+  });
+  const legend = el('div', { class: 'legend' }, ...[
+    ['ok', 'ready'], ['warn', 'awaiting authorisation'], ['info', 'in progress'],
+    ['purple', 'emergency'], ['grey', 'completed'], ['bad', 'cancelled (hidden from the grid)']]
+    .map(([c, l]) => el('span', {}, el('i', { class: 'card ' + c, style: 'position:static;display:inline-block;padding:0;border-width:0 0 0 3px' }), l)));
+  return el('div', {}, kpiStrip(rows), el('div', { class: 'tgrid' },
+    el('table', {}, el('thead', {}, head), el('tbody', {}, ...body))), legend);
+}
+
+// THE CASE PANEL: every readable field, the protected ones NAMED as policy,
+// booleans as marks, and the event log = this object's audit trail.
+async function openCasePanel(panel, row) {
+  const host = $('#casepanel');
+  const type = TYPES.find(t => t.api_name === panel.object_type);
+  const props = type ? type.properties : Object.keys(row).map(k => ({ api_name: k }));
+  const box = el('div', { class: 'drawer' });
+  const title = row[panel.columns[0].property] ?? row.id;
+  box.append(el('h3', {}, String(title),
+    row.status ? chip(row.status, rowClass(row)) : null,
+    row.urgency === 'emergency' ? chip('emergency', 'purple') : null,
+    el('button', { class: 'act', style: 'margin-left:auto', onclick: () => host.replaceChildren() }, 'Close')));
+
+  const kv = el('div', { class: 'kv' });
+  for (const pr of props) {
+    const k = pr.api_name;
+    if (k === 'id' || /_id$/.test(k)) continue;
+    kv.append(el('div', { class: 'k' }, k.replace(/_/g, ' ')));
+    if (!(k in row)) { kv.append(el('div', { class: 'protected' }, 'protected for this role')); continue; }
+    const v = row[k];
+    if (typeof v === 'boolean') kv.append(el('div', { class: 'check ' + (v ? 'yes' : 'no') }, v ? '✓ yes' : '✗ no'));
+    else if (/_at$/.test(k) && v) kv.append(el('div', {}, new Date(v).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })));
+    else kv.append(el('div', {}, fmt(v) || '—'));
+  }
+  box.append(kv);
+  if (panel.actions.length) box.append(el('div', { class: 'row' }, ...panel.actions.map(a =>
+    el('button', { class: 'act', onclick: () => openActionForm(a.action_api_name, row) }, a.label))));
+
+  // the event log: real transactional history for THIS object
+  const log = el('div', { class: 'log' }, el('div', {}, el('span', { class: 'hint' }, 'loading history…')));
+  box.append(el('div', { class: 'row', style: 'margin-top:12px' }, el('strong', {}, 'Event log')), log);
+  host.replaceChildren(box);
+  box.scrollIntoView({ block: 'nearest' });
+  try {
+    const keys = [...new Set([row.id, row[panel.columns[0].property]].filter(Boolean).map(String))];
+    const pages = await Promise.all(keys.map(k =>
+      api(`/audit?target_type=${encodeURIComponent(panel.object_type)}&target_id=${encodeURIComponent(k)}`)));
+    const events = [].concat(...pages).sort((a, b) => a.created_at < b.created_at ? 1 : -1);
+    log.replaceChildren(...(events.length ? events.map(ev => el('div', {},
+      el('span', { class: 'w' }, when(ev.created_at)),
+      el('span', {}, ev.action_api_name.replace(/_/g, ' ')),
+      el('span', { class: 'hint' }, 'by ' + ev.actor)))
+      : [el('div', {}, el('span', { class: 'hint' }, 'no recorded changes'))]));
+  } catch (e) { log.replaceChildren(el('div', {}, el('span', { class: 'hint' }, e.message))); }
 }
 
 function chartSVG(panel, points) {
@@ -419,40 +663,30 @@ function chartSVG(panel, points) {
     if (text != null) node.textContent = text;
     return node;
   };
-  // axis + max label
-  svg.append(mk('line', { x1: PAD, y1: H - 24, x2: W - 8, y2: H - 24,
-                          stroke: 'var(--line)' }));
-  svg.append(mk('text', { x: PAD - 6, y: 16, 'text-anchor': 'end',
-                          fill: 'var(--muted)', 'font-size': 11 }, String(max)));
+  svg.append(mk('line', { x1: PAD, y1: H - 24, x2: W - 8, y2: H - 24, stroke: 'var(--line)' }));
+  svg.append(mk('text', { x: PAD - 6, y: 16, 'text-anchor': 'end', fill: 'var(--muted)', 'font-size': 11 }, String(max)));
   const plotW = W - PAD - 12, plotH = H - 44;
   const x = i => PAD + (n === 1 ? plotW / 2 : i * plotW / (n - 1));
   const y = value => 12 + plotH * (1 - (Number(value) || 0) / max);
-
   if (panel.chart.kind === 'line') {
-    svg.append(mk('polyline', {
-      points: points.map((p, i) => `${x(i)},${y(p.value)}`).join(' '),
+    svg.append(mk('polyline', { points: points.map((p, i) => `${x(i)},${y(p.value)}`).join(' '),
       fill: 'none', stroke: 'var(--accent)', 'stroke-width': 2 }));
-    points.forEach((p, i) =>
-      svg.append(mk('circle', { cx: x(i), cy: y(p.value), r: 2.5,
-                                fill: 'var(--accent)' })));
+    points.forEach((p, i) => svg.append(mk('circle', { cx: x(i), cy: y(p.value), r: 2.5, fill: 'var(--accent)' })));
   } else {
     const bw = Math.min(46, plotW / n - 6);
     points.forEach((p, i) => {
       const bx = PAD + i * (plotW / n) + (plotW / n - bw) / 2;
-      svg.append(mk('rect', { x: bx, y: y(p.value), width: bw,
-                              height: H - 24 - y(p.value), rx: 2,
-                              fill: 'var(--accent)' }));
-      svg.append(mk('text', { x: bx + bw / 2, y: y(p.value) - 4,
-                              'text-anchor': 'middle', fill: 'var(--muted)',
-                              'font-size': 10 }, String(p.value)));
+      svg.append(mk('rect', { x: bx, y: y(p.value), width: bw, height: H - 24 - y(p.value), rx: 2, fill: 'var(--accent)' }));
+      svg.append(mk('text', { x: bx + bw / 2, y: y(p.value) - 4, 'text-anchor': 'middle', fill: 'var(--muted)', 'font-size': 10 }, String(p.value)));
+      if (n <= 12) svg.append(mk('text', { x: bx + bw / 2, y: H - 8, 'text-anchor': 'middle', fill: 'var(--muted)', 'font-size': 10 },
+        String(p.key ?? '—').replace(/_/g, ' ').slice(0, 14)));
     });
   }
-  // first/last x labels carry the range; every label would collide
-  const label = (i, anchor) => mk('text', { x: x(i), y: H - 8,
-    'text-anchor': anchor, fill: 'var(--muted)', 'font-size': 10 },
-    String(points[i].key ?? '—'));
-  svg.append(label(0, 'start'));
-  if (n > 1) svg.append(label(n - 1, 'end'));
+  if (panel.chart.kind === 'line' || n > 12) {
+    const label = (i, anchor) => mk('text', { x: x(i), y: H - 8, 'text-anchor': anchor, fill: 'var(--muted)', 'font-size': 10 }, String(points[i].key ?? '—'));
+    svg.append(label(0, 'start'));
+    if (n > 1) svg.append(label(n - 1, 'end'));
+  }
   return svg;
 }
 
@@ -467,7 +701,6 @@ async function renderChartPanel(panel, box, params) {
     if (!points.length) box.append(el('div', { class: 'empty' }, 'nothing to chart'));
     else box.append(chartSVG(panel, points));
   } catch (e) {
-    // e.g. 403: the dimension is masked for this viewer — policy, said plainly
     box.append(el('div', { class: 'empty' }, e.message));
   }
 }
@@ -477,22 +710,24 @@ function renderPanel(panel, rows) {
   if (panel.title) box.append(el('div', { class: 'row' }, el('strong', {}, panel.title)));
   const bar = panelActionBar(panel);
   if (bar) box.append(bar);
+
+  if (CURRENT_VIEW.layout === 'board' && panel.time_column && panel.end_column) {
+    box.append(renderTimeGrid(panel, rows));
+    return box;
+  }
   if (!rows.length) { box.append(el('div', { class: 'empty' }, 'nothing here')); return box; }
 
   if (CURRENT_VIEW.layout === 'board') {
-    // lanes ARE the group_by column. Unreadable lane values collapse into one
-    // clearly-labelled masked lane rather than pretending to be data.
     const lanes = new Map();
     for (const r of rows) {
-      const lane = panel.group_by in r ? String(r[panel.group_by] ?? '—') : '(masked)';
+      const lane = panel.group_by in r ? String(r[panel.group_by] ?? '—') : '(protected)';
       if (!lanes.has(lane)) lanes.set(lane, []);
       lanes.get(lane).push(r);
     }
     const wrap = el('div', { style: 'display:flex;gap:12px;align-items:flex-start;overflow-x:auto' });
     for (const [lane, laneRows] of [...lanes.entries()].sort()) {
       const col = el('div', { style: 'min-width:230px;flex:1' });
-      col.append(el('div', { class: 'row' },
-        el('span', { class: 'tag' }, `${lane} · ${laneRows.length}`)));
+      col.append(el('div', { class: 'row' }, el('span', { class: 'tag' }, `${lane} · ${laneRows.length}`)));
       col.append(panelTable(panel, laneRows));
       wrap.append(col);
     }
@@ -504,11 +739,9 @@ function renderPanel(panel, rows) {
     const r = rows[0];
     for (const c of panel.columns)
       box.append(el('div', { class: 'row' }, el('strong', {}, c.label + ': '),
-        c.property in r ? short(r[c.property]) : el('span', { class: 'masked' }, 'masked')));
+        c.property in r ? short(r[c.property]) : el('span', { class: 'protected' }, 'protected')));
     return box;
   }
-
-  // queue and timeline are ordered tables; the declaration supplied the order.
   box.append(el('div', { class: 'scroll' }, panelTable(panel, rows)));
   return box;
 }
@@ -541,6 +774,23 @@ function fieldInput(name, spec, required, prefill) {
     if (prefill === true || prefill === 'true') box.checked = true;
     return box;
   }
+  // a param named like the board's lane column offers the lanes as choices —
+  // a clerk picks "Theatre 2", they do not type a code
+  if (CURRENT_VIEW && CURRENT_LANES.length && CURRENT_VIEW.panels.some(p => p.group_by === name)) {
+    const sel = el('select', { id }, ...(required ? [] : [el('option', { value: '' }, '—')]),
+      ...CURRENT_LANES.map(v => el('option', { value: v }, String(v))));
+    if (prefill != null) sel.value = String(prefill);
+    return sel;
+  }
+  if (/_at$/.test(name)) {
+    // timestamps get a real picker; the value posts as local ISO, which the
+    // engine reads as deployment-local time
+    const input = el('input', { type: 'datetime-local', id, step: '300' });
+    if (prefill) { const d = new Date(prefill); if (!isNaN(d)) {
+      const p2 = n => String(n).padStart(2, '0');
+      input.value = `${d.getFullYear()}-${p2(d.getMonth()+1)}-${p2(d.getDate())}T${p2(d.getHours())}:${p2(d.getMinutes())}`; } }
+    return input;
+  }
   const input = el('input', {
     type: (spec.type === 'integer' || spec.type === 'number') ? 'number' : 'text',
     id, placeholder: spec.description || '',
@@ -569,12 +819,18 @@ async function openActionForm(actionName, prefillRow) {
 
   const host = $('#viewform');
   host.replaceChildren();
-  const box = el('div', { class: 'panel' });
-  box.append(el('div', { class: 'row' }, el('strong', {}, action.side_effect || actionName)));
-  // the promise this button makes, stated before commit
-  box.append(el('p', { class: 'hint' }, action.requires_approval
-    ? `needs approval${action.approver_role ? ' by ' + action.approver_role : ''} — submitting proposes, nothing changes yet`
-    : 'executes immediately, audited'));
+  $('#conflict').replaceChildren();
+  const box = el('div', { class: 'drawer' });
+  box.append(el('h3', {}, action.side_effect || actionName.replace(/_/g, ' '),
+    el('button', { class: 'act', style: 'margin-left:auto', onclick: () => { host.replaceChildren(); $('#conflict').replaceChildren(); } }, 'Close')));
+  // the promise this button makes, stated BEFORE commit — and for a gated
+  // action, stated in red: this is a REQUEST, nothing moves until a human
+  // with the approving role says so
+  box.append(el('div', { class: 'posture' + (action.requires_approval ? ' gated' : '') },
+    action.requires_approval
+      ? `This REQUESTS the action. Nothing changes until ${action.approver_role ? 'the ' + action.approver_role.replace(/_/g, ' ') : 'an approver'} approves it in Approvals.`
+        + (/emergency/.test(actionName) ? ' Overlapping elective cases will be displaced on approval.' : '')
+      : 'Executes immediately and is written to the audit log.'));
 
   for (const [name, spec] of Object.entries(props)) {
     // Prefill by NAME MATCH against the selected row: a param called the same
@@ -597,13 +853,45 @@ async function openActionForm(actionName, prefillRow) {
       try {
         const out = await api('/actions/' + actionName,
                               { method: 'POST', body: JSON.stringify(params) });
-        if (out.proposal_id) say('proposed — awaiting approval in the Proposals tab', 'ok');
-        else { say('executed', 'ok'); renderView(); }
-        host.replaceChildren();
-      } catch (e) { say(e.message, 'err'); }
-    } }, action.requires_approval ? 'Propose' : 'Execute'),
-    el('button', { class: 'act', onclick: () => host.replaceChildren() }, 'Cancel')));
+        if (out.proposal_id) say('request sent — awaiting approval in Approvals', 'ok');
+        else { say('done', 'ok'); renderView(); }
+        host.replaceChildren(); $('#conflict').replaceChildren();
+      } catch (e) { showConflict(e.message, props); }
+    } }, action.requires_approval ? 'Send request' : (action.side_effect ? 'Confirm' : 'Execute')),
+    el('button', { class: 'act', onclick: () => { host.replaceChildren(); $('#conflict').replaceChildren(); } }, 'Cancel')));
   host.append(box);
+  box.scrollIntoView({ block: 'nearest' });
+}
+
+// --- the conflict panel: a refusal, explained, with a way out ----------------
+// The engine's refusal already names the conflict and the day's free gaps
+// ("theatre 'T1' is taken 10:00–12:00 by OT-…; free that day: 12:30–14:00").
+// This renders that sentence as the thing a booker needs: what clashed, and
+// slots that would work — one click prefills the form still open below.
+function showConflict(message, props) {
+  const host = $('#conflict');
+  const m = /taken (\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})–(\d{2}:\d{2}) by (.*?)(?:; free that day: (.*)|; no gap.*)?$/s.exec(message);
+  if (!m) { say(message, 'err'); return; }
+  const [, day, , , by, gaps] = m;
+  const box = el('div', { class: 'drawer conflict' });
+  box.append(el('h3', {}, 'That slot is taken', chip('conflict', 'bad'),
+    el('button', { class: 'act', style: 'margin-left:auto', onclick: () => host.replaceChildren() }, 'Dismiss')));
+  box.append(el('div', { class: 'why' }, 'Already booked: ', el('strong', {}, by)));
+  if (gaps) {
+    box.append(el('div', { class: 'hint', style: 'margin-bottom:6px' }, `Free on ${day} — choose one to fill in the form:`));
+    box.append(el('div', { class: 'slots' }, ...gaps.split(',').map(g => g.trim()).filter(Boolean).map(g => {
+      const [a, b] = g.split('–');
+      return el('button', { class: 'slot', onclick: () => {
+        const s = $('#af-starts_at'), e = $('#af-ends_at');
+        if (s) s.value = `${day}T${a}`;
+        if (e) e.value = `${day}T${b}`;
+        say(`slot ${g} filled in — review and confirm`, 'ok');
+      } }, g);
+    })));
+  } else {
+    box.append(el('div', { class: 'hint' }, 'No gap that day fits this duration — try another day or theatre.'));
+  }
+  host.replaceChildren(box);
   box.scrollIntoView({ block: 'nearest' });
 }
 
@@ -746,8 +1034,22 @@ async function openEditor(existing, asCopy) {
 // --- tabs (hash-routed, so a screen can be linked to) -----------------------
 const LOADERS = { views: loadViews, objects: loadObjects, proposals: loadProposals, audit: loadAudit };
 
-function showTab(name) {
-  if (!LOADERS[name]) name = 'objects';
+async function showTab(name) {
+  // "view:<api_name>" routes straight to a screen; the first declared screen
+  // is home, so an operator lands on the board, not on the engineer's tab
+  if (name.startsWith('view:')) {
+    if (!VIEWS.length) await loadViews(true);
+    const view = name.slice(5);
+    if (VIEWS.some(v => v.api_name === view)) {
+      $('#viewsel').value = view;
+      document.querySelectorAll('nav button').forEach(x => x.classList.toggle('on', x.dataset.tab === name));
+      for (const n of Object.keys(LOADERS)) $('#tab-' + n).hidden = n !== 'views';
+      say('');
+      return openView();
+    }
+    name = 'views';
+  }
+  if (!LOADERS[name]) name = 'views';
   document.querySelectorAll('nav button')
     .forEach(x => x.classList.toggle('on', x.dataset.tab === name));
   for (const n of Object.keys(LOADERS)) $('#tab-' + n).hidden = n !== name;
@@ -850,21 +1152,23 @@ async function loadProposals() {
   const status = $('#pstatus').value;
   try {
     const rows = await api('/proposals' + (status ? `?status=${status}` : ''));
-    $('#proposals').replaceChildren(table(rows,
-      ['status', 'action', 'params', 'proposed by', 'decided by', 'note', ''],
-      p => [
-        el('span', { class: p.status }, p.status),
-        p.action_api_name,
-        short(p.proposed_params),
-        p.proposed_by,
-        p.decided_by || '',
-        p.decision_note || '',
-        p.status === 'pending' ? el('span', {},
-          el('button', { class: 'act approve', onclick: () => decide(p, 'approve') }, 'approve'),
-          ' ',
-          el('button', { class: 'act reject', onclick: () => decide(p, 'reject') }, 'reject'),
-        ) : '',
-      ]));
+    const host = $('#proposals');
+    if (!rows.length) { host.replaceChildren(el('div', { class: 'empty' }, 'nothing awaiting a decision')); return; }
+    host.replaceChildren(...rows.map(p => {
+      const params = Object.entries(p.proposed_params || {})
+        .map(([k, v]) => `${k.replace(/_/g, ' ')}: ${fmt(v)}`).join('\n');
+      return el('div', { class: 'pcard' },
+        el('div', { class: 'head' },
+          el('span', {}, el('strong', {}, p.action_api_name.replace(/_/g, ' ')), ' ',
+             chip(p.status, STATUS_CLASS[p.status] || 'grey')),
+          el('span', { class: 'hint' }, `requested by ${p.proposed_by} · ${when(p.proposed_at)}`)),
+        el('div', { class: 'params' }, params),
+        p.decision_note ? el('div', { class: 'hint', style: 'margin-top:6px' }, 'note: ' + p.decision_note) : null,
+        p.decided_by ? el('div', { class: 'hint' }, `decided by ${p.decided_by}`) : null,
+        p.status === 'pending' ? el('div', { class: 'row', style: 'margin-top:8px' },
+          el('button', { class: 'act approve', onclick: () => decide(p, 'approve') }, 'Approve'),
+          el('button', { class: 'act reject', onclick: () => decide(p, 'reject') }, 'Reject')) : null);
+    }));
   } catch (e) { say(e.message, 'err'); }
 }
 
@@ -905,7 +1209,16 @@ async function loadAudit() {
 }
 $('#aload').onclick = loadAudit;
 
+async function brand() {
+  try {
+    const cfg = await fetch('/config').then(r => r.json());
+    const title = cfg.data && cfg.data.title;
+    if (title) { $('#brand').textContent = title; document.title = title; }
+  } catch {}
+}
+
 async function start() {
+  await brand();
   if (!TOKEN) return showLogin();
   try {
     ME = await api('/auth/me');
@@ -915,9 +1228,11 @@ async function start() {
   renderIdentity();
   say('');
   $('#tab-login').hidden = true;
-  document.querySelector('nav').hidden = false;
+  document.querySelectorAll('aside nav').forEach(n => n.hidden = false);
   await loadTypes();
-  showTab(location.hash.slice(1));
+  await loadViews(true);
+  const home = location.hash.slice(1) || (VIEWS.length ? 'view:' + VIEWS[0].api_name : 'objects');
+  showTab(home);
 }
 
 start();

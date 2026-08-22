@@ -126,7 +126,11 @@ def _declare_panel(cur, view_api, view_id, layout, position, panel) -> None:
         require(prop, "column")
 
     group_by, time_column = panel.get("group_by"), panel.get("time_column")
+    end_column = panel.get("end_column")
     require(group_by, "group_by"); require(time_column, "time_column")
+    require(end_column, "end_column")
+    if end_column and not time_column:
+        raise InvalidView(f"view {view_api!r}: end_column needs a time_column to span from")
     require(panel.get("sort_by"), "sort_by")
     # A layout renders BY a column; declaring the layout without it is not a
     # style choice, it is a screen that cannot draw itself.
@@ -184,11 +188,11 @@ def _declare_panel(cur, view_api, view_id, layout, position, panel) -> None:
 
     panel_id = cur.execute(
         "INSERT INTO view_panel (view_type_id, object_type_id, title, position, "
-        "group_by, time_column, sort_by, sort_desc, "
+        "group_by, time_column, end_column, sort_by, sort_desc, "
         "chart_kind, chart_dimension, chart_agg, chart_value, chart_bucket) "
-        "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id",
+        "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id",
         (view_id, ot["id"], panel.get("title"), position, group_by, time_column,
-         panel.get("sort_by"), bool(panel.get("sort_desc", True)),
+         end_column, panel.get("sort_by"), bool(panel.get("sort_desc", True)),
          chart.get("kind"), chart.get("dimension"), chart.get("agg", "count"),
          chart.get("value"), chart.get("bucket"))).fetchone()["id"]
 
@@ -264,7 +268,7 @@ def get_view(conn, api_name: str, username: str = None):
 
     cur.execute(
         """SELECT p.id, p.title, p.position, p.group_by, p.time_column,
-                  p.sort_by, p.sort_desc, o.api_name AS object_type,
+                  p.end_column, p.sort_by, p.sort_desc, o.api_name AS object_type,
                   p.chart_kind, p.chart_dimension, p.chart_agg, p.chart_value,
                   p.chart_bucket
              FROM view_panel p JOIN object_type o ON o.id = p.object_type_id

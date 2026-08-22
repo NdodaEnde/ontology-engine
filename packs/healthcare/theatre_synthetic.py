@@ -139,6 +139,11 @@ def seed(conn, *, weeks_history=3, days_forward=5) -> dict:
         if probe.weekday() < 5:
             intended_days.append(probe)
     intended_days.reverse()
+    # TODAY is always a live day — whatever the weekday — so the board opens
+    # on a populated grid: morning cases already completed (actuals filled
+    # in), afternoon cases still upcoming. An empty opening screen is the
+    # worst first impression a demo can make, and it depends on the calendar.
+    intended_days.append(today)
     history_days = [today + timedelta(days=7 + d) for d in range(len(intended_days))]
     real_day_of = dict(zip(history_days, intended_days))
 
@@ -209,7 +214,8 @@ def seed(conn, *, weeks_history=3, days_forward=5) -> dict:
         """UPDATE theatre_case
               SET status = 'completed',
                   actual_starts_at = starts_at + (interval '1 minute' * (5 + (hashtext(case_number) & 7))),
-                  actual_ends_at   = ends_at   + (interval '1 minute' * (10 + (hashtext(case_number) & 31)))
+                  actual_ends_at   = ends_at   + (interval '1 minute' * (10 + (hashtext(case_number) & 31))),
+                  overrun_minutes  = 10 + (hashtext(case_number) & 31)
             WHERE status = 'scheduled' AND ends_at < now()""")
 
     # THE AT-RISK WEEK — forward cases, authorisation pending
@@ -217,7 +223,14 @@ def seed(conn, *, weeks_history=3, days_forward=5) -> dict:
         day = tomorrow + timedelta(days=offset)
         for code, _, disc in THEATRES:
             start = time(8, 0)
+            # The idle-Tuesday truth must hold on EVERY calendar: the forward
+            # week contains a Tuesday whenever today is Saturday to Monday,
+            # and the first cut only applied the rule to history — caught by
+            # the planted-truth test the week the calendar turned.
+            t3_tuesday = (code == "T3" and day.weekday() == 1)
             for _ in range(rng.choice((2, 3))):
+                if t3_tuesday and start >= time(12, 0):
+                    break
                 if code == "T1" and day == tomorrow:
                     # keep THE CONTESTED SLOT free for the live race
                     if start < CONTESTED_SLOT[1] and time(8, 0) <= CONTESTED_SLOT[0]:

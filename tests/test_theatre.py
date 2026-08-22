@@ -254,3 +254,39 @@ def test_at_risk_means_authorisation_pending(hospital, bearer):
         "/objects/theatre_case?authorisation_status=pending&status=scheduled",
         headers=bearer("alice")).json()["data"]
     assert [r["case_number"] for r in rows] == ["OT-RISK"]
+
+
+# ── the UI's server needs (theatre-ui-spec) ──────────────────────────────────
+def test_the_day_filter_is_the_hospitals_day(hospital, bearer):
+    """'Today' on the board is deployment-local midnight to midnight — not
+    UTC's — and the column must be readable, like every other filter."""
+    gen, patient = hospital
+    book(gen, patient, "OT-TOM", "08:00", "09:00")
+    day_after = (datetime.date.today() + datetime.timedelta(days=2)).isoformat()
+    s, e = slot("08:00", "09:00", day=day_after)
+    engine.execute(gen, "book_case",
+                   {"case_number": "OT-LATER", "theatre_code": "T1", "patient_id": patient,
+                    "starts_at": s, "ends_at": e}, "clerk")
+
+    rows = client.get(f"/objects/theatre_case?day_column=starts_at&day={TOMORROW}",
+                      headers=bearer("alice")).json()["data"]
+    assert [r["case_number"] for r in rows] == ["OT-TOM"]
+    assert client.get("/objects/theatre_case?day=2026-01-01",
+                      headers=bearer("alice")).status_code == 400
+    assert client.get("/objects/theatre_case?day_column=starts_at&day=nope",
+                      headers=bearer("alice")).status_code == 400
+
+
+def test_config_names_the_deployment(monkeypatch):
+    monkeypatch.setenv("OE_CONSOLE_TITLE", "Clinix Theatre Operations Hub")
+    assert client.get("/config").json()["data"]["title"] == "Clinix Theatre Operations Hub"
+
+
+def test_analytics_ships_cancellations_and_overruns(hospital):
+    from ontology_engine import views
+    gen, _ = hospital
+    panels = views.get_view(gen, "theatre_analytics")["panels"]
+    dims = {p["chart"]["dimension"]: p["chart"] for p in panels}
+    assert dims["cancellation_reason"]["agg"] == "count"
+    assert dims["theatre_code"]["agg"] in ("count", "sum")
+    assert any(p["chart"].get("value") == "overrun_minutes" for p in panels)

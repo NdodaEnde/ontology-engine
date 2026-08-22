@@ -69,6 +69,9 @@ CASE_PROPERTIES = [
     ("preop_ok",             "boolean",   False, False, False),
     ("actual_starts_at",     "timestamp", False, False, False),
     ("actual_ends_at",       "timestamp", False, False, False),
+    # planned-vs-actual as a chartable number: aggregates sum and count, and
+    # a sum of minutes by theatre is an honest overrun picture
+    ("overrun_minutes",      "numeric",   False, False, False),
 ]
 
 _BOOK_PARAMS = {
@@ -462,10 +465,11 @@ def declare(cur, upsert_object_type, upsert_property, patient_id):
         description="Today's twin of the theatres — laned by room, masked-safe.",
         panels=[{
             "object_type": "theatre_case", "group_by": "theatre_code",
+            "time_column": "starts_at", "end_column": "ends_at",
             "sort_by": "starts_at", "sort_desc": False,
             "columns": ["case_number", ("starts_at", "start"), ("ends_at", "end"),
-                        "status", "urgency"],
-            "filters": {"status": "scheduled", "urgency": None},
+                        "status", "urgency", "authorisation_status"],
+            "filters": {"urgency": None},
             "actions": [("book_case", "Book"), ("reschedule_case", "Move"),
                         ("cancel_case", "Cancel"), ("emergency_book", "Emergency")],
         }])
@@ -500,4 +504,12 @@ def declare(cur, upsert_object_type, upsert_property, patient_id):
             {"object_type": "theatre_case", "title": "Cases per day",
              "chart": {"kind": "line", "dimension": "starts_at",
                        "agg": "count", "bucket": "day"}},
+            {"object_type": "theatre_case", "title": "Cancellations by reason",
+             "filters": {"status": "cancelled"},
+             "chart": {"kind": "bar", "dimension": "cancellation_reason",
+                       "agg": "count"}},
+            {"object_type": "theatre_case", "title": "Overrun minutes by theatre",
+             "filters": {"status": "completed"},
+             "chart": {"kind": "bar", "dimension": "theatre_code",
+                       "agg": "sum", "value": "overrun_minutes"}},
         ])

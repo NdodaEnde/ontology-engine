@@ -412,13 +412,22 @@ def list_objects(type: str, request: Request,
                  claims: auth.Claims = Depends(current_claims),
                  limit: int = Query(default=None), offset: int = Query(default=0),
                  order_by: str = Query(default=None),
-                 order_desc: bool = Query(default=False)):
-    reserved = ("limit", "offset", "order_by", "order_desc")
+                 order_desc: bool = Query(default=False),
+                 day_column: str = Query(default=None), day: str = Query(default=None)):
+    reserved = ("limit", "offset", "order_by", "order_desc", "day_column", "day")
     filters = {k: v for k, v in request.query_params.items() if k not in reserved}
     return _with_conn(
         lambda c: repo.list_objects(c, claims.db_role, type, filters, limit, offset,
                                     actor=claims.username,
-                                    order_by=order_by, order_desc=order_desc))
+                                    order_by=order_by, order_desc=order_desc,
+                                    day_column=day_column, day=day))
+
+
+@app.get("/config")
+def console_config():
+    """What the console needs before anyone signs in: the deployment's
+    display name. Nothing sensitive — a tenant's title is on its login page."""
+    return {"data": {"title": os.environ.get("OE_CONSOLE_TITLE", "Ontology Console")}}
 
 
 @app.get("/objects/{type}/aggregate")

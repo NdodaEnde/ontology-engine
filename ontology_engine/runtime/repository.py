@@ -157,15 +157,35 @@ def list_types(conn):
     return list(types.values())
 
 
+def _day_bounds(day: str):
+    """[start, end) of a calendar day in DEPLOYMENT-LOCAL time, as aware
+    datetimes — the generated columns are timestamptz, and a theatre's 'today'
+    is the hospital's day, not UTC's."""
+    import datetime as _dt
+    try:
+        d = _dt.date.fromisoformat(day)
+    except ValueError as e:
+        raise BadRequest(f"day must be YYYY-MM-DD, not {day!r}") from e
+    start = _dt.datetime.combine(d, _dt.time.min).astimezone()
+    return start, start + _dt.timedelta(days=1)
+
+
 def list_objects(conn, role, type_api, filters=None, limit=None, offset=0, actor=None,
-                 order_by=None, order_desc=False):
+                 order_by=None, order_desc=False, day_column=None, day=None):
     _require_role(role)
     filters = filters or {}
+    if (day_column is None) != (day is None):
+        raise BadRequest("day_column and day must be supplied together")
     with conn.transaction():
         cur = conn.cursor(row_factory=dict_row)
         table = _object_table(cur, type_api)
         readable = _readable_columns(cur, table, role)
         allcols = _all_columns(cur, table)
+        if day_column is not None:
+            if day_column not in allcols:
+                raise BadRequest(f"unknown day_column: {day_column}")
+            if day_column not in readable:
+                raise Forbidden(f"cannot filter on a column you cannot read: {day_column}")
         # Declared view ordering must drive the SQL, not re-sort one fetched
         # page in the browser — a >200-row timeline otherwise shows an
         # arbitrary id-ordered slice presented as "the latest". Same rule as
@@ -185,10 +205,15 @@ def list_objects(conn, role, type_api, filters=None, limit=None, offset=0, actor
         q = sql.SQL("SELECT {cols} FROM {tbl}").format(
             cols=_cols_sql(readable), tbl=sql.Identifier(table))
         params = []
-        if filters:
-            conds = [sql.SQL("{}::text = %s").format(sql.Identifier(k)) for k in filters]
+        conds = [sql.SQL("{}::text = %s").format(sql.Identifier(k)) for k in filters]
+        params.extend(str(v) for v in filters.values())
+        if day_column is not None:
+            lo, hi = _day_bounds(day)
+            conds.append(sql.SQL("{} >= %s AND {} < %s").format(
+                sql.Identifier(day_column), sql.Identifier(day_column)))
+            params.extend([lo, hi])
+        if conds:
             q = q + sql.SQL(" WHERE ") + sql.SQL(" AND ").join(conds)
-            params.extend(str(v) for v in filters.values())
         if order_by is not None:
             direction = sql.SQL("DESC") if order_desc else sql.SQL("ASC")
             q = q + sql.SQL(" ORDER BY {} {}, {} LIMIT %s OFFSET %s").format(
