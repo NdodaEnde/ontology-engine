@@ -455,6 +455,10 @@ CREATE TABLE IF NOT EXISTS view_panel (
 -- chart can never count rows its viewer may not see, and grouping by a masked
 -- column is refused by Postgres (a per-value count of a masked column is
 -- still a disclosure).
+-- A board whose cards have a START and an END renders as a TIME GRID (rooms
+-- as rows, hours as columns, cards spanning their window) — the theatre
+-- slate. time_column is the start; end_column declares the span.
+ALTER TABLE view_panel ADD COLUMN IF NOT EXISTS end_column text;
 ALTER TABLE view_panel ADD COLUMN IF NOT EXISTS chart_kind text;
 ALTER TABLE view_panel ADD COLUMN IF NOT EXISTS chart_dimension text;
 ALTER TABLE view_panel ADD COLUMN IF NOT EXISTS chart_agg text NOT NULL DEFAULT 'count';
