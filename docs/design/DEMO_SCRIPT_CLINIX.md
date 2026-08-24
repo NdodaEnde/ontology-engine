@@ -13,8 +13,11 @@ appendix.*
 ## Before the room (and between rehearsals)
 
 ```bash
-# 1. Fresh stage — RUN THIS BETWEEN EVERY REHEARSAL (each run-through books
-#    the contested slot; this resets the whole theatre in ~2 minutes):
+# 1. Fresh stage — RUN THIS BETWEEN EVERY REHEARSAL, and always ON demo day.
+#    Two reasons: each run-through books the contested slot, AND the whole
+#    story ("tomorrow", the T1 mid-morning gap, today's live board) is planted
+#    relative to the day the seed runs — a seed from Friday has no gap to show
+#    on Monday. ~2 minutes:
 ./.venv/bin/python scripts/demo_seed.py
 
 # 2. The server (skip if already running):
