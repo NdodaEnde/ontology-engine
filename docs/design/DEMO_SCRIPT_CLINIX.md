@@ -115,6 +115,18 @@ numbers instead" → sidebar → Theatre analytics.
 
 > "Let's book a case. Watch how little training this takes."
 
+[Point at the patient field before you touch anything else.]
+
+> "One thing about the patient on this form, because it goes to the heart of
+> what this system is. It never registers patients — your admissions system
+> stays the master of who the patient is. Patient records sync across from
+> your PAS, and a booking simply points at that record — in production, the
+> clerk types the hospital file number they already use every day, and the
+> system finds the patient. Nobody re-captures details. And notice: as the
+> clerk, I still can't see who this is — the booking holds a reference, not
+> an identity. Today I'm carrying the patient over from an existing case so
+> you can watch the mechanics."
+
 [As you fill: case number OT-DEMO-1, tomorrow 10:00–12:00.]
 
 > "Pick the theatre, pick the time, done. The form tells you before you press
@@ -274,6 +286,7 @@ haven't gotten to it".*
 | They ask | You say |
 |---|---|
 | **"Can I drag a case to another slot?"** | "Deliberately not yet. A drag hides the decision; the Move button shows you the conflict and the free slots before anything changes. Drag-and-drop is a coat of paint we can add once the checking underneath has earned trust — it's a UI phase item, not a capability gap." |
+| **"What if the patient isn't in the system yet — an unknown trauma case at 2am?"** | "The same ritual your front desk already runs: an unknown patient gets a placeholder registration in your admissions system at the door — 'unknown male, temp file number' — and the emergency booking points at that. When admin reconciles the identity later, the records relink, and the audit trail keeps the whole chain. How exactly that matches your admissions desk's 2am reality is a discovery-workflow question, and it's on our list to ask." |
 | **"Where's the anaesthetist? The scrub team?"** | "The honest answer: we don't have your rosters yet, and a system that *pretends* to know who's on shift is worse than one that says it doesn't. The day your roster export lands — that's on the data checklist — staff conflicts switch on, using the same collision engine you just watched refuse a double-booked theatre." |
 | **"Equipment — the C-arm, the sets?"** | "Same principle and same mechanism: equipment is a bookable thing with a schedule, exactly like a theatre. It's pilot scope, enabled by your asset list and CSSD data. And your sterile kits are batches with expiry dates — the platform already runs precisely that shape for hospital pharmacy stock." |
 | **"Can it predict case durations / cancellations?"** | "That's the eight-week conversation. Give us two to three years of scheduled-versus-actual times — page one of the checklist — and duration prediction becomes a measured deliverable, not a promise. We refuse to demo a model trained on fake data." |
