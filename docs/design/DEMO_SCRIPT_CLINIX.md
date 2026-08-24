@@ -1,6 +1,6 @@
 # Clinix Theatre Operations Hub — the presenter's script
 
-*For Luzuko. Audience: CEO, CIO and team. 25 minutes plus questions. Spoken
+*For Luzuko. Audience: CEO, CIO and Group IT Manager. 25 minutes plus questions. Spoken
 lines are in quotes — rehearse them until they're yours, then loosen them.
 [Bracketed lines] are stage directions. The `WORKFLOW` strip at the top of
 each act is for YOU only: which window, which screen, exactly where to click,
