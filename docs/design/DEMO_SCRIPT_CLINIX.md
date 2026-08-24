@@ -106,8 +106,10 @@ numbers instead" → sidebar → Theatre analytics.
 
 > **WORKFLOW** · Window A · **Theatre board → tomorrow** · click **any card
 > in Theatre 1** → **Book** (this prefills the patient — NEVER open the blank
-> Book and type a patient number) · change **Case number → OT-DEMO-1**,
-> **times → tomorrow 10:00–12:00**, theatre stays **T1** · Confirm. Then
+> Book and type a patient number) · change **Case number → OT-DEMO-1** ·
+> change **BOTH time fields**: start → **10:00**, end → **12:00** (they arrive
+> prefilled with the clicked card's OWN times — leave the start untouched and
+> you collide with the case you cloned) · theatre stays **T1** · Confirm. Then
 > click another card → **Book** → **OT-DEMO-2, 10:30–12:30, T1** → the
 > conflict panel appears → click a **green slot** → Confirm.
 
