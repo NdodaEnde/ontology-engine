@@ -14,13 +14,16 @@
 |---|---|
 | `Ask_the_Platform_Concept_v0.5.md` | The concept and architecture document, transcribed from the shared web page (v0.5 revision, 2026-09-04). Vodacom-class operator as illustrative target, plus the fund small-firm edition. |
 | `design/Ask the Platform.html` | The web page itself, as republished at v0.5 (artifact `f2319750…`). The fund owner saw the v0.1 version; the two sentences that changed are QA rows 1 and 2 below. |
-| `Fund_Owner_Feedback_and_Plan_2026-09.md` | First external feedback (a hedge fund owner), the analysis, the fund-first sequencing decision, the on-edge model shortlist, and open items. |
+| `Fund_Owner_Feedback_and_Plan_2026-09.md` | First external feedback (a hedge fund owner), the analysis, the fund-first sequencing decision, the agreed execution order, the on-edge model shortlist, what this machine can run, and open items. |
+| `Fund_Owner_Reply_Draft.md` | The reply to send him, in the spoken voice, ending with the NDA document ask. |
+| `Mutual_NDA_Template.md` | Short mutual NDA under SA law so it is in drafts before the reply goes out. Template; attorney to glance before first use. |
+| `security-pack/` | Architecture and data-flow, POPIA impact assessment, business-continuity statement. Drafted from existing material; the data-flow diagram needs Luzuko's personal review. |
 
 ## The two tracks
 
 | Track | Buyer | State | Next |
 |---|---|---|---|
-| **Fund small-firm edition** | Owner of a ~15-person hedge fund. Warm. Said "we would need something like this" conditional on plug-and-play. | Awaiting the revised reply and the NDA document ask. | Prototype on his documents, on-edge, within eight weeks. Confirmation-list length is the metric. |
+| **Fund small-firm edition** | Owner of a ~15-person hedge fund. Warm. Said "we would need something like this" conditional on plug-and-play. | Reply drafted and NDA ready; sending is on Luzuko. | Prototype on his documents, on-edge, within eight weeks. Confirmation-list length is the metric. |
 | **Vodacom-class operator** | No sponsor yet. | Groundwork only: find the person, build the security pack, shape a Phase 0 one sponsor can sign. | Sponsor note through a warm introduction. |
 
 Sequencing decision and reasoning: `Fund_Owner_Feedback_and_Plan_2026-09.md` §3.

@@ -7,7 +7,7 @@
 
 ## 1. The feedback
 
-The concept page (`Ask_the_Platform_Concept_v0.1.md`, "Plug-and-play for a fund" section) was shown to the owner of a small hedge fund (~15 people). Verbatim:
+The concept page (then at v0.1; now `Ask_the_Platform_Concept_v0.5.md`, "Plug-and-play for a fund" section) was shown to the owner of a small hedge fund (~15 people). Verbatim:
 
 > We would need something like this; but so long as is mainly plug and play. Is that possible? I.e. don't have to spend man hours feeding it our policies and procedures. Otherwise for a small company we just can't spare the man hours.
 
@@ -67,7 +67,23 @@ Three things worth doing now, none expensive:
 
 When a sponsor appears, the concept page's sequence applies: free half-day workshop, paid discovery credited against Phase 0, purchase order before work starts.
 
-### 3.4 Capacity
+### 3.4 Execution order (agreed 2026-09-04)
+
+The list above, re-ordered after review. The reply is the gating item; the branch is housekeeping.
+
+| # | Item | Who | When | Note |
+|---|---|---|---|---|
+| 1 | Send the fund owner the revised reply, ending with the NDA document ask | Luzuko | Today | Draft: `Fund_Owner_Reply_Draft.md` |
+| 2 | Mutual NDA sitting in drafts before the reply goes out | Luzuko | Today | Template: `Mutual_NDA_Template.md`. If he says yes and the NDA takes four days, the momentum goes cold. |
+| 3 | Ship the `docs/ask-the-platform` branch | Claude | Today | Housekeeping. |
+| 4 | Open-weight model behind the engine's model interface | Claude | First hour of engineering | Runs slightly ahead of 5, because 5 produces nothing measurable without a model. See §4.1 for what this machine can and cannot run. |
+| 5 | Extraction-and-confirm loop scaffold on the engine | Claude | Weeks 1–2, alongside 4 | Policy document in, structured rules out, confirmation list, confirmed rules stored as registry configuration through the normal gate and audit. |
+| 6 | Synthetic compliance manual that looks like a real SA hedge fund's | Claude | With 5 | FSCA Category II licence conditions, a PA-dealing policy, an expense policy with a rand threshold. Built realistic so the diff to his real manual is small; a generic one hides a class of surprises until the first real run. |
+| 7 | Security pack drafted from existing material | Delegated | Alongside, zero engineering weeks | Rewriting `POPIA.md`, `ARCHITECTURE.md`, the Canon into buyer-facing form. The data-flow diagram needs Luzuko's judgement: a risk officer reads that page first, and it must show the on-edge configuration truthfully with the model call inside the perimeter. |
+
+**Caution on the small-model run.** A 4B or 20B model proves the interface, nothing more. Extraction quality between 20B and 120B is a real gap. If the synthetic manual comes back as 150 items on a small model, that says something about the model, not the approach. The confirmation-list metric only means something once his real documents meet a 120B-class benchmark.
+
+### 3.5 Capacity
 
 Clinix is the primary deal and the one paying. It is not displaced by this. The fund prototype is roughly three focused engineering weeks, realistic alongside Clinix if the LEC bid is not due in the same window. If it is, the fund waits two weeks rather than three things getting done badly.
 
@@ -94,11 +110,23 @@ Serve with vLLM behind the engine's existing model-agnostic interface. Ollama is
 
 **Two caveats.** The landscape moves monthly (GLM and Granite both shipped new open-weight releases in the last week of August), so this is a benchmark shortlist, not a decision. Let his compliance manual pick the winner: run the extraction on each candidate and count confirmation-list items and errors. Whichever wins stays behind the model interface so the answer can change next year without anyone at the fund noticing.
 
+### 4.1 What this machine can run (checked 2026-09-04)
+
+The development laptop is an Apple M1 with 8GB of memory and no inference tooling installed. It cannot run any model on the shortlist. gpt-oss-20B needs roughly 16GB.
+
+| Purpose | Where | Cost |
+|---|---|---|
+| Prove the interface (item 4) | Ollama on the laptop with Qwen3 4B or similar. Enough to exercise the adapter and the tool-calling path end to end. | R0 |
+| 20B-class extraction run | A free hosted GPU notebook tier (Kaggle, Colab) or a borrowed workstation. Fits the zero-spend rule; not a demo environment. | R0 |
+| 120B-class benchmark on his real documents | A borrowed 80GB+ card, or the fund's own machine once they buy it. Decide when the documents arrive. | Decided later |
+
+**Interface note.** The LLM bridge (`ontology_engine/llm_bridge.py`) currently takes an injectable Anthropic client and speaks the Anthropic tool-use format. vLLM and Ollama expose OpenAI-compatible endpoints. Item 4 is therefore an adapter behind the same injection point, so the bridge, the gate and the audit are untouched and the model becomes a deployment setting as the concept page claims.
+
 ## 5. Open items
 
-- [ ] Send the revised reply to the fund owner (the three answers in §2, plus the NDA document ask).
-- [ ] NDA template for the document exchange.
-- [ ] Decide the prototype's GPU path: buy, borrow, or private VPC for weeks 1–6.
+- [ ] Send the revised reply to the fund owner. Draft ready: `Fund_Owner_Reply_Draft.md`.
+- [ ] Put the NDA in drafts before sending. Template ready: `Mutual_NDA_Template.md`; a lawyer should glance at it before first use.
+- [ ] Decide the prototype's GPU path for the 20B and 120B runs (§4.1). The laptop cannot do either.
 - [ ] Security pack: draft from `POPIA.md`, `ARCHITECTURE.md` and the Canon.
 - [ ] Vodacom sponsor note: the two-paragraph message sent through an introduction. Not written yet.
 - [ ] Confirm the LEC bid window before committing the three prototype weeks.
