@@ -120,7 +120,17 @@ The development laptop is an Apple M1 with 8GB of memory and no inference toolin
 | 20B-class extraction run | A free hosted GPU notebook tier (Kaggle, Colab) or a borrowed workstation. Fits the zero-spend rule; not a demo environment. | R0 |
 | 120B-class benchmark on his real documents | A borrowed 80GB+ card, or the fund's own machine once they buy it. Decide when the documents arrive. | Decided later |
 
-**Interface note.** The LLM bridge (`ontology_engine/llm_bridge.py`) currently takes an injectable Anthropic client and speaks the Anthropic tool-use format. vLLM and Ollama expose OpenAI-compatible endpoints. Item 4 is therefore an adapter behind the same injection point, so the bridge, the gate and the audit are untouched and the model becomes a deployment setting as the concept page claims.
+**Interface note.** The LLM bridge (`ontology_engine/llm_bridge.py`) takes an injectable Anthropic-shaped client. vLLM and Ollama expose OpenAI-compatible endpoints. Item 4 is therefore an adapter behind the same injection point, so the bridge, the gate and the audit are untouched and the model becomes a deployment setting as the concept page claims.
+
+**Item 4 status (2026-09-04): adapter built**, `ontology_engine/openai_compat.py`, seven DB-free tests green against a fake server (branch `feat/edge-model-adapter`). The live run is one install away:
+
+```
+brew install ollama && ollama serve &
+ollama pull qwen3:4b
+./.venv/bin/python scripts/edge_smoke.py --model qwen3:4b
+```
+
+A `tool_use` line in the output means the translation works against that server. Point `run_agent` at it with `client=OpenAICompatClient(base_url=...)`.
 
 ## 5. Open items
 
