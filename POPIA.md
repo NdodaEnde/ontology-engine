@@ -147,7 +147,10 @@ An honest list is more useful to a reviewer than a clean one.
    the responsible party's document; we supply the technical annex.
 6. **Transborder flows (s72).** Data stays in South Africa when deployed in
    `af-south-1`. Any other region requires an s72 analysis.
-7. **No password reset flow, no password-strength policy, no refresh tokens.**
+7. **Password reset, minimum length (12, `OE_MIN_PASSWORD_LENGTH`), optional
+   maximum age (`OE_PASSWORD_MAX_AGE_DAYS`) and refresh tokens are built.**
+   Reset links go out by e-mail (`notify.py`), so the mail service is a data
+   flow to declare. Still open: MFA.
 
 ## What we ask a client to bring
 

@@ -240,8 +240,10 @@ Honest list; none of it is hidden behind a "TODO" in code.
   dedicated app user, create it `WITH BYPASSRLS`, or every gated action fails
   at its first `SELECT ... FOR UPDATE`.
 
-- **No password reset or rotation flow**, and no password-strength rule.
-- **No refresh tokens** — a 12h token expires and the user logs in again.
+- **Password reset (`/auth/password-reset/request` + `/confirm`), refresh tokens
+  (`/auth/refresh`), minimum length 12 and optional max age are built.** Reset
+  links need SMTP configured (`notify.py`); without it the request is accepted
+  and nothing is sent. MFA is not built.
 - **Backups are automated only once the cron entry is installed** — deploy/backup.sh
   exists but nothing installs its crontab line for you, and it writes to the SAME
   machine; off-machine copy is still manual.
