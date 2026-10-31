@@ -249,6 +249,31 @@ def load(conn):
         }])
 
 
+def upsert_hl7_source(cur, api_name, config, adapter, feeds, feed_overrides, description):
+    """Create or extend an HL7 source, KEEPING what another installer added.
+
+    Admissions and lab results usually arrive on one link, so the ADT and lab
+    installers each add their feeds to the same source: feed_order (what a
+    push runs, in order) and per-feed overrides are merged, never replaced,
+    so installing one does not erase the other."""
+    row = cur.execute("SELECT config FROM source_system WHERE api_name = %s",
+                      (api_name,)).fetchone()
+    existing = (row or {}).get("config") or {}
+    merged = {**existing, **(config or {})}
+    order = list(existing.get("feed_order") or [])
+    for feed in feeds:
+        if feed not in order:
+            order.append(feed)
+    # patients first, whatever order the installers ran in
+    merged["feed_order"] = sorted(order, key=lambda f: f != "patients")
+    merged["feeds"] = {**(existing.get("feeds") or {}), **feed_overrides}
+    return cur.execute(
+        "INSERT INTO source_system (api_name, adapter, config, description) "
+        "VALUES (%s,%s,%s,%s) "
+        "ON CONFLICT (api_name) DO UPDATE SET adapter=EXCLUDED.adapter, config=EXCLUDED.config "
+        "RETURNING id", (api_name, adapter, json.dumps(merged), description)).fetchone()["id"]
+
+
 def install_adt_source(conn, api_name, config, *, adapter="hl7v2"):
     """Declare an ADT feed for this deployment.
 
@@ -268,12 +293,12 @@ def install_adt_source(conn, api_name, config, *, adapter="hl7v2"):
     the admission it is completing.
     """
     cur = conn.cursor(row_factory=dict_row)
-    cur.execute(
-        "INSERT INTO source_system (api_name, adapter, config, description) "
-        "VALUES (%s,%s,%s,'HL7 v2 ADT feed') "
-        "ON CONFLICT (api_name) DO UPDATE SET adapter=EXCLUDED.adapter, config=EXCLUDED.config "
-        "RETURNING id", (api_name, adapter, json.dumps(config)))
-    source_id = cur.fetchone()["id"]
+    # Encounters come from ADT only: an ORU on the same link carries a PID
+    # (welcome in `patients`) and often a PV1, which must not become a visit.
+    source_id = upsert_hl7_source(cur, api_name, config, adapter,
+                                  ["patients", "encounters"],
+                                  {"encounters": {"message_types": ["ADT"]}},
+                                  "HL7 v2 hospital feed")
 
     for feed, object_type, natural_key, fields, links in (
         ("patients",   "patient",   ["file_number"],      ADT_PATIENT_FIELDS,   {}),

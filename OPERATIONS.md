@@ -167,6 +167,34 @@ Alert on: the process not answering `/health` (up), 5xx rate, request p99,
 `sync-due --dry-run` prints what would run and why. `/health/feeds` and the
 `oe_feed_*` gauges on `/metrics` carry the same facts for dashboards.
 
+## Live HL7 from a hospital (MLLP)
+
+A hospital's admission system and laboratory send HL7 v2 over MLLP, a TCP
+link where every message is acknowledged. Declare the source once (ADT and lab
+results share one link):
+
+```python
+from packs.healthcare import pack, lab_hl7
+pack.install_adt_source(conn, "clinix_his", {})
+lab_hl7.install_lab_feed(conn, "clinix_his")
+```
+
+then run the listener, a separate process from the API, with the same image:
+
+```bash
+cd deploy
+OE_MLLP_ALLOW=10.20.0.15,10.20.0.16 docker compose --profile hl7 up -d mllp
+```
+
+| Ack | Meaning | Sender does |
+|---|---|---|
+| `AA` | Processed. Records the mapping refused are in the reject ledger, and MSA-3 says how many | Sends the next |
+| `AE` | Processing failed (database down) | Retries |
+| `AR` | Not an HL7 message | Alerts its operator |
+
+MLLP has no authentication of its own: run it on the hospital network or a
+VPN, and always set `OE_MLLP_ALLOW` to the sending systems' addresses.
+
 ## Backup and restore
 
 Per-tenant, because tenancy is per-database.
