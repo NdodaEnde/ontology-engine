@@ -148,3 +148,21 @@ def test_bridge_style_loop_closes_a_tool_round_trip():
     roles = [m["role"] for m in seen[1]["messages"]]
     assert roles == ["user", "assistant", "tool"]
     assert seen[1]["messages"][2]["tool_call_id"] == "call_1"
+
+
+def test_a_cut_off_reply_is_reported_as_truncated():
+    """finish_reason 'length' must not read as a finished turn: the bridge would
+    otherwise act on a half-written tool call."""
+    r = oc.from_openai_response({"choices": [{"finish_reason": "length", "message": {
+        "tool_calls": [{"id": "c1", "function": {"name": "t", "arguments": '{"a": 1'}}]}}]})
+    assert r.stop_reason == "max_tokens"
+
+
+def test_the_bridge_call_shape_is_accepted():
+    c = oc.OpenAICompatClient(transport=httpx.MockTransport(
+        lambda req: httpx.Response(200, json={"choices": [{"finish_reason": "stop",
+                                                           "message": {"content": "ok"}}]})))
+    r = c.beta.messages.create(model="m", messages=[{"role": "user", "content": "hi"}],
+                               output_config={"effort": "medium"}, fallbacks="default",
+                               betas=["x"], cache_control={"type": "ephemeral"})
+    assert r.content[0].text == "ok"

@@ -24,25 +24,34 @@ class _Block:
 
 
 class _Resp:
-    def __init__(self, content, stop_reason):
+    def __init__(self, content, stop_reason, stop_details=None):
         self.content = content
         self.stop_reason = stop_reason
+        self.stop_details = stop_details
+        self.model = llm_bridge.DEFAULT_MODEL
 
 
 class _Msgs:
     def __init__(self, scripted):
         self._s = list(scripted)
         self._i = 0
+        self.calls = []
 
     def create(self, **kw):
+        self.calls.append(kw)
         r = self._s[self._i]
         self._i += 1
         return r
 
 
-class StubClient:
+class _Beta:
     def __init__(self, scripted):
         self.messages = _Msgs(scripted)
+
+
+class StubClient:
+    def __init__(self, scripted):
+        self.beta = _Beta(scripted)
 
 
 # ── tool exposure ────────────────────────────────────────────────────────────
@@ -175,3 +184,34 @@ def test_retrieval_is_scoped_by_the_human_not_the_agent_label(gen, conn):
     seen = dispatch_tool(conn, "app_read", "llm:agent", "query_objects",
                          {"type": "case"}, scope_user="alice")
     assert [r["case_no"] for r in seen["objects"]] == ["C1"]
+
+
+# ── the request itself, and how a run can end ────────────────────────────────
+def test_requests_use_the_current_model_with_effort_and_fallbacks(conn):
+    stub = StubClient([_Resp([_Block(type="text", text="Nothing to do.")], "end_turn")])
+    result = llm_bridge.run_agent(conn, "app_read", ACTOR, "Hello.", client=stub)
+    kw = stub.beta.messages.calls[0]
+    assert kw["model"] == "claude-opus-5-5"
+    assert kw["output_config"] == {"effort": "medium"}            # set, not left to a default
+    assert kw["thinking"] == {"type": "adaptive"}
+    assert kw["fallbacks"] == "default" and kw["betas"] == ["server-side-fallback-2026-07-01"]
+    assert "tool_choice" not in kw                                 # forced choice 400s with thinking
+    assert "proposal" in kw["system"]
+    assert result["outcome"] == "answered"
+
+
+def test_a_refusal_ends_the_run_and_is_reported(conn, make_po):
+    po = make_po()
+    stub = StubClient([_Resp([], "refusal", _Block(category="cyber", explanation=None))])
+    result = llm_bridge.run_agent(conn, "app_pii", ACTOR, "Reconcile PO1.", client=stub)
+    assert result["outcome"] == "refused" and result["refusal_category"] == "cyber"
+    assert len(stub.beta.messages.calls) == 1 and result["transcript"] == []
+
+
+def test_a_truncated_turn_never_runs_its_tool_call(conn, make_po):
+    po = make_po()
+    stub = StubClient([_Resp([_Block(type="tool_use", id="tu1", name="set_po_status",
+                                     input={"po_id": str(po["id"])})], "max_tokens")])
+    result = llm_bridge.run_agent(conn, "app_pii", ACTOR, "Reconcile PO1.", client=stub)
+    assert result["outcome"] == "truncated" and result["transcript"] == []
+    assert conn.execute("SELECT count(*) AS n FROM proposal").fetchone()["n"] == 0
