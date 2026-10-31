@@ -12,6 +12,7 @@ from .pipeline import run_report, sync
 # Importing the module registers its adapter by name, the same way importing a
 # pack registers its domain functions.
 from . import hl7v2  # noqa: E402,F401  (side-effect import: registers 'hl7v2')
+from . import fhir  # noqa: E402,F401  (side-effect import: registers 'fhir')
 
 __all__ = [
     "sync", "run_report",
