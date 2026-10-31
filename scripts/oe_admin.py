@@ -21,6 +21,7 @@ tenant's own registry does not.
     oe_admin.py grant-role     --url ... --user alice --role approver
     oe_admin.py revoke-role    --url ... --user alice --role approver
     oe_admin.py link-surgiscan --url ... --user alice --subject <supabase user id>
+    oe_admin.py evaluate-rules --url ... [--all]
     oe_admin.py disable-user   --url ... --user alice
     oe_admin.py grant-scope    --url ... --user alice --type case --value W1
     oe_admin.py revoke-scope   --url ... --user alice --type case [--value W1]
@@ -193,6 +194,19 @@ def cmd_revoke_role(args) -> int:
     return 0
 
 
+def cmd_evaluate_rules(args) -> int:
+    """Run the case-finding rules for patients whose records changed since the
+    last run (the cron entrypoint, every few minutes), or --all (daily: the
+    rules' look-back windows move with the clock)."""
+    import packs.healthcare.functions  # noqa: F401  registers record_case_findings
+    from packs.healthcare.rules import flags
+    with _connect(args.url) as conn:
+        results = flags.evaluate_changed(conn, everyone=args.all)
+    flagged = sum(1 for rules in results.values() if rules)
+    print(f"evaluated {len(results)} patient(s); {flagged} with an open finding")
+    return 0
+
+
 def cmd_link_surgiscan(args) -> int:
     with _connect(args.url) as conn:
         sso.link_subject(conn, args.user, args.subject)
@@ -339,6 +353,11 @@ def main(argv=None) -> int:
         sp.add_argument("--user", required=True)
         sp.add_argument("--role", required=True)
         sp.set_defaults(fn=fn)
+
+    sp = with_url(sub.add_parser("evaluate-rules",
+                                 help="run case-finding for changed patients (cron)"))
+    sp.add_argument("--all", action="store_true", help="every patient, not only changed ones")
+    sp.set_defaults(fn=cmd_evaluate_rules)
 
     sp = with_url(sub.add_parser("link-surgiscan",
                                  help="let a SurgiScan account sign in as this engine user"))

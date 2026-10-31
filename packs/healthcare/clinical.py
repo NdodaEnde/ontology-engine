@@ -80,7 +80,27 @@ ALLERGY_PROPERTIES = [
     ("recorded_at",     "timestamp", False, False, False),
 ]
 
+# A rule's suspicion about one patient (step 4c; rules/flags.py): "you may
+# have undiagnosed hypertension", for the clinical team to confirm or dismiss.
+# What the rule found and why is health information, so it is masked; which
+# rule, how strong and what to do next stay readable, so an analyst can count
+# open flags by rule without seeing anyone's.
+CLINICAL_FLAG_PROPERTIES = [
+    ("rule_id",            "text",      True,  True,  False),
+    ("rule_version",       "integer",   True,  False, False),
+    ("strength",           "text",      False, True,  False),
+    ("recommended_action", "text",      False, True,  False),
+    ("status",             "text",      True,  True,  False),   # open / resolved
+    ("title",              "text",      False, False, True),
+    ("summary",            "text",      False, False, True),
+    ("evidence",           "jsonb",     False, False, True),
+    ("latest_evidence_at", "timestamp", False, False, False),
+    ("raised_at",          "timestamp", False, True,  False),
+    ("resolved_at",        "timestamp", False, False, False),
+]
+
 TYPES = (
+    ("clinical_flag", "clinical_flag", CLINICAL_FLAG_PROPERTIES),
     ("visit",       "visit",       VISIT_PROPERTIES),
     ("condition",   "condition",   CONDITION_PROPERTIES),
     ("observation", "observation", OBSERVATION_PROPERTIES),
@@ -90,6 +110,7 @@ TYPES = (
 
 # (link api_name, from type, to type, fk on the "to" side)
 LINKS = (
+    ("patient_flags",        "patient", "clinical_flag", "patient_id"),
     ("patient_visits",       "patient", "visit",       "patient_id"),
     ("patient_conditions",   "patient", "condition",   "patient_id"),
     ("patient_observations", "patient", "observation", "patient_id"),
@@ -108,6 +129,8 @@ def declare(cur, upsert_object_type, upsert_property):
         ids[api_name] = upsert_object_type(cur, api_name, table)
         for p in props:
             upsert_property(cur, ids[api_name], *p)
+    from .rules.flags import declare_action
+    declare_action(cur)
     for api_name, from_type, to_type, fk in LINKS:
         cur.execute("DELETE FROM link_type WHERE api_name = %s", (api_name,))
         cur.execute(
