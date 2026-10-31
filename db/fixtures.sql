@@ -635,3 +635,90 @@ SELECT p.*
 REVOKE ALL ON audit_log, proposal FROM app_read, app_pii;
 GRANT SELECT ON audit_log_redacted, proposal_redacted TO app_read, app_pii;
 GRANT SELECT ON audit_log_cleared, proposal_cleared TO app_pii;
+
+-- ──────────────────────────────────────────────────────────────────────────
+-- OBJECT HISTORY (step 4b): every version of every generated object, so any
+-- object can be read as it stood at a past moment.
+--
+-- audit_log answers "who decided to change this" for ACTIONS; most data
+-- arrives by ingest, which audit_log deliberately does not record. This is
+-- the other half: what the object WAS, whoever or whatever changed it. The
+-- generator attaches object_history_capture to each generated table (and
+-- backfills the rows already there as their first version).
+--
+-- Times are TRANSACTION time: when the engine learned it, not when it
+-- happened clinically (a result's effective_at is a column like any other).
+-- "As the engine knew it on 1 October" is the question this answers.
+CREATE TABLE IF NOT EXISTS object_history (
+    id          bigserial PRIMARY KEY,
+    table_name  text NOT NULL,
+    object_id   text NOT NULL,
+    valid_from  timestamptz NOT NULL,
+    valid_to    timestamptz,
+    state       jsonb NOT NULL
+);
+CREATE INDEX IF NOT EXISTS object_history_lookup
+    ON object_history (table_name, object_id, valid_from);
+CREATE UNIQUE INDEX IF NOT EXISTS object_history_one_open
+    ON object_history (table_name, object_id) WHERE valid_to IS NULL;
+
+CREATE OR REPLACE FUNCTION object_history_capture() RETURNS trigger
+LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
+BEGIN
+    IF TG_OP IN ('UPDATE', 'DELETE') THEN
+        UPDATE object_history SET valid_to = now()
+         WHERE table_name = TG_TABLE_NAME AND object_id = OLD.id::text AND valid_to IS NULL;
+    END IF;
+    IF TG_OP IN ('INSERT', 'UPDATE') THEN
+        INSERT INTO object_history (table_name, object_id, valid_from, state)
+        VALUES (TG_TABLE_NAME, NEW.id::text, now(), to_jsonb(NEW));
+    END IF;
+    RETURN NULL;
+END $$;
+
+-- History is history: a version is never edited or removed. The one change
+-- allowed is closing an open version (valid_to from NULL to a time).
+CREATE OR REPLACE FUNCTION object_history_guard() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP = 'DELETE' THEN
+        RAISE EXCEPTION 'object_history is append-only: DELETE is not permitted';
+    END IF;
+    IF OLD.valid_to IS NOT NULL
+       OR NEW.state IS DISTINCT FROM OLD.state
+       OR NEW.valid_from IS DISTINCT FROM OLD.valid_from
+       OR NEW.table_name IS DISTINCT FROM OLD.table_name
+       OR NEW.object_id IS DISTINCT FROM OLD.object_id THEN
+        RAISE EXCEPTION 'object_history is append-only: only an open version may be closed';
+    END IF;
+    RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS object_history_no_rewrite ON object_history;
+CREATE TRIGGER object_history_no_rewrite
+    BEFORE UPDATE OR DELETE ON object_history
+    FOR EACH ROW EXECUTE FUNCTION object_history_guard();
+
+-- Read like the audit trail: masked for app_read, cleared for app_pii, and
+-- only for objects the caller may see now (row scope; a deleted object of a
+-- scoped type fails closed).
+CREATE OR REPLACE VIEW object_history_redacted AS
+SELECT h.id, h.table_name, h.object_id, h.valid_from, h.valid_to,
+       governance_redact(h.state, tp.pii_keys) AS state
+  FROM object_history h
+  LEFT JOIN object_type so ON so.backing_table = h.table_name
+  LEFT JOIN LATERAL (
+      SELECT array_agg(pr.api_name) AS pii_keys
+        FROM property pr WHERE pr.object_type_id = so.id AND pr.pii_flag) tp ON true
+ WHERE so.row_scope_column IS NULL
+    OR governance_row_visible(so.backing_table, h.object_id);
+
+CREATE OR REPLACE VIEW object_history_cleared AS
+SELECT h.*
+  FROM object_history h
+  LEFT JOIN object_type so ON so.backing_table = h.table_name
+ WHERE so.row_scope_column IS NULL
+    OR governance_row_visible(so.backing_table, h.object_id);
+
+REVOKE ALL ON object_history FROM app_read, app_pii;
+GRANT SELECT ON object_history_redacted TO app_read, app_pii;
+GRANT SELECT ON object_history_cleared TO app_pii;

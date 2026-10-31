@@ -21,7 +21,7 @@ ORDERING matters and is enforced here by phases:
      a GRANT never names a column that hasn't been created yet.
 """
 
-from . import rls
+from . import history, rls
 from .desired import desired_join_tables, desired_tables
 from .introspect import actual_columns, index_exists, known_tables, row_count
 from .model import Change, Risk
@@ -161,4 +161,12 @@ def diff(conn) -> list:
         else:
             rls_changes.extend(rls.changes_for_existing_table(conn, t))
 
-    return structural + rls_changes
+    # --- history phase: every generated table keeps its versions -------------
+    history_changes = []
+    for backing_table, t in sorted(desired.items()):
+        if backing_table not in known:
+            history_changes.extend(history.changes_for_new_table(t))
+        else:
+            history_changes.extend(history.changes_for_existing_table(conn, t))
+
+    return structural + rls_changes + history_changes

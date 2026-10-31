@@ -470,9 +470,38 @@ def aggregate_objects(type: str, request: Request, group_by: str = Query(...),
         filters=filters, bucket=bucket, actor=claims.username, limit=limit))
 
 
+def _parse_as_of(value: str):
+    """ISO 8601; a time with no zone is UTC, so the same link means the same
+    moment wherever it is opened."""
+    import datetime as _dt
+    import re as _re
+    # An unencoded "+02:00" in a query string arrives as " 02:00".
+    value = _re.sub(r" (\d{2}:?\d{2})$", r"+\1", value.strip())
+    try:
+        moment = _dt.datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        raise HTTPException(status_code=400,
+                            detail="as_of must be an ISO 8601 date or time, e.g. 2026-10-01T08:00Z")
+    return moment if moment.tzinfo else moment.replace(tzinfo=_dt.timezone.utc)
+
+
 @app.get("/objects/{type}/{obj_id}")
-def get_object(type: str, obj_id: str, claims: auth.Claims = Depends(current_claims)):
+def get_object(type: str, obj_id: str, claims: auth.Claims = Depends(current_claims),
+               as_of: str = Query(default=None)):
+    """The object now, or with ?as_of= as the engine knew it at that moment."""
+    if as_of:
+        moment = _parse_as_of(as_of)
+        return _with_conn(lambda c: repo.get_object_as_of(
+            c, claims.db_role, type, obj_id, moment, actor=claims.username))
     return _with_conn(lambda c: repo.get_object(c, claims.db_role, type, obj_id, actor=claims.username))
+
+
+@app.get("/objects/{type}/{obj_id}/history")
+def get_object_history(type: str, obj_id: str, claims: auth.Claims = Depends(current_claims),
+                       limit: int = Query(default=None), offset: int = Query(default=0)):
+    """Every version of one object, newest first, each with when it held."""
+    return _with_conn(lambda c: repo.object_history(
+        c, claims.db_role, type, obj_id, actor=claims.username, limit=limit, offset=offset))
 
 
 @app.get("/objects/{type}/{obj_id}/links/{lt}")
