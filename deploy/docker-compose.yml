@@ -47,9 +47,18 @@ services:
         condition: service_healthy
     environment:
       OE_ENV: production
-      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD}@postgres:5432/${OE_TENANT_DB:?set OE_TENANT_DB in .env}
+      # The tenant's runtime login, never the admin: provisioning creates it as
+      # <tenant>_runtime with DML only and CONNECT to this one database, and the
+      # app refuses to start in production if it finds itself a superuser. The
+      # credentials travel as PGUSER / PGPASSWORD, which libpq reads, so the
+      # URL carries none and cannot leak one into a log or an error message.
+      DATABASE_URL: postgresql://postgres:5432/${OE_TENANT_DB:?set OE_TENANT_DB in .env}
+      PGUSER: ${OE_TENANT_DB}_runtime
+      PGPASSWORD: ${OE_RUNTIME_PASSWORD:?set OE_RUNTIME_PASSWORD in .env}  # ggignore: a variable reference, not a secret
       OE_JWT_SECRET: ${OE_JWT_SECRET:?set OE_JWT_SECRET in .env}
       OE_PACKS: ${OE_PACKS:?set OE_PACKS in .env}
+      OE_SURGISCAN_URL: ${OE_SURGISCAN_URL:-}
+      OE_SURGISCAN_TENANT_ID: ${OE_SURGISCAN_TENANT_ID:-}
       OE_POOL_MAX: ${OE_POOL_MAX:-10}
       OE_LOG_LEVEL: ${OE_LOG_LEVEL:-INFO}
     # OE_ENV=production means this container REFUSES to start if any of the

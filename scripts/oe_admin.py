@@ -20,6 +20,7 @@ tenant's own registry does not.
     oe_admin.py set-password   --url ... --user alice
     oe_admin.py grant-role     --url ... --user alice --role approver
     oe_admin.py revoke-role    --url ... --user alice --role approver
+    oe_admin.py link-surgiscan --url ... --user alice --subject <supabase user id>
     oe_admin.py disable-user   --url ... --user alice
     oe_admin.py grant-scope    --url ... --user alice --type case --value W1
     oe_admin.py revoke-scope   --url ... --user alice --type case [--value W1]
@@ -37,7 +38,7 @@ from psycopg.rows import dict_row
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from ontology_engine import auth                                    # noqa: E402
+from ontology_engine import auth, sso                               # noqa: E402
 from ontology_engine.generator import apply_plan, build_plan        # noqa: E402
 from ontology_engine.generator.fleet import apply_fleet             # noqa: E402
 
@@ -192,6 +193,14 @@ def cmd_revoke_role(args) -> int:
     return 0
 
 
+def cmd_link_surgiscan(args) -> int:
+    with _connect(args.url) as conn:
+        sso.link_subject(conn, args.user, args.subject)
+    print(f"{args.user!r} can sign in with SurgiScan account {args.subject} — "
+          "with the roles granted here, not SurgiScan's")
+    return 0
+
+
 def cmd_disable_user(args) -> int:
     with _connect(args.url) as conn:
         conn.execute("UPDATE app_user SET disabled = %s WHERE username = %s",
@@ -330,6 +339,12 @@ def main(argv=None) -> int:
         sp.add_argument("--user", required=True)
         sp.add_argument("--role", required=True)
         sp.set_defaults(fn=fn)
+
+    sp = with_url(sub.add_parser("link-surgiscan",
+                                 help="let a SurgiScan account sign in as this engine user"))
+    sp.add_argument("--user", required=True)
+    sp.add_argument("--subject", required=True, help="the SurgiScan (Supabase) user id")
+    sp.set_defaults(fn=cmd_link_surgiscan)
 
     sp = with_url(sub.add_parser("disable-user", help="account off; immediate"))
     sp.add_argument("--user", required=True)

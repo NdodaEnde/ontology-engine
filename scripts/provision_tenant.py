@@ -1,5 +1,6 @@
 #!/usr/bin/env python
-"""Provision a tenant: create its database, lay the ontology, make the first user.
+"""Provision a tenant: create its database and runtime login, lay the ontology,
+make the first user.
 
 Onboarding client N is configuration, not engineering — this script is the whole
 of it. Run it once per client:
@@ -23,6 +24,7 @@ nothing has changed. So this is also the upgrade path for a single tenant.
 import argparse
 import getpass
 import importlib
+import os
 import pathlib
 import sys
 import urllib.parse
@@ -33,7 +35,7 @@ from psycopg.rows import dict_row
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from ontology_engine import auth                                  # noqa: E402
+from ontology_engine import auth, runtime_role                    # noqa: E402
 from ontology_engine.generator import apply_plan, build_plan      # noqa: E402
 
 
@@ -105,6 +107,29 @@ def create_user(conn, username: str, password: str, roles) -> None:
     print(f"   user {username!r} with roles {sorted(roles) or ['(none)']}")
 
 
+def runtime_url(admin_url: str, database: str, role: str, password: str) -> str:
+    """The URL the runtime connects with: the tenant's own login, never the
+    admin's. Host, port and query (?sslmode=require) are kept from the admin URL."""
+    parts = urllib.parse.urlsplit(tenant_url(admin_url, database))
+    host = parts.hostname or ""
+    if ":" in host:                      # IPv6 literal
+        host = f"[{host}]"
+    port = f":{parts.port}" if parts.port else ""
+    userinfo = f"{urllib.parse.quote(role, safe='')}:{urllib.parse.quote(password, safe='')}"
+    return urllib.parse.urlunsplit(parts._replace(netloc=f"{userinfo}@{host}{port}"))
+
+
+def provision_runtime_login(admin_url: str, database: str, password: str) -> str:
+    """Create or refresh the tenant's runtime login and lock the database to it."""
+    name = runtime_role.role_name(database)
+    with _admin_connect(admin_url) as admin:
+        created = runtime_role.ensure_role(admin, name, password)
+        runtime_role.restrict_connect(admin, database, name)
+    print(f"   runtime login {name!r} {'created' if created else 'updated'}; "
+          f"only it and the admin may connect to {database!r}")
+    return name
+
+
 def _runtime_modules(packs) -> list:
     """Every module the RUNTIME must import for a pack to be whole.
 
@@ -147,8 +172,16 @@ def main() -> None:
         if len(password) < 12:
             raise SystemExit("refusing a password under 12 characters")
 
+    # Re-running provisioning re-sets this password, so it must be the one the
+    # running deployment already holds — never one generated afresh here.
+    runtime_password = (os.environ.get("OE_RUNTIME_PASSWORD")
+                        or getpass.getpass("password for the runtime database login: "))
+    if len(runtime_password) < 24:
+        raise SystemExit("refusing a runtime login password under 24 characters")
+
     print(f"\nProvisioning tenant {args.database!r}")
     create_database(args.admin_url, args.database)
+    runtime_login = provision_runtime_login(args.admin_url, args.database, runtime_password)
 
     with psycopg.connect(tenant_url(args.admin_url, args.database),
                          autocommit=True, row_factory=dict_row) as conn:
@@ -156,12 +189,16 @@ def main() -> None:
         for pack in args.pack:
             load_pack(conn, pack)
         generate_schema(conn, args.allow_destructive)
+        runtime_role.grant(conn, runtime_login)
+        print(f"   runtime login {runtime_login!r} granted DML, no DDL; "
+              f"{', '.join(runtime_role.APPEND_ONLY)} insert-only")
         if args.user:
             create_user(conn, args.user, password, [r for r in args.roles.split(",") if r])
 
+    masked_url = runtime_url(args.admin_url, args.database, runtime_login, "RUNTIME_PASSWORD")
     print(f"\n✅ tenant {args.database!r} ready")
-    print("   point a runtime at it with:")
-    print(f"     DATABASE_URL={tenant_url(args.admin_url, args.database)}")
+    print("   point a runtime at it with (the runtime login, never the admin's):")
+    print(f"     DATABASE_URL={masked_url}")
     print(f"     OE_PACKS={','.join(_runtime_modules(args.pack)) or '<none>'}")
     print("   then verify:  GET /health/detail  (packs + functions + pool)\n")
 
