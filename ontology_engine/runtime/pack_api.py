@@ -23,6 +23,24 @@ def register_router(router):
     return router
 
 
+_PAGES: list = []
+
+
+def register_page(path: str, title: str, description: str = ""):
+    """A page a pack serves (from its own router) that the console should link
+    to under "Tools". Core lists pages without knowing what any of them is,
+    the same way it mounts routers: the twin page is the healthcare pack's,
+    and core never names a ward."""
+    page = {"path": path, "title": title, "description": description}
+    if page not in _PAGES:
+        _PAGES.append(page)
+    return page
+
+
+def registered_pages() -> tuple:
+    return tuple(_PAGES)
+
+
 def registered_routers() -> tuple:
     return tuple(_ROUTERS)
 

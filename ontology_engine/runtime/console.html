@@ -166,6 +166,8 @@
   <div class="brand"><svg viewBox="0 0 200 200" fill="currentColor" aria-hidden="true" style="height:1.05em;width:auto;flex:none;display:block"><circle cx="22" cy="22" r="9"/><circle cx="61" cy="22" r="15"/><circle cx="100" cy="22" r="21"/><circle cx="139" cy="22" r="15"/><circle cx="178" cy="22" r="9"/><circle cx="22" cy="61" r="16"/><circle cx="61" cy="61" r="9"/><circle cx="100" cy="61" r="13"/><circle cx="139" cy="61" r="9"/><circle cx="178" cy="61" r="16"/><circle cx="22" cy="100" r="21"/><circle cx="61" cy="100" r="13"/><circle cx="100" cy="100" r="9"/><circle cx="139" cy="100" r="13"/><circle cx="178" cy="100" r="21"/><circle cx="22" cy="139" r="16"/><circle cx="61" cy="139" r="9"/><circle cx="100" cy="139" r="13"/><circle cx="139" cy="139" r="9"/><circle cx="178" cy="139" r="16"/><circle cx="22" cy="178" r="9"/><circle cx="61" cy="178" r="15"/><circle cx="100" cy="178" r="21"/><circle cx="139" cy="178" r="15"/><circle cx="178" cy="178" r="9"/></svg><span id="brand">Ontology Console</span></div>
   <div class="navlabel">Screens</div>
   <nav id="viewnav"></nav>
+  <div class="navlabel" id="toolslabel" hidden>Tools</div>
+  <nav id="toolnav"></nav>
   <div class="navlabel">Governance</div>
   <nav>
     <button data-tab="proposals">Approvals</button>
@@ -415,6 +417,16 @@ const hhmm = ts => { const d = new Date(ts); return isNaN(d) ? '' :
   d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }); };
 const today = () => { const d = new Date(); const p = n => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
+
+// Pages the loaded packs offer (GET /console/pages). Core only lists them;
+// each page is its pack's own, served from the pack's router.
+async function loadPages() {
+  let pages = [];
+  try { pages = await api('/console/pages'); } catch (e) { pages = []; }
+  $('#toolslabel').hidden = !pages.length;
+  $('#toolnav').replaceChildren(...pages.map(p =>
+    el('button', { title: p.description || '', onclick: () => { location.href = p.path; } }, p.title)));
+}
 
 async function loadViews(force) {
   if (force || !VIEWS.length) {
@@ -1231,6 +1243,7 @@ async function start() {
   document.querySelectorAll('aside nav').forEach(n => n.hidden = false);
   await loadTypes();
   await loadViews(true);
+  loadPages();
   const home = location.hash.slice(1) || (VIEWS.length ? 'view:' + VIEWS[0].api_name : 'objects');
   showTab(home);
 }
