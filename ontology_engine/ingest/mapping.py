@@ -66,6 +66,7 @@ class Mapping:
     links: list = field(default_factory=list)   # [LinkResolution, ...]
     pii_properties: set = field(default_factory=set)   # property api_names flagged personal
     reject_keep: set = field(default_factory=set)      # source fields kept verbatim in rejects
+    match_on: list = field(default_factory=list)       # strong identifiers to attach by
 
 
 def load_source(conn, api_name: str) -> SourceSystem:
@@ -83,7 +84,7 @@ def load_mapping(conn, source: SourceSystem, feed: str) -> Mapping:
     cur = conn.cursor(row_factory=dict_row)
     cur.execute(
         """SELECT sm.feed, sm.natural_key, sm.field_map, sm.link_map, sm.update_mode,
-                  sm.reject_keep,
+                  sm.reject_keep, sm.match_on,
                   ot.api_name AS object_type, ot.backing_table, ot.id AS object_type_id
              FROM source_mapping sm
              JOIN object_type ot ON ot.id = sm.object_type_id
@@ -144,11 +145,17 @@ def load_mapping(conn, source: SourceSystem, feed: str) -> Mapping:
             f"mapping for {feed!r} has update_mode {row['update_mode']!r}; "
             "must be 'replace', 'merge' or 'append'")
 
+    match_on = list(row.get("match_on") or [])
+    unmapped = [k for k in match_on if k not in row["field_map"].values()]
+    if unmapped:
+        raise UnknownSource(
+            f"mapping for {feed!r} matches on {unmapped}, which no source field maps to")
+
     return Mapping(
         feed=row["feed"], object_type=row["object_type"], backing_table=row["backing_table"],
         natural_key=list(row["natural_key"]), field_map=dict(row["field_map"]),
         properties=properties, update_mode=row["update_mode"],
-        pii_properties=pii_properties, reject_keep=keep,
+        pii_properties=pii_properties, reject_keep=keep, match_on=match_on,
         links=_load_links(cur, row.get("link_map") or {},
                           row["object_type_id"], row["object_type"]),
     )

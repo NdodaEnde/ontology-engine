@@ -34,6 +34,9 @@ PATIENT_PROPERTIES = [
     # The patient's id in the system it came from (SurgiScan's UUID); the key a
     # FHIR feed upserts on and every clinical record's subject resolves to.
     ("source_ref",         "text",    False, True,  False),
+    # The practice system's own file number (SurgiScan's MR identifier), kept
+    # apart from file_number, the hospital's, which ADT and lab feeds link by.
+    ("practice_file_number", "text",  False, True,  False),
 ]
 
 # ── capacity + activity: the objects a bed-occupancy model needs ────────────
@@ -315,16 +318,20 @@ def install_adt_source(conn, api_name, config, *, adapter="hl7v2"):
         cur.execute(
             """INSERT INTO source_mapping
                    (source_system_id, object_type_id, feed, natural_key, field_map,
-                    link_map, update_mode, reject_keep)
-               VALUES (%s,%s,%s,%s,%s,%s,'merge',%s)
+                    link_map, update_mode, reject_keep, match_on)
+               VALUES (%s,%s,%s,%s,%s,%s,'merge',%s,%s)
                ON CONFLICT (source_system_id, feed) DO UPDATE SET
                    natural_key = EXCLUDED.natural_key,
                    field_map   = EXCLUDED.field_map,
                    link_map    = EXCLUDED.link_map,
                    update_mode = EXCLUDED.update_mode,
-                   reject_keep = EXCLUDED.reject_keep""",
+                   reject_keep = EXCLUDED.reject_keep,
+                   match_on    = EXCLUDED.match_on""",
             (source_id, ot, feed, json.dumps(natural_key), json.dumps(fields),
-             json.dumps(links), json.dumps(["MSH-10"])))
+             json.dumps(links), json.dumps(["MSH-10"]),
+             # Patients attach to the same person from another source by
+             # national ID (step 4); encounters never match, they are visits.
+             json.dumps(["sa_id"] if feed == "patients" else [])))
 
     # Validate NOW, not at the first scheduled sync. load_mapping raises on an
     # unknown link, a match property that does not exist, a bad scope — and the
