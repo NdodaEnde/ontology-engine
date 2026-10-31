@@ -118,3 +118,23 @@ def test_whatif_returns_the_hourly_series_the_chart_draws(bearer, monkeypatch):
         "horizon_start": "2025-09-01", "horizon_end": "2025-09-08", "runs": 20}, headers=bearer("alice"))
     series = r.json()["data"]["scenario"]["median_occupancy_by_hour"]
     assert len(series) == 7 * 24
+
+
+def test_the_patients_in_the_ward_now_start_the_forecast(bearer, monkeypatch):
+    """Regression: the stays were rebuilt with CENSOR, which closed every
+    open stay at the forecast's start, so current patients vanished and the
+    ward always began empty."""
+    events, _ = generate()
+    start = "2025-09-01"
+
+    def run(extra):
+        evs = events + extra
+        monkeypatch.setattr(twin, "events_from_engine", lambda *a, **k: evs)
+        r = client.post("/twin/whatif", json={
+            "ward": "MED1", "beds": 20, "train_start": "2025-01-06", "train_end": start,
+            "horizon_start": start, "horizon_end": "2025-09-03", "runs": 20}, headers=bearer("alice"))
+        return r.json()["data"]["baseline"]["median_occupancy_by_hour"][0]
+
+    from datetime import datetime
+    still_here = [occ.AdtEvent("NOW-1", occ.ADMIT, datetime(2025, 8, 31, 9), datetime(2025, 8, 31, 9), "MED1")]
+    assert run(still_here) - run([]) == pytest.approx(100 / 20)
