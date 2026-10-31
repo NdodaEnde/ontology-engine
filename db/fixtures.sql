@@ -722,3 +722,12 @@ SELECT h.*
 REVOKE ALL ON object_history FROM app_read, app_pii;
 GRANT SELECT ON object_history_redacted TO app_read, app_pii;
 GRANT SELECT ON object_history_cleared TO app_pii;
+
+-- ──────────────────────────────────────────────────────────────────────────
+-- Where each recurring evaluation got to (step 4c): the case-finding rules
+-- re-run only for patients whose records changed (object_history) since
+-- last_run_at.
+CREATE TABLE IF NOT EXISTS evaluation_cursor (
+    name         text PRIMARY KEY,
+    last_run_at  timestamptz NOT NULL
+);
