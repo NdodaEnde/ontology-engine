@@ -18,19 +18,32 @@ manager scoped to two wards models those two wards and no others.
 """
 
 import datetime as dt
+import pathlib
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
+from fastapi.responses import FileResponse
 from psycopg import sql
 from psycopg.rows import dict_row
 
 from ontology_engine.runtime import db
-from ontology_engine.runtime.pack_api import current_claims, register_router
+from ontology_engine.runtime.pack_api import current_claims, register_page, register_router
 
 from . import occupancy as occ
 from . import theatre_plan
 
 router = APIRouter(prefix="/twin", tags=["operational twin"])
 register_router(router)
+register_page("/twin/", "Operational twin",
+              "Ward what-if and theatre-list planning")
+
+PAGE = pathlib.Path(__file__).parent / "twin_page.html"
+
+
+@router.get("/", include_in_schema=False)
+def page():
+    """Unauthenticated like the console: the page holds no data and uses the
+    console's session for every call it makes."""
+    return FileResponse(PAGE, media_type="text/html")
 
 
 def _naive_utc(value):
@@ -160,8 +173,6 @@ def whatif(body: dict = Body(...), claims=Depends(current_claims)):
                        los_factor=float(scenario.get("los_factor", 1.0)), **common)
     if "error" in base:
         raise HTTPException(422, base["error"])
-    for r in (base, alt):
-        r.pop("median_occupancy_by_hour", None)
     return {"data": {"baseline": base, "scenario": alt}}
 
 

@@ -93,3 +93,28 @@ def test_a_plan_without_turnover_is_refused(bearer):
 def test_the_twin_needs_a_signed_in_caller():
     assert client.get("/twin/occupancy", params={"ward": "ICU", "start": "2024-03-12",
                                                  "end": "2024-03-19"}).status_code == 401
+
+
+# ── the page ─────────────────────────────────────────────────────────────────
+def test_the_twin_page_loads_without_data(bearer):
+    r = client.get("/twin/")
+    assert r.status_code == 200 and "Operational twin" in r.text
+    assert "innerHTML" not in r.text                 # data is only ever set as text
+
+
+def test_the_console_lists_pack_pages_behind_sign_in(bearer):
+    assert client.get("/console/pages").status_code == 401
+    pages = client.get("/console/pages", headers=bearer("alice")).json()["data"]
+    assert {"path": "/twin/", "title": "Operational twin",
+            "description": "Ward what-if and theatre-list planning"} in pages
+
+
+def test_whatif_returns_the_hourly_series_the_chart_draws(bearer, monkeypatch):
+    events, _ = generate()
+    stays = occ.stays_from_events(events)[0]
+    monkeypatch.setattr(twin, "_stays", lambda *a, **k: (stays, None))
+    r = client.post("/twin/whatif", json={
+        "ward": "MED1", "beds": 6, "train_start": "2025-01-06", "train_end": "2025-09-01",
+        "horizon_start": "2025-09-01", "horizon_end": "2025-09-08", "runs": 20}, headers=bearer("alice"))
+    series = r.json()["data"]["scenario"]["median_occupancy_by_hour"]
+    assert len(series) == 7 * 24

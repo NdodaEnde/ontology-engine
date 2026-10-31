@@ -424,6 +424,13 @@ def console():
     return FileResponse(CONSOLE, media_type="text/html")
 
 
+@app.get("/console/pages", include_in_schema=False)
+def console_pages(claims: auth.Claims = Depends(current_claims)):
+    """The pages loaded packs offer (pack_api.register_page), for the
+    console's Tools list. Behind sign-in: what a deployment can do describes it."""
+    return {"data": list(pack_api.registered_pages())}
+
+
 # ── reads: the ontology's shape ──────────────────────────────────────────────
 @app.get("/types")
 def list_types(claims: auth.Claims = Depends(current_claims)):

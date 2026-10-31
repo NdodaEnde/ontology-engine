@@ -133,3 +133,11 @@ def test_a_realistic_week_solves_with_many_urgency_classes():
     placed_urgency = {c["urgency"] for lst in result["lists"] for c in lst["cases"]}
     assert not left or min(left) >= 1                              # sanity
     assert 1 in placed_urgency
+
+
+def test_the_same_input_always_gives_the_same_list():
+    sessions = [_session("AM-1", hours=4.5), _session("AM-2", hours=5, theatre="T2")]
+    cases = [WaitingCase(f"c{i}", m, u, w) for i, (m, u, w) in enumerate(
+        [(90, 1, 3), (150, 2, 210), (60, 3, 400), (120, 2, 35), (200, 3, 90), (45, 1, 1)])]
+    runs = [plan(sessions, cases, turnover_minutes=20) for _ in range(5)]
+    assert all(r == runs[0] for r in runs)

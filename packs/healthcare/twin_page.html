@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Operational twin</title>
+<style>
+  :root {
+    --bg:#fbfbfa; --panel:#fff; --ink:#1b1b19; --muted:#6b6b66; --line:#e3e3df;
+    --accent:#2a5db0; --scenario:#b5651d; --warn:#a8500f; --danger:#a32e2e; --ok:#2b6b3f;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#16161a; --panel:#1e1e23; --ink:#ececea; --muted:#9a9a94;
+            --line:#31313a; --accent:#7aa3e8; --scenario:#e0a060; --warn:#e0a060;
+            --danger:#e08080; --ok:#7cc496; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink);
+         font:14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { display:flex; align-items:center; gap:16px; padding:14px 24px;
+           border-bottom:1px solid var(--line); background:var(--panel); }
+  header h1 { font-size:16px; margin:0; }
+  header a { color:var(--accent); text-decoration:none; }
+  main { max-width:1120px; margin:0 auto; padding:24px 16px 64px; }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:8px;
+            padding:20px; margin-bottom:24px; }
+  h2 { font-size:15px; margin:0 0 4px; }
+  .lead { color:var(--muted); margin:0 0 16px; }
+  .controls { display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr));
+              gap:12px 16px; align-items:end; }
+  label { display:flex; flex-direction:column; gap:4px; color:var(--muted); font-size:12px; }
+  input, select, button { font:inherit; color:var(--ink); }
+  input, select { padding:6px 8px; border:1px solid var(--line); border-radius:6px;
+                  background:var(--bg); min-width:0; }
+  input[type=range] { padding:0; }
+  .val { color:var(--ink); font-weight:600; font-size:13px; }
+  button { padding:7px 14px; border-radius:6px; border:1px solid var(--accent);
+           background:var(--accent); color:#fff; cursor:pointer; }
+  button.quiet { background:transparent; color:var(--accent); }
+  button:disabled { opacity:.55; cursor:wait; }
+  .compare { display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-top:20px; }
+  .card { border:1px solid var(--line); border-radius:8px; padding:14px; }
+  .card h3 { font-size:13px; margin:0 0 10px; display:flex; align-items:center; gap:8px; }
+  .swatch { width:10px; height:10px; border-radius:2px; display:inline-block; }
+  .metric { display:flex; justify-content:space-between; gap:8px; padding:5px 0;
+            border-bottom:1px solid var(--line); }
+  .metric:last-child { border-bottom:0; }
+  .metric span:first-child { color:var(--muted); }
+  .metric .num { font-variant-numeric:tabular-nums; font-weight:600; }
+  .better { color:var(--ok); } .worse { color:var(--danger); }
+  .note { color:var(--muted); font-size:12px; margin-top:10px; }
+  .msg { padding:10px 12px; border-radius:6px; margin:12px 0 0;
+         background:color-mix(in srgb, var(--danger) 10%, transparent); color:var(--danger); }
+  .msg.info { background:color-mix(in srgb, var(--accent) 10%, transparent); color:var(--accent); }
+  svg { width:100%; height:auto; display:block; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { padding:4px 6px; border-bottom:1px solid var(--line); text-align:left; }
+  th { color:var(--muted); font-weight:500; font-size:12px; }
+  td input { width:100%; }
+  .tablewrap { overflow-x:auto; margin-bottom:12px; }
+  .tablewrap table { min-width:560px; }
+  .legend { display:flex; gap:14px; flex-wrap:wrap; font-size:12px; color:var(--muted); margin:12px 0 4px; }
+  .legend span { display:inline-flex; align-items:center; gap:6px; }
+  .lane { margin:10px 0; }
+  .lane-head { display:flex; justify-content:space-between; font-size:12px; color:var(--muted); }
+  ul.unsched { margin:8px 0 0; padding-left:18px; }
+  @media (max-width:760px) { .compare { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Operational twin</h1>
+  <a href="/console">&larr; Console</a>
+</header>
+<main>
+  <div id="auth" class="msg info" hidden>Sign in through the <a href="/console">console</a> first; this page uses the same session.</div>
+
+  <section aria-labelledby="whatif-h">
+    <h2 id="whatif-h">Ward what-if</h2>
+    <p class="lead">Play the ward forward from its own history, then change beds, arrivals or length of stay and compare.</p>
+    <div class="controls">
+      <label>Ward <select id="ward"></select></label>
+      <label>Beds today <input id="beds" type="number" min="1" max="500" value="20"></label>
+      <label>Learn from the last <span class="val"><span id="trainv">180</span> days</span>
+        <input id="train" type="range" min="30" max="730" step="10" value="180"></label>
+      <label>Look ahead <span class="val"><span id="horizonv">14</span> days</span>
+        <input id="horizon" type="range" min="1" max="90" value="14"></label>
+    </div>
+    <div class="controls" style="margin-top:14px">
+      <label>Scenario beds <input id="sbeds" type="number" min="1" max="500" value="20"></label>
+      <label>Arrivals <span class="val"><span id="arrv">100</span> %</span>
+        <input id="arr" type="range" min="50" max="200" step="5" value="100"></label>
+      <label>Length of stay <span class="val"><span id="losv">100</span> %</span>
+        <input id="los" type="range" min="50" max="150" step="5" value="100"></label>
+      <div><button id="run">Run</button></div>
+    </div>
+    <div id="whatif-msg"></div>
+    <div id="whatif-out" hidden>
+      <div class="compare">
+        <div class="card"><h3><span class="swatch" style="background:var(--accent)"></span>Baseline</h3><div id="base"></div></div>
+        <div class="card"><h3><span class="swatch" style="background:var(--scenario)"></span>Scenario</h3><div id="scen"></div></div>
+      </div>
+      <svg id="chart" viewBox="0 0 960 260" role="img" aria-label="Median occupancy over the horizon, baseline and scenario"></svg>
+      <p class="note">Statistical: arrivals and stays are resampled from this ward's own history, 200 runs, the same random seed for both. It describes how often the ward fills, not which patients arrive.</p>
+    </div>
+  </section>
+
+  <section aria-labelledby="plan-h">
+    <h2 id="plan-h">Theatre list</h2>
+    <p class="lead">Propose which waiting cases go into which sessions: most urgent first, then longest waiting, then the fullest sessions. Nothing is booked here.</p>
+    <div>
+      <div class="tablewrap">
+        <table id="sessions"><thead><tr><th>Session</th><th>Theatre</th><th>Date</th><th>Start</th><th>End</th><th>Surgeon</th></tr></thead><tbody></tbody></table>
+      </div>
+      <button class="quiet" id="add-session" type="button">Add session</button>
+      <div class="tablewrap" style="margin-top:16px">
+        <table id="cases"><thead><tr><th>Case</th><th>Minutes</th><th>Urgency</th><th>Days waited</th><th>Surgeon</th></tr></thead><tbody></tbody></table>
+      </div>
+      <button class="quiet" id="add-case" type="button">Add case</button>
+    </div>
+    <div class="controls" style="margin-top:14px">
+      <label>Turnover between cases (minutes) <input id="turnover" type="number" min="0" max="120" value="20"></label>
+      <div><button id="plan">Plan the list</button></div>
+    </div>
+    <div id="plan-msg"></div>
+    <div id="plan-out" hidden></div>
+    <p class="note">Urgency 1 is the most urgent. Book accepted cases through the booking action, where clashes and readiness are checked and the booking is audited.</p>
+  </section>
+</main>
+
+<script>
+const $ = s => document.querySelector(s);
+const TOKEN = (() => { try { return localStorage.getItem('token') || ''; } catch (e) { return ''; } })();
+const SVGNS = 'http://www.w3.org/2000/svg';
+
+function el(tag, attrs, ...kids) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k === 'onclick') n.onclick = v; else n.setAttribute(k, v);
+  }
+  for (const k of kids) n.append(k instanceof Node ? k : document.createTextNode(String(k ?? '')));
+  return n;
+}
+function svg(tag, attrs, text) {
+  const n = document.createElementNS(SVGNS, tag);
+  for (const [k, v] of Object.entries(attrs || {})) n.setAttribute(k, v);
+  if (text != null) n.textContent = text;
+  return n;
+}
+function say(where, text, info) {
+  $(where).replaceChildren(...(text ? [el('div', { class: 'msg' + (info ? ' info' : '') }, text)] : []));
+}
+async function api(path, body) {
+  const r = await fetch(path, {
+    method: body ? 'POST' : 'GET',
+    headers: Object.assign({ 'Authorization': 'Bearer ' + TOKEN },
+                           body ? { 'Content-Type': 'application/json' } : {}),
+    body: body ? JSON.stringify(body) : undefined });
+  if (r.status === 401) { $('#auth').hidden = false; throw new Error('Please sign in through the console.'); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.detail || ('request failed: ' + r.status));
+  return j.data;
+}
+
+// ── ward what-if ──────────────────────────────────────────────────────────
+for (const [id, out] of [['#train', '#trainv'], ['#horizon', '#horizonv'], ['#arr', '#arrv'], ['#los', '#losv']])
+  $(id).addEventListener('input', () => { $(out).textContent = $(id).value; });
+$('#beds').addEventListener('change', () => { $('#sbeds').value = $('#beds').value; });
+
+async function loadWards() {
+  try {
+    const wards = await api('/objects/ward?limit=200&order_by=ward_code');
+    $('#ward').replaceChildren(...wards.map(w => el('option', { value: w.ward_code },
+      (w.name ? w.name + ' · ' : '') + w.ward_code)));
+    if (!wards.length) say('#whatif-msg', 'No wards are visible to you.', true);
+  } catch (e) { say('#whatif-msg', e.message); }
+}
+
+const pct = v => v == null ? '–' : Math.round(v) + ' %';
+const num = v => v == null ? '–' : String(Math.round(v * 10) / 10);
+function metrics(r, other) {
+  const rows = [
+    // Occupancy is not coloured: lower is not better, only emptier.
+    ['Typical occupancy', pct(r.occupancy['50']), null, null, true],
+    ['Busiest 5 % of hours', pct(r.occupancy['95']), null, null, true],
+    ['Hours with every bed taken', num(r.hours_full['50']), r.hours_full['50'], other && other.hours_full['50'], true],
+    ['Arrivals finding no bed', num(r.refused_arrivals['50']) + ' (bad case ' + num(r.refused_arrivals['90']) + ')',
+      r.refused_arrivals['50'], other && other.refused_arrivals['50'], true],
+    ['Chance an arrival finds no bed', pct(100 * r.chance_of_any_refusal), r.chance_of_any_refusal,
+      other && other.chance_of_any_refusal, true],
+  ];
+  const out = rows.map(([label, text, mine, theirs, lowerBetter]) => {
+    let cls = '';
+    if (other != null && mine != null && theirs != null && mine !== theirs)
+      cls = (mine < theirs) === lowerBetter ? 'better' : 'worse';
+    return el('div', { class: 'metric' }, el('span', {}, label), el('span', { class: 'num ' + cls }, text));
+  });
+  if (r.starts_over_capacity_by > 0)
+    out.push(el('div', { class: 'metric' }, el('span', {}, 'Starts over capacity by'),
+                el('span', { class: 'num worse' }, r.starts_over_capacity_by + ' patients')));
+  out.push(el('div', { class: 'metric' }, el('span', {}, 'Beds'), el('span', { class: 'num' }, r.beds)));
+  return out;
+}
+
+function chart(base, scen, days) {
+  // Drawn at the width it is shown, so its words stay readable on a phone.
+  const W = Math.max(320, Math.round($('#chart').getBoundingClientRect().width || 960)), H = 260, L = 44, R = 12, T = 12, B = 30;
+  $('#chart').setAttribute('viewBox', `0 0 ${W} ${H}`);
+  const a = base.median_occupancy_by_hour || [], b = scen.median_occupancy_by_hour || [];
+  const n = Math.max(a.length, b.length, 1);
+  const top = Math.max(110, ...a, ...b);
+  const x = i => L + (W - L - R) * i / Math.max(1, n - 1);
+  const y = v => T + (H - T - B) * (1 - v / top);
+  const g = [];
+  for (const v of [0, 50, 100]) {
+    g.push(svg('line', { x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: 'var(--line)',
+                          'stroke-dasharray': v === 100 ? '4 4' : '' }));
+    g.push(svg('text', { x: L - 6, y: y(v) + 4, 'text-anchor': 'end', 'font-size': 11, fill: 'var(--muted)' }, v + '%'));
+  }
+  const ticks = Math.max(2, Math.min(8, Math.floor(W / 110)));
+  const step = Math.max(1, Math.ceil(days / ticks));
+  for (let d = 0; d <= days; d += step)
+    g.push(svg('text', { x: x(Math.min(n - 1, d * 24)), y: H - 8,
+                          'text-anchor': d === 0 ? 'start' : d + step > days ? 'end' : 'middle',
+                          'font-size': 11, fill: 'var(--muted)' }, 'day ' + d));
+  const path = (vals, color) => svg('path', { fill: 'none', stroke: color, 'stroke-width': 2,
+    d: vals.map((v, i) => (i ? 'L' : 'M') + x(i).toFixed(1) + ' ' + y(v).toFixed(1)).join(' ') });
+  g.push(path(a, 'var(--accent)'), path(b, 'var(--scenario)'));
+  $('#chart').replaceChildren(...g);
+}
+
+$('#run').onclick = async () => {
+  const ward = $('#ward').value;
+  if (!ward) return say('#whatif-msg', 'Choose a ward.');
+  const now = new Date(), day = 864e5;
+  const horizon = +$('#horizon').value;
+  const body = {
+    ward, beds: +$('#beds').value, runs: 200, seed: 7,
+    train_start: new Date(now - $('#train').value * day).toISOString(),
+    train_end: now.toISOString(),
+    horizon_start: now.toISOString(),
+    horizon_end: new Date(+now + horizon * day).toISOString(),
+    scenario: { beds: +$('#sbeds').value, arrival_factor: $('#arr').value / 100,
+                los_factor: $('#los').value / 100 } };
+  $('#run').disabled = true; say('#whatif-msg', 'Running 200 simulations of each…', true);
+  try {
+    const d = await api('/twin/whatif', body);
+    $('#base').replaceChildren(...metrics(d.baseline, d.scenario));
+    $('#scen').replaceChildren(...metrics(d.scenario, d.baseline));
+    $('#whatif-out').hidden = false;
+    LAST.whatif = [d.baseline, d.scenario, horizon];
+    chart(d.baseline, d.scenario, horizon);
+    say('#whatif-msg', '');
+  } catch (e) { say('#whatif-msg', e.message); }
+  finally { $('#run').disabled = false; }
+};
+
+// ── theatre list ──────────────────────────────────────────────────────────
+function row(table, values, kinds) {
+  $(table + ' tbody').append(el('tr', {}, ...values.map((v, i) =>
+    el('td', {}, el('input', { type: kinds[i], value: v, 'aria-label': table.slice(1) + ' ' + i })))));
+}
+const SESSION_KINDS = ['text', 'text', 'date', 'time', 'time', 'text'];
+const CASE_KINDS = ['text', 'number', 'number', 'number', 'text'];
+const tomorrow = new Date(Date.now() + 864e5).toISOString().slice(0, 10);
+[['AM-1', 'T1', tomorrow, '08:00', '12:30', ''], ['PM-1', 'T1', tomorrow, '13:30', '17:00', ''],
+ ['AM-2', 'T2', tomorrow, '08:00', '13:00', '']].forEach(v => row('#sessions', v, SESSION_KINDS));
+[['C-101', 90, 1, 3, ''], ['C-102', 150, 2, 210, ''], ['C-103', 60, 3, 400, ''], ['C-104', 120, 2, 35, ''],
+ ['C-105', 200, 3, 90, ''], ['C-106', 45, 1, 1, ''], ['C-107', 180, 2, 120, '']].forEach(v => row('#cases', v, CASE_KINDS));
+$('#add-session').onclick = () => row('#sessions', ['', '', tomorrow, '08:00', '12:00', ''], SESSION_KINDS);
+$('#add-case').onclick = () => row('#cases', ['', 60, 2, 0, ''], CASE_KINDS);
+const cells = table => [...document.querySelectorAll(table + ' tbody tr')]
+  .map(tr => [...tr.querySelectorAll('input')].map(i => i.value.trim()))
+  .filter(v => v[0]);
+
+function lanes(result) {
+  const out = [];
+  const W = Math.max(300, Math.round($('#plan-out').getBoundingClientRect().width || 960)), H = 34;
+  out.push(el('div', { class: 'legend' },
+    ...[['var(--danger)', 'Urgency 1'], ['var(--warn)', 'Urgency 2'], ['var(--accent)', 'Urgency 3 or less urgent']]
+      .map(([c, t]) => el('span', {}, el('i', { class: 'swatch', style: 'background:' + c }), t))));
+  for (const lst of result.lists) {
+    const start = new Date(lst.cases[0] ? lst.cases[0].starts_at : 0);
+    const g = svg('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img',
+                           'aria-label': 'Session ' + lst.session + ' cases' });
+    g.append(svg('rect', { x: 0, y: 4, width: W, height: H - 8, rx: 6, fill: 'none', stroke: 'var(--line)' }));
+    for (const c of lst.cases) {
+      const s = (new Date(c.starts_at) - start) / 6e4, e = (new Date(c.ends_at) - start) / 6e4;
+      const x = W * s / lst.minutes_available, w = Math.max(2, W * (e - s) / lst.minutes_available);
+      const fill = c.urgency === 1 ? 'var(--danger)' : c.urgency === 2 ? 'var(--warn)' : 'var(--accent)';
+      const label = c.case + ' · ' + c.starts_at.slice(11, 16);
+      const bar = svg('rect', { x, y: 6, width: w, height: H - 12, rx: 4, fill, 'fill-opacity': 0.85 });
+      bar.append(svg('title', {}, label + ' · ' + c.minutes + ' min'));
+      g.append(bar);
+      if (w > label.length * 7 + 10)                 // only where the words fit
+        g.append(svg('text', { x: x + 6, y: H / 2 + 4, 'font-size': 12, fill: '#fff',
+                               'pointer-events': 'none' }, label));
+    }
+    out.push(el('div', { class: 'lane' },
+      el('div', { class: 'lane-head' }, el('span', {}, lst.session + ' · ' + lst.theatre_code),
+         el('span', {}, `${lst.minutes_used} of ${lst.minutes_available} min used (${Math.round(100 * (lst.utilisation || 0))} %)`)), g));
+  }
+  if (result.unscheduled.length)
+    out.push(el('div', {}, el('strong', {}, 'Not placed'),
+      el('ul', { class: 'unsched' }, ...result.unscheduled.map(u =>
+        el('li', {}, `${u.case} (urgency ${u.urgency}): ${u.reason}`)))));
+  return out;
+}
+
+$('#plan').onclick = async () => {
+  const sessions = cells('#sessions').map(([id, theatre, date, s, e, surgeon]) => ({
+    id, theatre_code: theatre || id, starts_at: `${date}T${s}`, ends_at: `${date}T${e}`,
+    surgeon: surgeon || null }));
+  const cases = cells('#cases').map(([id, minutes, urgency, waited, surgeon]) => ({
+    id, minutes: +minutes, urgency: +urgency, waited_days: +waited, surgeon: surgeon || null }));
+  $('#plan').disabled = true; say('#plan-msg', 'Planning…', true);
+  try {
+    const r = await api('/twin/theatre-plan', { turnover_minutes: +$('#turnover').value, sessions, cases });
+    $('#plan-out').hidden = false; LAST.plan = r; $('#plan-out').replaceChildren(...lanes(r));
+    say('#plan-msg', r.status === 'optimal' ? '' : 'Best list found in the time allowed (not proven optimal).', true);
+  } catch (e) { say('#plan-msg', e.message); }
+  finally { $('#plan').disabled = false; }
+};
+
+// Redraw at the new width when a phone turns or a window resizes.
+const LAST = {};
+let resizing;
+window.addEventListener('resize', () => {
+  clearTimeout(resizing);
+  resizing = setTimeout(() => {
+    if (LAST.whatif) chart(...LAST.whatif);
+    if (LAST.plan) $('#plan-out').replaceChildren(...lanes(LAST.plan));
+  }, 150);
+});
+
+if (!TOKEN) $('#auth').hidden = false; else loadWards();
+</script>
+</body>
+</html>

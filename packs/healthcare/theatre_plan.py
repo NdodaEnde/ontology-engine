@@ -80,6 +80,12 @@ def plan(sessions, cases, *, turnover_minutes: int, time_limit_s: float = 10.0) 
               for u in sorted({c.urgency for c in cases})]
     stages += [picked(lambda c: True, lambda c: c.waited_days),
                picked(lambda c: True, lambda c: c.minutes)]
+    # Last, a tie-break, so the same input always gives the same list: among
+    # equally good plans, cases go to the earliest-listed sessions in the
+    # order they were listed (maximising the negated position).
+    order = {(c.id, s.id): ci * len(sessions) + si
+             for ci, c in enumerate(cases) for si, s in enumerate(sessions)}
+    stages.append(-sum(order[key] * v for key, v in x.items()) if x else 0)
 
     # Each stage starts from the last stage's answer (a hint), and the time
     # limit is a budget shared by every stage. A stage that runs out of time
