@@ -18,7 +18,9 @@ from psycopg.rows import dict_row
 
 # (api_name, data_type, required, indexed, pii)
 PATIENT_PROPERTIES = [
-    ("file_number",        "text",    True,  True,  False),   # practice id — not personal
+    # Not required: a FHIR feed knows the patient by source_ref and may carry no
+    # file number at all. The ADT feed still keys on it.
+    ("file_number",        "text",    False, True,  False),   # practice id — not personal
     ("full_name",          "text",    False, False, True),    # personal
     # HL7 carries the name in components, and a field_map is 1:1 with no
     # expressions, so surname/given are separate properties rather than a
@@ -29,6 +31,9 @@ PATIENT_PROPERTIES = [
     ("date_of_birth",      "date",    False, False, True),    # personal
     ("sex",                "text",    False, False, False),
     ("medical_aid_number", "text",    False, False, True),    # personal identifier
+    # The patient's id in the system it came from (SurgiScan's UUID); the key a
+    # FHIR feed upserts on and every clinical record's subject resolves to.
+    ("source_ref",         "text",    False, True,  False),
 ]
 
 # ── capacity + activity: the objects a bed-occupancy model needs ────────────
@@ -195,6 +200,11 @@ def load(conn):
         "ON CONFLICT (api_name) DO UPDATE SET params_schema=EXCLUDED.params_schema, "
         "function_ref=EXCLUDED.function_ref, pii_params=EXCLUDED.pii_params",
         (json.dumps(PRESCRIBE_PARAMS_SCHEMA), json.dumps(PRESCRIBE_PII_PARAMS)))
+
+    # ── the clinical layer: visits, conditions, observations, medications,
+    #    allergies (ADR-004 decision 3; clinical.py) ─────────────────────────
+    from . import clinical
+    clinical.declare(cur, _upsert_object_type, _upsert_property)
 
     # ── operating theatres (the Clinix CIO demo extension) ──────────────────
     from . import theatre

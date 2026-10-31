@@ -1,0 +1,234 @@
+"""The clinical layer: what a practice records about a patient, FHIR-aligned.
+
+ADR-004 calls for a primary-care clinical pack beside the hospital-shaped one:
+visit, condition, observation (vitals and laboratory), medication and allergy.
+`visit` is the clinic encounter. The hospital stay keeps the name `encounter`
+(ADT), so the two coexist without renaming the occupancy model built on it.
+
+Every type carries `source_ref`, the id the record has in the system it came
+from (for SurgiScan, the row's own UUID). It is the natural key a FHIR feed
+upserts on, and what links match: an Observation's `subject.id` is the
+Patient's `source_ref`.
+
+POPIA, following the prescription precedent in pack.py: what was measured or
+prescribed by CODE (LOINC, ATC, NAPPI) is left readable, so an analyst can count
+"HbA1c tests this month" without seeing anyone's result; values, diagnoses,
+free text and reasons are personal and masked from the general role.
+"""
+
+import json
+
+from psycopg.rows import dict_row
+
+# (api_name, data_type, required, indexed, pii)
+VISIT_PROPERTIES = [
+    ("source_ref",  "text",      True,  True,  False),
+    ("status",      "text",      False, True,  False),
+    ("class_code",  "text",      False, False, False),   # AMB / VR
+    ("started_at",  "timestamp", False, True,  False),
+    ("ended_at",    "timestamp", False, False, False),
+    ("reason",      "text",      False, False, True),
+]
+
+CONDITION_PROPERTIES = [
+    ("source_ref",      "text",      True,  True,  False),
+    ("icd10_code",      "text",      False, True,  True),
+    ("display",         "text",      False, False, True),
+    ("clinical_status", "text",      False, True,  False),
+    ("category",        "text",      False, True,  False),   # problem-list-item / encounter-diagnosis
+    ("onset_at",        "timestamp", False, False, True),
+    ("recorded_at",     "timestamp", False, False, False),
+]
+
+OBSERVATION_PROPERTIES = [
+    ("source_ref",     "text",      True,  True,  False),
+    ("status",         "text",      False, False, False),
+    ("category",       "text",      False, True,  False),   # vital-signs / laboratory
+    ("code",           "text",      False, True,  False),   # LOINC when coded
+    ("code_system",    "text",      False, False, False),
+    ("panel_code",     "text",      False, False, False),   # e.g. 85354-9 for a BP component
+    ("display",        "text",      False, False, False),
+    ("value_numeric",  "numeric",   False, False, True),
+    ("value_text",     "text",      False, False, True),
+    ("unit",           "text",      False, False, False),
+    ("interpretation", "text",      False, False, True),    # H / L / HH / LL / A / N
+    ("effective_at",   "timestamp", False, True,  False),
+]
+
+MEDICATION_PROPERTIES = [
+    ("source_ref",   "text",      True,  True,  False),
+    ("status",       "text",      False, True,  False),
+    ("atc_code",     "text",      False, True,  False),
+    ("nappi_code",   "text",      False, True,  False),
+    ("name",         "text",      False, False, True),
+    ("dosage_text",  "text",      False, False, True),
+    ("effective_at", "timestamp", False, False, False),
+]
+
+ALLERGY_PROPERTIES = [
+    ("source_ref",      "text",      True,  True,  False),
+    ("substance",       "text",      False, False, True),
+    ("criticality",     "text",      False, False, False),
+    ("clinical_status", "text",      False, False, False),
+    ("reaction",        "text",      False, False, True),
+    ("recorded_at",     "timestamp", False, False, False),
+]
+
+TYPES = (
+    ("visit",       "visit",       VISIT_PROPERTIES),
+    ("condition",   "condition",   CONDITION_PROPERTIES),
+    ("observation", "observation", OBSERVATION_PROPERTIES),
+    ("medication",  "medication",  MEDICATION_PROPERTIES),
+    ("allergy",     "allergy",     ALLERGY_PROPERTIES),
+)
+
+# (link api_name, from type, to type, fk on the "to" side)
+LINKS = (
+    ("patient_visits",       "patient", "visit",       "patient_id"),
+    ("patient_conditions",   "patient", "condition",   "patient_id"),
+    ("patient_observations", "patient", "observation", "patient_id"),
+    ("patient_medications",  "patient", "medication",  "patient_id"),
+    ("patient_allergies",    "patient", "allergy",     "patient_id"),
+    ("visit_conditions",     "visit",   "condition",   "visit_id"),
+    ("visit_observations",   "visit",   "observation", "visit_id"),
+    ("visit_medications",    "visit",   "medication",  "visit_id"),
+)
+
+
+def declare(cur, upsert_object_type, upsert_property):
+    ids = {r["api_name"]: r["id"] for r in cur.execute(
+        "SELECT id, api_name FROM object_type WHERE api_name = 'patient'").fetchall()}
+    for api_name, table, props in TYPES:
+        ids[api_name] = upsert_object_type(cur, api_name, table)
+        for p in props:
+            upsert_property(cur, ids[api_name], *p)
+    for api_name, from_type, to_type, fk in LINKS:
+        cur.execute("DELETE FROM link_type WHERE api_name = %s", (api_name,))
+        cur.execute(
+            "INSERT INTO link_type (api_name, from_type, to_type, cardinality, "
+            "join_mechanism, fk_property) VALUES (%s,%s,%s,'one_to_many','fk_column',%s)",
+            (api_name, ids[from_type], ids[to_type], fk))
+
+
+# ── FHIR feeds: what each FHIR path MEANS, the same at every practice ────────
+def _by_patient(link, path="subject.id"):
+    return {path: {"link": link, "match": "source_ref"}}
+
+
+def _by_visit(link, path="encounter.id"):
+    return {path: {"link": link, "match": "source_ref", "optional": True}}
+
+
+FHIR_FEEDS = (
+    # Order matters: patients first, then visits, because everything after
+    # resolves its links against what came before, and an unresolvable
+    # required link is rejected rather than orphaned.
+    ("patients", "patient", {"resource_type": "Patient"}, {
+        "id": "source_ref",
+        "identifier@MR.value": "file_number",
+        "identifier@NI.value": "sa_id",
+        "name.0.family": "surname",
+        "name.0.given.0": "given_name",
+        "birthDate": "date_of_birth",
+        "gender": "sex",
+    }, {}),
+    ("visits", "visit", {"resource_type": "Encounter"}, {
+        "id": "source_ref",
+        "status": "status",
+        "class.code": "class_code",
+        "period.start": "started_at",
+        "period.end": "ended_at",
+        "reasonCode.0.text": "reason",
+    }, _by_patient("patient_visits")),
+    ("conditions", "condition", {"resource_type": "Condition"}, {
+        "id": "source_ref",
+        "code.coding@icd-10.code": "icd10_code",
+        "code.text": "display",
+        "clinicalStatus.coding.0.code": "clinical_status",
+        "category.0.coding.0.code": "category",
+        "onsetDateTime": "onset_at",
+        "recordedDate": "recorded_at",
+    }, {**_by_patient("patient_conditions"), **_by_visit("visit_conditions")}),
+    ("allergies", "allergy", {"resource_type": "AllergyIntolerance"}, {
+        "id": "source_ref",
+        "code.text": "substance",
+        "criticality": "criticality",
+        "clinicalStatus.coding.0.code": "clinical_status",
+        "reaction.0.manifestation.0.text": "reaction",
+        "recordedDate": "recorded_at",
+    }, _by_patient("patient_allergies", path="patient.id")),
+    ("observations", "observation",
+     {"resource_type": "Observation", "explode_components": True}, {
+        "id": "source_ref",
+        "status": "status",
+        "category.0.coding.0.code": "category",
+        "code.coding.0.code": "code",
+        "code.coding.0.system": "code_system",
+        "panel.coding.0.code": "panel_code",
+        "code.text": "display",
+        "valueQuantity.value": "value_numeric",
+        "valueString": "value_text",
+        "valueQuantity.unit": "unit",
+        "interpretation.0.coding.0.code": "interpretation",
+        "effectiveDateTime": "effective_at",
+    }, {**_by_patient("patient_observations"), **_by_visit("visit_observations")}),
+    ("medications", "medication", {"resource_type": "MedicationStatement"}, {
+        "id": "source_ref",
+        "status": "status",
+        "medicationCodeableConcept.coding@atc.code": "atc_code",
+        "medicationCodeableConcept.coding@nappi.code": "nappi_code",
+        "medicationCodeableConcept.text": "name",
+        "dosage.0.text": "dosage_text",
+        "effectiveDateTime": "effective_at",
+    }, {**_by_patient("patient_medications"),
+        **_by_visit("visit_medications", path="context.id")}),
+)
+
+FHIR_FEED_ORDER = tuple(feed for feed, *_ in FHIR_FEEDS)
+
+
+def install_fhir_source(conn, api_name, config=None):
+    """Declare a FHIR source (SurgiScan, or any system that exports FHIR R4).
+
+    The pack supplies what each path means; the deployment supplies where the
+    resources come from (`config`: path or directory, as the fhir adapter
+    reads them). update_mode 'replace': a FHIR resource is a full snapshot of
+    the record (SurgiScan exports it as a PUT), so an absent field means the
+    field is now empty, not "unchanged".
+    """
+    config = dict(config or {})
+    config["feeds"] = {feed: feed_cfg for feed, _, feed_cfg, _, _ in FHIR_FEEDS}
+    config["feed_order"] = list(FHIR_FEED_ORDER)      # what a push runs, in order
+    cur = conn.cursor(row_factory=dict_row)
+    source_id = cur.execute(
+        "INSERT INTO source_system (api_name, adapter, config, description) "
+        "VALUES (%s,'fhir',%s,'FHIR R4 clinical records') "
+        "ON CONFLICT (api_name) DO UPDATE SET adapter=EXCLUDED.adapter, config=EXCLUDED.config "
+        "RETURNING id", (api_name, json.dumps(config))).fetchone()["id"]
+    for feed, object_type, _, fields, links in FHIR_FEEDS:
+        ot = cur.execute("SELECT id FROM object_type WHERE api_name=%s",
+                         (object_type,)).fetchone()["id"]
+        cur.execute(
+            """INSERT INTO source_mapping
+                   (source_system_id, object_type_id, feed, natural_key, field_map,
+                    link_map, update_mode)
+               VALUES (%s,%s,%s,%s,%s,%s,'replace')
+               ON CONFLICT (source_system_id, feed) DO UPDATE SET
+                   natural_key = EXCLUDED.natural_key,
+                   field_map   = EXCLUDED.field_map,
+                   link_map    = EXCLUDED.link_map,
+                   update_mode = EXCLUDED.update_mode""",
+            (source_id, ot, feed, json.dumps(["source_ref"]), json.dumps(fields),
+             json.dumps(links)))
+
+    from ontology_engine.ingest import load_mapping, load_source
+    source = load_source(conn, api_name)
+    for feed in FHIR_FEED_ORDER:
+        load_mapping(conn, source, feed)
+    return source_id
+
+
+def sync_fhir_source(conn, api_name):
+    """Run every feed in dependency order; returns {feed: run report}."""
+    from ontology_engine.ingest import sync
+    return {feed: sync(conn, api_name, feed) for feed in FHIR_FEED_ORDER}

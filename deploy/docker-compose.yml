@@ -59,6 +59,7 @@ services:
       OE_PACKS: ${OE_PACKS:?set OE_PACKS in .env}
       OE_SURGISCAN_URL: ${OE_SURGISCAN_URL:-}
       OE_SURGISCAN_TENANT_ID: ${OE_SURGISCAN_TENANT_ID:-}
+      OE_INGEST_TOKEN: ${OE_INGEST_TOKEN:-}
       OE_POOL_MAX: ${OE_POOL_MAX:-10}
       OE_LOG_LEVEL: ${OE_LOG_LEVEL:-INFO}
     # OE_ENV=production means this container REFUSES to start if any of the

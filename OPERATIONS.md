@@ -14,6 +14,7 @@ goes in. Written to be followed under pressure, not read for pleasure.
 | `OE_PACKS` | **yes** | Comma-separated pack modules. Unset ⇒ gated actions are accepted and then fail at approval time. |
 | `OE_SURGISCAN_URL` | no | The SurgiScan Supabase project URL (`https://<ref>.supabase.co`). Set it to let SurgiScan staff sign in with their SurgiScan token; keys are fetched from its JWKS. Unset ⇒ engine logins only. |
 | `OE_SURGISCAN_TENANT_ID` | **yes** if the above is set | The SurgiScan `tenant_id` this database serves. A token for any other practice is refused. Link each person with `oe_admin.py link-surgiscan`; their roles are the ones granted here, never SurgiScan's. |
+| `OE_INGEST_TOKEN` | no | Lets a source push records to `POST /ingest/<source>` (SurgiScan sends FHIR this way). At least 32 random bytes; the sender holds the same value. Unset ⇒ the route answers 404. |
 | `OE_ENV` | set to `production` | Makes the three above fatal at boot rather than advisory. |
 | `OE_POOL_MAX` | no (default 10) | Connections per process. See sizing below. |
 | `OE_POOL_TIMEOUT` | no (default 5s) | How long a request waits for a connection before a fast 503. |

@@ -50,6 +50,7 @@ import time
 from psycopg.rows import dict_row
 from fastapi import Body, Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse, RedirectResponse
+from starlette.concurrency import run_in_threadpool
 
 from .. import auth, notify, engine, privacy, proposals, runtime_role, sso, views as view_registry
 from ..errors import (
@@ -59,10 +60,13 @@ from ..errors import (
     RevalidationError,
     SeparationOfDuties,
     UnknownAction,
+    UnknownAdapter,
     UnknownFunction,
+    UnknownSource,
     ValidationError,
 )
 from ..functions import _REGISTRY
+from ..ingest import push as ingest_push
 from ..ingest import schedule as ingest_schedule
 from . import db, metrics, ops, pack_api
 from . import governance as gov
@@ -135,6 +139,8 @@ _ERROR_STATUS = (
     (view_registry.NoSuchView, 404),
     (repo.NotFound, 404),
     (UnknownAction, 404),
+    (UnknownSource, 404),
+    (UnknownAdapter, 400),
     (repo.BadRequest, 400),
     (ValidationError, 400),
     (repo.Forbidden, 403),
@@ -690,6 +696,36 @@ def feed_health(claims: auth.Claims = Depends(current_claims)):
     """Every declared feed against its declared cadence — the page an operator
     reads when 'is the data current?' is the question."""
     return _with_conn(lambda c: ingest_schedule.feed_health(c))
+
+
+@app.post("/ingest/{source}")
+async def push_records(source: str, request: Request,
+                       authorization: str = Header(default=None)):
+    """A source pushes its changed records (for FHIR: a Bundle or NDJSON), and
+    every feed it declares runs over them through the ordinary pipeline.
+
+    A machine on its own schedule, so a STATIC token (OE_INGEST_TOKEN), as for
+    /metrics. Unset, the route does not exist: a deployment that has not
+    chosen to accept pushes answers 404, not "wrong token"."""
+    expected = os.environ.get("OE_INGEST_TOKEN")
+    if not expected:
+        raise HTTPException(status_code=404, detail="Not Found")
+    parts = (authorization or "").split(None, 1)
+    supplied = parts[1].strip() if len(parts) == 2 and parts[0].lower() == "bearer" else ""
+    if not secrets.compare_digest(supplied.encode(), expected.encode()):
+        raise HTTPException(status_code=401, detail="ingest token required",
+                            headers={"WWW-Authenticate": "Bearer"})
+    # Refuse on the declared length before reading, then check what arrived:
+    # a missing or lying Content-Length must not buy an unbounded read.
+    declared = request.headers.get("content-length", "")
+    if declared.isdigit() and int(declared) > ingest_push.MAX_PUSH_BYTES:
+        raise HTTPException(status_code=413, detail="push larger than 10 MB; split it")
+    body = await request.body()
+    if len(body) > ingest_push.MAX_PUSH_BYTES:
+        raise HTTPException(status_code=413, detail="push larger than 10 MB; split it")
+    request.state.actor = f"ingest:{source}"
+    return await run_in_threadpool(
+        _with_conn, lambda c: ingest_push.push(c, source, body.decode("utf-8")))
 
 
 @app.get("/health")
