@@ -69,6 +69,29 @@ services:
       driver: json-file
       options: { max-size: "20m", max-file: "5" }
 
+  # Live HL7 v2 over MLLP from a hospital's systems (ingest/mllp.py). Off by
+  # default: `docker compose --profile hl7 up -d mllp`. MLLP has no
+  # authentication, so OE_MLLP_ALLOW must list the sending systems, and the
+  # port should be reachable only over the hospital network or a VPN.
+  mllp:
+    image: ${OE_IMAGE:-ontology-engine:latest}
+    profiles: ["hl7"]
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command: ["python", "-m", "ontology_engine.ingest.mllp",
+              "--source", "${OE_MLLP_SOURCE:?set OE_MLLP_SOURCE in .env}", "--port", "2575"]
+    environment:
+      OE_ENV: production
+      DATABASE_URL: postgresql://postgres:5432/${OE_TENANT_DB:?set OE_TENANT_DB in .env}
+      PGUSER: ${OE_TENANT_DB}_runtime
+      PGPASSWORD: ${OE_RUNTIME_PASSWORD:?set OE_RUNTIME_PASSWORD in .env}  # ggignore: a variable reference, not a secret
+      OE_MLLP_ALLOW: ${OE_MLLP_ALLOW:?set OE_MLLP_ALLOW in .env}
+      OE_PACKS: ${OE_PACKS:?set OE_PACKS in .env}
+    ports:
+      - "2575:2575"
+
   caddy:
     build:
       context: .

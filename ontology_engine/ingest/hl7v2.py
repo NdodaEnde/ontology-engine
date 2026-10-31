@@ -158,16 +158,96 @@ def parse_message(lines: list) -> tuple:
     return flat, by_segment
 
 
+def _ordered_segments(lines: list) -> list:
+    """(segment id, plain-keyed fields) in message order — what the context
+    rule below needs and parse_message's grouping by segment loses."""
+    delims = Delimiters.from_msh(lines[0])
+    out = []
+    for line in lines:
+        seg_id = line.split(delims.field)[0]
+        if SEGMENT_ID.match(seg_id):
+            out.append((seg_id, parse_segment(line, delims, seg_id)))
+    return out
+
+
+NUMERIC_TYPES = ("NM",)
+
+
+def _with_number(record: dict, seg: str) -> dict:
+    """`<SEG>-5.number`: the value as a number when the segment declares a
+    numeric type (OBX-2 = NM), so "8.1" can land in a numeric column while
+    "<5" or "See report" stays text instead of rejecting the whole result."""
+    if record.get(f"{seg}-2") in NUMERIC_TYPES:
+        raw = (record.get(f"{seg}-5") or "").strip()
+        try:
+            float(raw)
+            record[f"{seg}-5.number"] = raw
+        except ValueError:
+            pass
+    return record
+
+
+def records_from_messages(messages, config):
+    """Flat records from already-split messages, under one feed's config.
+    The file path (read) and the push path (records_for) share this."""
+    record_segment = config.get("record_segment")
+    context = config.get("context_segments", [])
+    constants = config.get("constants", {})
+    for lines in messages:
+        flat, by_segment = parse_message(lines)
+        if not _wanted(flat, config):
+            continue
+        if not record_segment:
+            yield {**flat, **constants}
+            continue
+        # One record per occurrence of record_segment, each carrying the
+        # message-level context (MSH, PID, ...) so a mapping can key on the
+        # patient AND read the individual observation. A context segment
+        # (OBR) is the most recent one BEFORE the occurrence: in an ORU with
+        # two orders, each result carries its own order, not the first.
+        latest = {}
+        for seg_id, fields in _ordered_segments(lines):
+            if seg_id in context:
+                latest[seg_id] = fields
+            elif seg_id == record_segment:
+                merged = {**flat}
+                for ctx in latest.values():
+                    merged.update(ctx)
+                merged.update(fields)
+                yield {**_with_number(merged, record_segment), **constants}
+
+
+def _wanted(flat, config) -> bool:
+    wanted = config.get("message_types")
+    if not wanted:
+        return True
+    return flat.get("MSH-9") in wanted or flat.get("MSH-9.1") in wanted
+
+
+def feed_config(config, feed) -> dict:
+    """The source config with this feed's overrides (`feeds: {feed: {...}}`)
+    on top: one HL7 link carries ADT and ORU, and the patient feed reads one
+    record per message while the results feed reads one per OBX."""
+    merged = {k: v for k, v in config.items() if k != "feeds"}
+    merged.update((config.get("feeds") or {}).get(feed, {}))
+    return merged
+
+
 @register_adapter("hl7v2")
 class HL7v2Adapter:
     """config:
-        path            a single file of one or more messages, OR
-        directory       + feed resolves to {directory}/{feed}/ (else {directory})
-        pattern         glob within that directory, default '*.hl7'
-        message_types   optional filter, e.g. ["ADT^A01", "ADT^A04"] or ["ADT"];
-                        matched against MSH-9 and against its first component
-        record_segment  optional; yield one record per occurrence of this segment
-                        instead of one per message (e.g. "OBX")
+        path              a single file of one or more messages, OR
+        directory         + feed resolves to {directory}/{feed}/ (else {directory})
+        pattern           glob within that directory, default '*.hl7'
+        message_types     optional filter, e.g. ["ADT^A01", "ADT^A04"] or ["ADT"];
+                          matched against MSH-9 and against its first component
+        record_segment    optional; yield one record per occurrence of this segment
+                          instead of one per message (e.g. "OBX")
+        context_segments  optional, with record_segment: segments whose most
+                          recent occurrence travels with each record (["OBR"])
+        constants         optional {key: value} added to every record, for a
+                          field_map to read (e.g. {"_category": "laboratory"})
+        feeds             optional {feed: {any of the above}} per-feed overrides
     """
 
     def paths(self, config, feed):
@@ -181,27 +261,21 @@ class HL7v2Adapter:
         raise FileNotFoundError("hl7v2 config needs either 'path' or 'directory'")
 
     def _wanted(self, flat, config) -> bool:
-        wanted = config.get("message_types")
-        if not wanted:
-            return True
-        return flat.get("MSH-9") in wanted or flat.get("MSH-9.1") in wanted
+        return _wanted(flat, config)
+
+    # The push path (ingest/push.py, and the MLLP listener): parse once, then
+    # one feed at a time.
+    def parse(self, text):
+        return split_messages(text)
+
+    def records_for(self, messages, config, feed):
+        return records_from_messages(messages, feed_config(config, feed))
 
     def read(self, config, feed):
+        config = feed_config(config, feed)
         paths = self.paths(config, feed)
         if config.get("path") and not paths[0].exists():
             raise FileNotFoundError(f"ingest source file not found: {paths[0]}")
-
-        record_segment = config.get("record_segment")
         for path in paths:
-            for lines in split_messages(path.read_text(encoding=config.get("encoding", "utf-8"))):
-                flat, by_segment = parse_message(lines)
-                if not self._wanted(flat, config):
-                    continue
-                if not record_segment:
-                    yield flat
-                    continue
-                # One record per occurrence of record_segment, each carrying the
-                # message-level context (MSH, PID, ...) so a mapping can key on
-                # the patient AND read the individual observation.
-                for occurrence in by_segment.get(record_segment, []):
-                    yield {**flat, **occurrence}
+            yield from records_from_messages(
+                split_messages(path.read_text(encoding=config.get("encoding", "utf-8"))), config)

@@ -41,7 +41,13 @@ CONDITION_PROPERTIES = [
 ]
 
 OBSERVATION_PROPERTIES = [
-    ("source_ref",     "text",      True,  True,  False),
+    # Not required: an outside lab's HL7 result has no source id; it is keyed
+    # by its order number and sequence instead (lab_hl7.py).
+    ("source_ref",     "text",      False, True,  False),
+    ("order_number",   "text",      False, True,  False),   # OBR-3, the lab's filler order
+    ("result_seq",     "text",      False, False, False),   # OBX-1 within the message
+    ("performer",      "text",      False, True,  False),   # the lab that reported it
+    ("reference_range", "text",     False, False, False),
     ("status",         "text",      False, False, False),
     ("category",       "text",      False, True,  False),   # vital-signs / laboratory
     ("code",           "text",      False, True,  False),   # LOINC when coded
