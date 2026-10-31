@@ -180,8 +180,13 @@ def _append(cur, source, mapping, mapped, natural_key, dry_run):
 
 
 # --- the entry point ---------------------------------------------------------
-def sync(conn, source_api_name: str, feed: str, *, dry_run: bool = False) -> dict:
+def sync(conn, source_api_name: str, feed: str, *, dry_run: bool = False,
+         records=None) -> dict:
     """Run one feed from one source. Returns {run_id, counts, status}.
+
+    `records`, when given, replaces the adapter's read: records PUSHED to the
+    engine (ingest/push.py) take exactly the path a file's do — mapping, links,
+    rejects, provenance, the run ledger — so a push is not a second pipeline.
 
     dry_run reads, maps, coerces and files rejects, but writes nothing to the
     target tables. It is the first thing to run at a client site: it turns "your
@@ -201,7 +206,7 @@ def sync(conn, source_api_name: str, feed: str, *, dry_run: bool = False) -> dic
     link_cache: dict = {}
 
     try:
-        for raw in adapter.read(source.config, feed):
+        for raw in (adapter.read(source.config, feed) if records is None else records):
             counts["read"] += 1
             natural_key = None
             try:

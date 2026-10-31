@@ -132,6 +132,13 @@ class FhirAdapter:
             return base / f"{feed}.ndjson"
         raise UnknownAdapter("fhir config needs either 'path' or 'directory'")
 
+    # The push path (ingest/push.py): parse once, then one feed at a time.
+    def parse(self, text):
+        return resources_from_text(text)
+
+    def records_for(self, resources, config, feed):
+        return records(resources, self._feed_config(config, feed))
+
     def read(self, config, feed):
         feed_config = self._feed_config(config, feed)
         path = self.resolve_path(config, feed)

@@ -198,6 +198,7 @@ def install_fhir_source(conn, api_name, config=None):
     """
     config = dict(config or {})
     config["feeds"] = {feed: feed_cfg for feed, _, feed_cfg, _, _ in FHIR_FEEDS}
+    config["feed_order"] = list(FHIR_FEED_ORDER)      # what a push runs, in order
     cur = conn.cursor(row_factory=dict_row)
     source_id = cur.execute(
         "INSERT INTO source_system (api_name, adapter, config, description) "

@@ -131,3 +131,63 @@ def test_an_analyst_counts_tests_without_seeing_results(practice):
                 cur = practice.cursor()
                 cur.execute("SET LOCAL ROLE app_read")
                 cur.execute(f"SELECT {column} FROM {table}")
+
+
+# ── the push path: SurgiScan sends, the engine has it at once ────────────────
+from fastapi.testclient import TestClient  # noqa: E402
+
+from ontology_engine.runtime.app import app  # noqa: E402
+
+client = TestClient(app)
+TOKEN = "push-token-for-tests-only-0123456789"
+
+
+def _push(text, token=TOKEN, source="surgiscan"):
+    return client.post(f"/ingest/{source}", content=text.encode(),
+                       headers={"Authorization": f"Bearer {token}"})
+
+
+def test_a_pushed_export_is_in_the_engine_when_the_call_returns(practice, monkeypatch):
+    monkeypatch.setenv("OE_INGEST_TOKEN", TOKEN)
+    r = _push(BUNDLE.read_text())
+    assert r.status_code == 200, r.text
+    runs = r.json()["data"]
+    assert list(runs) == list(clinical.FHIR_FEED_ORDER)
+    assert runs["observations"]["counts"]["inserted"] == 8   # BP as two, 2 vitals, 4 labs
+    assert _one(practice, "SELECT count(*) AS n FROM observation WHERE code='8480-6'")["n"] == 1
+
+
+def test_a_changed_reading_updates_the_same_record(practice, monkeypatch):
+    monkeypatch.setenv("OE_INGEST_TOKEN", TOKEN)
+    _push(BUNDLE.read_text())
+    resources = fhir_adapter.resources_from_text(BUNDLE.read_text())
+    hba1c = next(r for r in resources if r["id"].endswith("666661"))
+    hba1c["valueQuantity"]["value"] = 9.4
+    runs = _push(json.dumps(hba1c)).json()["data"]
+    assert runs["observations"]["counts"]["updated"] == 1
+    assert float(_one(practice, "SELECT value_numeric FROM observation WHERE code='4548-4'")
+                 ["value_numeric"]) == 9.4
+
+
+def test_push_needs_the_token(practice, monkeypatch):
+    monkeypatch.setenv("OE_INGEST_TOKEN", TOKEN)
+    assert _push("{}", token="wrong").status_code == 401
+    assert _push("{}", token="").status_code == 401
+
+
+def test_push_is_off_until_a_token_is_configured(practice, monkeypatch):
+    monkeypatch.delenv("OE_INGEST_TOKEN", raising=False)
+    assert _push("{}").status_code == 404
+
+
+def test_an_unknown_source_is_a_404(practice, monkeypatch):
+    monkeypatch.setenv("OE_INGEST_TOKEN", TOKEN)
+    assert _push("{}", source="nobody").status_code == 404
+
+
+def test_an_oversized_push_is_refused_before_it_is_read(practice, monkeypatch):
+    monkeypatch.setenv("OE_INGEST_TOKEN", TOKEN)
+    r = client.post("/ingest/surgiscan", content=b"x" * 16,
+                    headers={"Authorization": f"Bearer {TOKEN}",
+                             "Content-Length": str(11 * 1024 * 1024)})
+    assert r.status_code == 413
