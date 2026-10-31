@@ -72,8 +72,28 @@ def retrieval_tools():
     }]
 
 
+def function_tools(conn):
+    """Every declared function on objects as a READ-ONLY model tool. Its input
+    is the object's id (when it applies to a type) and the declared params."""
+    from . import object_functions
+    out = []
+    for f in object_functions.list_functions(conn):
+        props, required = {"params": f["params_schema"]}, []
+        if f["applies_to_type"]:
+            props["object_id"] = {"type": "string",
+                                  "description": f"id of the {f['applies_to_type']}"}
+            required.append("object_id")
+        out.append({
+            "name": f["api_name"],
+            "description": f"{f['description']} — read-only; runs with your role and row scope.",
+            "input_schema": {"type": "object", "properties": props, "required": required,
+                             "additionalProperties": False},
+        })
+    return out
+
+
 def tools_for(conn):
-    return action_tools(conn) + retrieval_tools()
+    return action_tools(conn) + function_tools(conn) + retrieval_tools()
 
 
 # --- the chokepoint ----------------------------------------------------------
@@ -94,6 +114,12 @@ def dispatch_tool(conn, role, actor, name, tool_input, scope_user=None):
             conn, role, tool_input["type"],
             tool_input.get("filters") or {}, tool_input.get("limit"),
             actor=scope_user or actor)}
+    from . import object_functions
+    if conn.execute("SELECT 1 FROM function_type WHERE api_name = %s", (name,)).fetchone():
+        # Read-only, as the human the model acts for (same row-scope reasoning
+        # as the query tool above).
+        return object_functions.call(conn, role, scope_user or actor, name,
+                                     tool_input.get("object_id"), tool_input.get("params") or {})
     load_action_type(conn, name)            # raises UnknownAction if not a real action
     return engine.invoke(conn, name, tool_input, actor)
 

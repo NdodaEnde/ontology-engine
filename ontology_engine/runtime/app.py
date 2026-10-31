@@ -52,7 +52,7 @@ from fastapi import Body, Depends, FastAPI, Header, HTTPException, Query, Reques
 from fastapi.responses import FileResponse, RedirectResponse
 from starlette.concurrency import run_in_threadpool
 
-from .. import auth, notify, engine, privacy, proposals, runtime_role, sso, views as view_registry
+from .. import auth, notify, engine, object_functions, privacy, proposals, runtime_role, sso, views as view_registry
 from ..errors import (
     AlreadyDecided,
     LockTimeout,
@@ -566,6 +566,23 @@ def delete_view(api_name: str, claims: auth.Claims = Depends(current_claims)):
     def drop(conn):
         view_registry.delete_view(conn, api_name, claims.username)
     _with_conn(drop)
+
+
+# ── reads: functions on objects (object_functions.py) ──────────────────────────
+@app.get("/functions")
+def list_functions(claims: auth.Claims = Depends(current_claims)):
+    """Declared read-only functions, with their parameter schemas."""
+    return _with_conn(object_functions.list_functions)
+
+
+@app.post("/functions/{api_name}")
+def call_function(api_name: str, body: dict = Body(default_factory=dict),
+                  claims: auth.Claims = Depends(current_claims)):
+    """Run one: read-only, as the caller, on an object they can see.
+    body: {"object_id": ..., "params": {...}}"""
+    return _with_conn(lambda c: object_functions.call(
+        c, claims.db_role, claims.username, api_name,
+        body.get("object_id"), body.get("params") or {}))
 
 
 @app.get("/actions")

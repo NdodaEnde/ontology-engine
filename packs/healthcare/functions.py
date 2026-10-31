@@ -11,6 +11,7 @@ from ontology_engine.functions import Mutation, register_function
 from .validators import resolve_nappi, validate_diagnosis, validate_sa_id
 from . import theatre  # noqa: F401 — registers the theatre domain functions
 from .rules import flags  # noqa: F401 — registers record_case_findings
+from . import object_functions  # noqa: F401 — registers the functions on objects
 
 
 @register_function("prescribe")
