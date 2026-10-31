@@ -71,6 +71,10 @@ ENCOUNTER_PROPERTIES = [
     ("admission_type",       "text",      False, False, False),  # elective / emergency
     ("discipline",           "text",      False, True,  False),
     ("discharge_disposition", "text",     False, False, True),   # clinical outcome
+    # When the latest ADT message about this visit was sent (MSH-7). Each
+    # version in object_history keeps its own, so a transfer is timed by its
+    # message, not by when the engine happened to load it (the twin, step 5).
+    ("event_at",             "timestamp", False, False, False),
 ]
 
 # ── ADT field maps — the pack's knowledge of what HL7 positions MEAN ─────────
@@ -91,6 +95,7 @@ ADT_ENCOUNTER_FIELDS = {
     "PV1-10":   "discipline",
     "PV1-44":   "admitted_at",
     "PV1-45":   "discharged_at",
+    "MSH-7":    "event_at",
     "PV1-36":   "discharge_disposition",
 }
 

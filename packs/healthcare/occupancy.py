@@ -362,3 +362,93 @@ def backtest(events, *, ward: str, split_at: datetime, start: datetime,
         "trained_on_stays": forecast["trained_on"],
         "unclosed": unclosed,
     }
+
+
+# --- what-if: the same resampling, with a bed limit -------------------------
+
+def simulate(stays, *, ward: str, beds: int, train_start: datetime,
+             train_end: datetime, horizon_start: datetime, horizon_end: datetime,
+             arrival_factor: float = 1.0, los_factor: float = 1.0,
+             runs: int = 200, seed: int = 7) -> dict:
+    """What happens to a ward with `beds` beds if arrivals or stays change.
+
+    project() counts every arrival, because it forecasts demand. A capacity
+    question needs the limit: when every bed is taken, an arrival finds no bed
+    (it is boarded elsewhere, diverted or waits; the count is the same
+    question whichever). Arrivals and lengths of stay are resampled from the
+    training window exactly as project() does — nothing is fitted or invented —
+    and the levers scale them: arrival_factor 1.2 is 20 % more arrivals,
+    los_factor 0.9 is stays 10 % shorter.
+
+    The patients in the ward at horizon_start start the run: a stay that has
+    since closed keeps its real end; one still open is given a sampled length
+    of at least what it has already stayed.
+
+    Run baseline and scenario with the same seed, so the difference between
+    them is the lever, not the dice.
+    """
+    rng = random.Random(seed)
+    train = [s for s in stays if s.ward == ward
+             and train_start <= s.entered_at < train_end]
+    durations = [h * los_factor for h in (s.hours(train_end) for s in train) if h and h > 0]
+    if not durations or beds < 1:
+        return {"error": "no training history for this ward" if not durations
+                else "beds must be at least 1", "ward": ward}
+
+    weeks = max(1.0, (train_end - train_start).total_seconds() / (7 * 86400))
+    per_slot: dict = defaultdict(int)
+    for s in train:
+        per_slot[(s.entered_at.weekday(), s.entered_at.hour)] += 1
+    rate = {slot: arrival_factor * n / weeks for slot, n in per_slot.items()}
+
+    hours = int((horizon_end - horizon_start).total_seconds() // 3600)
+    in_ward = [s for s in stays if s.ward == ward and s.entered_at <= horizon_start
+               and (s.left_at is None or s.left_at > horizon_start)]
+
+    # Already more patients than the scenario's beds: the ward starts over
+    # capacity, and occupancy above 100 % says so until enough of them leave.
+    starts_over = max(0, len(in_ward) - beds)
+    occupancy_paths, refused_runs, full_hours_runs = [], [], []
+    for _ in range(runs):
+        releases = [0] * (hours + 2)               # beds freed at the start of hour h
+        occupied = 0
+        for s in in_ward:
+            if s.left_at is not None:
+                remaining = (s.left_at - horizon_start).total_seconds() / 3600
+            else:
+                stayed = (horizon_start - s.entered_at).total_seconds() / 3600
+                longer = [d for d in durations if d > stayed]
+                remaining = (rng.choice(longer) - stayed) if longer else 1.0
+            occupied += 1
+            releases[min(hours + 1, max(1, int(round(remaining))))] += 1
+        refused, full_hours, path = 0, 0, []
+        for h in range(hours):
+            occupied -= releases[h]
+            moment = horizon_start + timedelta(hours=h)
+            expected = rate.get((moment.weekday(), moment.hour), 0.0)
+            arrivals = int(expected) + (1 if rng.random() < (expected % 1) else 0)
+            for _ in range(arrivals):
+                if occupied >= beds:
+                    refused += 1
+                    continue
+                occupied += 1
+                stay = max(1, int(round(rng.choice(durations))))
+                releases[min(hours + 1, h + stay)] += 1
+            full_hours += occupied >= beds
+            path.append(100.0 * occupied / beds)   # percent, as occupancy_series
+        occupancy_paths.append(path)
+        refused_runs.append(refused)
+        full_hours_runs.append(full_hours)
+
+    per_hour_median = [sorted(p[h] for p in occupancy_paths)[runs // 2] for h in range(hours)]
+    return {
+        "ward": ward, "beds": beds, "hours": hours, "runs": runs,
+        "arrival_factor": arrival_factor, "los_factor": los_factor,
+        "trained_on": len(train),
+        "occupancy": percentiles(per_hour_median, (50, 90, 95)),
+        "hours_full": percentiles(full_hours_runs, (50, 90)),
+        "refused_arrivals": percentiles(refused_runs, (50, 90)),
+        "chance_of_any_refusal": sum(1 for r in refused_runs if r) / runs,
+        "starts_over_capacity_by": starts_over,
+        "median_occupancy_by_hour": per_hour_median,
+    }
