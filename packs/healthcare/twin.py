@@ -164,7 +164,11 @@ def whatif(body: dict = Body(...), claims=Depends(current_claims)):
         raise HTTPException(400, "a horizon of at most 90 days")
     scenario = body.get("scenario") or {}
     runs, seed = min(int(body.get("runs", 200)), 1000), int(body.get("seed", 7))
-    stays, _ = _stays(claims, horizon[0], occ.CENSOR)
+    # CARRY, not CENSOR: censoring closes every open stay at the window's end,
+    # which here is the moment the forecast starts, so the patients in the
+    # ward NOW would vanish and every run would begin from an empty ward.
+    # Left open, simulate() samples how much longer each of them stays.
+    stays, _ = _stays(claims, horizon[0], occ.CARRY)
     common = dict(ward=ward, train_start=train[0], train_end=train[1],
                   horizon_start=horizon[0], horizon_end=horizon[1], runs=runs, seed=seed)
     base = occ.simulate(stays, beds=beds, **common)
