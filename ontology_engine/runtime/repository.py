@@ -308,6 +308,62 @@ def get_object(conn, role, type_api, obj_id, actor=None):
         return row
 
 
+# ── history (step 4b) ────────────────────────────────────────────────────────
+def _history_view(role):
+    """Masked for the general role, cleared for app_pii; both row-scoped, and
+    neither app role can read object_history itself (db/fixtures.sql)."""
+    return "object_history_cleared" if role == "app_pii" else "object_history_redacted"
+
+
+def _version(row, readable):
+    """A stored version, projected to the columns this role may read: the
+    view already redacted what it may not, and projecting keeps the shape the
+    same as a current read (a masked column is absent, not '[redacted]')."""
+    return {"valid_from": row["valid_from"], "valid_to": row["valid_to"],
+            "record": {c: row["state"].get(c) for c in readable}}
+
+
+def get_object_as_of(conn, role, type_api, obj_id, as_of, actor=None):
+    """The object as the engine knew it at `as_of` (transaction time)."""
+    _require_role(role)
+    with conn.transaction():
+        cur = conn.cursor(row_factory=dict_row)
+        table = _object_table(cur, type_api)
+        readable = _readable_columns(cur, table, role)
+        _set_role(cur, role, actor)
+        cur.execute(
+            sql.SQL("SELECT state, valid_from, valid_to FROM {} "
+                    "WHERE table_name = %s AND object_id = %s AND valid_from <= %s "
+                    "AND (valid_to IS NULL OR valid_to > %s) "
+                    "ORDER BY valid_from DESC LIMIT 1").format(
+                sql.Identifier(_history_view(role))),
+            (table, str(obj_id), as_of, as_of))
+        row = cur.fetchone()
+        if not row:
+            raise NotFound(f"{type_api} {obj_id} did not exist at {as_of.isoformat()}")
+        return _version(row, readable)
+
+
+def object_history(conn, role, type_api, obj_id, actor=None, limit=None, offset=0):
+    """Every version of one object, newest first."""
+    _require_role(role)
+    with conn.transaction():
+        cur = conn.cursor(row_factory=dict_row)
+        table = _object_table(cur, type_api)
+        readable = _readable_columns(cur, table, role)
+        _set_role(cur, role, actor)
+        cur.execute(
+            sql.SQL("SELECT state, valid_from, valid_to FROM {} "
+                    "WHERE table_name = %s AND object_id = %s "
+                    "ORDER BY valid_from DESC, id DESC LIMIT %s OFFSET %s").format(
+                sql.Identifier(_history_view(role))),
+            (table, str(obj_id), _clamp_limit(limit), max(0, int(offset))))
+        rows = cur.fetchall()
+        if not rows:
+            raise NotFound(f"no history for {type_api} {obj_id}")
+        return [_version(r, readable) for r in rows]
+
+
 def _traversal(link, direction, obj_id):
     """Return (target_table, where_clause, param) for a link traversal.
     `direction` is 'forward' (URL type is from_type) or 'reverse'."""

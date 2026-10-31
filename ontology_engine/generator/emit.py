@@ -121,6 +121,19 @@ def change_statements(c: Change) -> list:
         cols = ", ".join(_ident(col) for col in c.detail["columns"])
         return [f"REVOKE SELECT ({cols}) ON {t} FROM {_ident(c.detail['role'])}"]
 
+    # --- history (generator/history.py) -------------------------------------
+    if c.kind == "capture_history":
+        name = c.table.replace("'", "''")
+        return [
+            f"CREATE TRIGGER object_history_capture AFTER INSERT OR UPDATE OR DELETE "
+            f"ON {t} FOR EACH ROW EXECUTE FUNCTION object_history_capture()",
+            # rows already there become their first version, valid from now
+            f"INSERT INTO object_history (table_name, object_id, valid_from, state) "
+            f"SELECT '{name}', x.id::text, now(), to_jsonb(x) FROM {t} x "
+            f"WHERE NOT EXISTS (SELECT 1 FROM object_history h WHERE h.table_name = '{name}' "
+            f"AND h.object_id = x.id::text AND h.valid_to IS NULL)",
+        ]
+
     raise ValueError(f"unknown change kind: {c.kind}")
 
 
