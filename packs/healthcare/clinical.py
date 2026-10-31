@@ -81,6 +81,38 @@ ALLERGY_PROPERTIES = [
     ("recorded_at",     "timestamp", False, False, False),
 ]
 
+# Imaging (step 6d). SurgiScan books the examination and keeps no images (the
+# hospital's archive does); what reaches the engine is the study, and each
+# report on it: the chest X-ray AI's second read, and a doctor's reading of
+# the same film. A report's findings are observations with ids
+# "<report source_ref>-<finding>", like a BP panel's components.
+IMAGING_STUDY_PROPERTIES = [
+    ("source_ref",       "text",      True,  True,  False),
+    ("accession_number", "text",      False, True,  False),
+    ("study_uid",        "text",      False, True,  False),   # DICOM StudyInstanceUID
+    ("modality",         "text",      False, True,  False),   # CR / DX / CT / ...
+    ("description",      "text",      False, False, True),    # body part, as booked
+    ("status",           "text",      False, True,  False),
+    ("started_at",       "timestamp", False, True,  False),
+    ("image_count",      "integer",   False, False, False),
+]
+
+DIAGNOSTIC_REPORT_PROPERTIES = [
+    ("source_ref",     "text",      True,  True,  False),
+    ("status",         "text",      False, True,  False),
+    ("category",       "text",      False, True,  False),   # RAD
+    ("code",           "text",      False, True,  False),   # chest-xray-ai / chest-xray-reading
+    ("code_display",   "text",      False, False, False),
+    ("method_version", "text",      False, True,  False),   # the AI model's version
+    ("analysis_ref",   "text",      False, True,  False),   # pairs an AI read with doctors' readings
+    ("outcome",        "text",      False, True,  True),    # scored / refused; normal / abnormal / non_diagnostic
+    ("conclusion",     "text",      False, False, True),
+    ("effective_at",   "timestamp", False, True,  False),
+]
+
+# (Above: an AI report and every doctor's reading of the same image carry the
+# same analysis_ref, so they pair even for an outside image with no study.)
+
 # A rule's suspicion about one patient (step 4c; rules/flags.py): "you may
 # have undiagnosed hypertension", for the clinical team to confirm or dismiss.
 # What the rule found and why is health information, so it is masked; which
@@ -107,6 +139,8 @@ TYPES = (
     ("observation", "observation", OBSERVATION_PROPERTIES),
     ("medication",  "medication",  MEDICATION_PROPERTIES),
     ("allergy",     "allergy",     ALLERGY_PROPERTIES),
+    ("imaging_study", "imaging_study", IMAGING_STUDY_PROPERTIES),
+    ("diagnostic_report", "diagnostic_report", DIAGNOSTIC_REPORT_PROPERTIES),
 )
 
 # (link api_name, from type, to type, fk on the "to" side)
@@ -120,6 +154,10 @@ LINKS = (
     ("visit_conditions",     "visit",   "condition",   "visit_id"),
     ("visit_observations",   "visit",   "observation", "visit_id"),
     ("visit_medications",    "visit",   "medication",  "visit_id"),
+    ("patient_imaging_studies", "patient", "imaging_study", "patient_id"),
+    ("patient_reports",      "patient", "diagnostic_report", "patient_id"),
+    ("study_reports",        "imaging_study", "diagnostic_report", "imaging_study_id"),
+    ("study_observations",   "imaging_study", "observation", "imaging_study_id"),
 )
 
 
@@ -205,7 +243,8 @@ FHIR_FEEDS = (
         "valueQuantity.unit": "unit",
         "interpretation.0.coding.0.code": "interpretation",
         "effectiveDateTime": "effective_at",
-    }, {**_by_patient("patient_observations"), **_by_visit("visit_observations")}),
+    }, {**_by_patient("patient_observations"), **_by_visit("visit_observations"),
+        "derivedFrom.0.id": {"link": "study_observations", "match": "source_ref", "optional": True}}),
     ("medications", "medication", {"resource_type": "MedicationStatement"}, {
         "id": "source_ref",
         "status": "status",
@@ -216,9 +255,36 @@ FHIR_FEEDS = (
         "effectiveDateTime": "effective_at",
     }, {**_by_patient("patient_medications"),
         **_by_visit("visit_medications", path="context.id")}),
+    ("imaging_studies", "imaging_study", {"resource_type": "ImagingStudy"}, {
+        "id": "source_ref",
+        "identifier@ACSN.value": "accession_number",
+        "identifier@urn:dicom:uid.value": "study_uid",           # urn:oid:1.2.840...
+        "modality.0.code": "modality",
+        "description": "description",
+        "status": "status",
+        "started": "started_at",
+        "numberOfInstances": "image_count",
+    }, _by_patient("patient_imaging_studies")),
+    ("diagnostic_reports", "diagnostic_report", {"resource_type": "DiagnosticReport"}, {
+        "id": "source_ref",
+        "status": "status",
+        "category.0.coding.0.code": "category",
+        "code.coding.0.code": "code",
+        "code.text": "code_display",
+        "code.coding.0.version": "method_version",
+        "identifier@imaging-ai-analysis.value": "analysis_ref",
+        "conclusionCode.0.coding.0.code": "outcome",
+        "conclusion": "conclusion",
+        "effectiveDateTime": "effective_at",
+    }, {**_by_patient("patient_reports"),
+        "imagingStudy.0.id": {"link": "study_reports", "match": "source_ref", "optional": True}}),
 )
 
-FHIR_FEED_ORDER = tuple(feed for feed, *_ in FHIR_FEEDS)
+# Patients and visits first (everything links to them), and imaging studies
+# before observations and reports, which link to the study.
+FHIR_FEED_ORDER = ("patients", "visits", "conditions", "allergies", "imaging_studies",
+                   "observations", "medications", "diagnostic_reports")
+assert set(FHIR_FEED_ORDER) == {feed for feed, *_ in FHIR_FEEDS}
 
 # Patients MERGE and MATCH: the same person may already be in the engine from
 # the hospital's ADT feed, keyed by its file number. A FHIR patient with the

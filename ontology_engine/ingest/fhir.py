@@ -14,7 +14,9 @@ can rely on, because FHIR list ORDER is not meaningful:
   * a Coding is also reachable by its system, `<path>.coding@<alias>.<field>`,
     where alias is the system URI's last segment (`loinc.org`, `atc`, `nappi`,
     `icd-10`) — a medication's ATC code is where it is whatever else is coded;
-  * an Identifier is also reachable by its type code, `identifier@NI.value`.
+  * an Identifier is also reachable by its type code, `identifier@NI.value`,
+    or, when it has no type, by its system's alias: a DICOM study UID is
+    `identifier@urn:dicom:uid.value`.
 
 config:
     path        a file, OR
@@ -75,6 +77,8 @@ def flatten(resource: dict) -> dict:
                     codings = ((child.get("type") or {}).get("coding") or [{}])
                     if codings[0].get("code"):
                         walk(child, f"{path}@{codings[0]['code']}")
+                    elif child.get("system"):
+                        walk(child, f"{path}@{_alias(child['system'])}")
         else:
             out[path] = value
 
