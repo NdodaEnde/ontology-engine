@@ -56,6 +56,7 @@ OBSERVATION_PROPERTIES = [
     ("display",        "text",      False, False, False),
     ("value_numeric",  "numeric",   False, False, True),
     ("value_text",     "text",      False, False, True),
+    ("value_code",     "text",      False, False, True),    # a coded answer, e.g. smoking status
     ("unit",           "text",      False, False, False),
     ("interpretation", "text",      False, False, True),    # H / L / HH / LL / A / N
     ("effective_at",   "timestamp", False, True,  False),
@@ -200,6 +201,7 @@ FHIR_FEEDS = (
         "code.text": "display",
         "valueQuantity.value": "value_numeric",
         "valueString": "value_text",
+        "valueCodeableConcept.coding.0.code": "value_code",
         "valueQuantity.unit": "unit",
         "interpretation.0.coding.0.code": "interpretation",
         "effectiveDateTime": "effective_at",
