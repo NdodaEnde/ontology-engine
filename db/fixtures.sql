@@ -528,6 +528,12 @@ ALTER TABLE source_mapping ADD COLUMN IF NOT EXISTS provides jsonb NOT NULL DEFA
 -- bounds the workflow's tempo. Master data is required and slow-changing, and a
 -- monthly item-master refresh must not report a weekly queue as monthly.
 ALTER TABLE source_mapping ADD COLUMN IF NOT EXISTS paces boolean NOT NULL DEFAULT true;
+-- Record matching (step 4): strong identifiers (e.g. sa_id) tried, in order,
+-- when a record arrives that THIS feed has never seen. Exactly one existing
+-- object with that value: the record attaches to it, so a patient sent by the
+-- hospital's ADT feed and by SurgiScan is one patient. Two or more: the record
+-- is rejected for review, never guessed. Empty: always insert (the default).
+ALTER TABLE source_mapping ADD COLUMN IF NOT EXISTS match_on jsonb NOT NULL DEFAULT '[]';
 DO $$ BEGIN
     ALTER TABLE source_mapping ADD CONSTRAINT source_mapping_latency_ck
         CHECK (latency_class IS NULL OR latency_class IN

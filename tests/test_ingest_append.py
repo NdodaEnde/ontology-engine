@@ -113,7 +113,7 @@ def test_coercion_and_rejects_still_guard_the_append_path(sensor_feed):
     write(["P1,not-a-time,41.5", "P1,2026-08-18T10:00:00,41.5"])
     result = sync(gen, "scada", "readings")
     assert result["counts"] == {"read": 2, "inserted": 1, "updated": 0,
-                                "unchanged": 0, "rejected": 1}
+                                "matched": 0, "unchanged": 0, "rejected": 1}
     (reject,) = run_report(gen, result["run_id"])["rejects"]
     assert "'T'" in reject["reason"]
 

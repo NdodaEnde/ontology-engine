@@ -79,16 +79,18 @@ def install_lab_feed(conn, api_name, config=None, *, field_overrides=None):
         cur.execute(
             """INSERT INTO source_mapping
                    (source_system_id, object_type_id, feed, natural_key, field_map,
-                    link_map, update_mode, reject_keep)
-               VALUES (%s,%s,%s,%s,%s,%s,%s,%s)
+                    link_map, update_mode, reject_keep, match_on)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)
                ON CONFLICT (source_system_id, feed) DO UPDATE SET
                    natural_key = EXCLUDED.natural_key,
                    field_map   = EXCLUDED.field_map,
                    link_map    = EXCLUDED.link_map,
                    update_mode = EXCLUDED.update_mode,
-                   reject_keep = EXCLUDED.reject_keep""",
+                   reject_keep = EXCLUDED.reject_keep,
+                   match_on    = EXCLUDED.match_on""",
             (source_id, ot, feed, json.dumps(natural_key), json.dumps(field_map),
-             json.dumps(links), mode, json.dumps(["MSH-10"])))
+             json.dumps(links), mode, json.dumps(["MSH-10"]),
+             json.dumps(["sa_id"] if feed == "patients" else [])))
 
     from ontology_engine.ingest import load_mapping, load_source
     source = load_source(conn, api_name)

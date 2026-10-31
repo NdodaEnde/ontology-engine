@@ -94,7 +94,7 @@ def test_rerun_converges_and_does_not_duplicate(gen, patients):
 
     first = sync(gen, "pas", "patients")
     assert first["counts"] == {"read": 2, "inserted": 2, "updated": 0,
-                               "unchanged": 0, "rejected": 0}
+                               "matched": 0, "unchanged": 0, "rejected": 0}
     assert len(_patients(gen)) == 2
 
     second = sync(gen, "pas", "patients")
@@ -125,7 +125,7 @@ def test_changed_source_value_updates_the_same_object(gen, patients):
     result = sync(gen, "pas", "patients")
 
     assert result["counts"] == {"read": 1, "inserted": 0, "updated": 1,
-                                "unchanged": 0, "rejected": 0}
+                                "matched": 0, "unchanged": 0, "rejected": 0}
     rows = _patients(gen)
     assert len(rows) == 1
     assert rows[0]["id"] == original_id              # same object, not a new one
@@ -171,7 +171,7 @@ def test_one_bad_record_does_not_abort_the_run(gen, patients):
     result = sync(gen, "pas", "patients")
     assert result["status"] == "succeeded"
     assert result["counts"] == {"read": 4, "inserted": 2, "updated": 0,
-                                "unchanged": 0, "rejected": 2}
+                                "matched": 0, "unchanged": 0, "rejected": 2}
 
 
 # ── rejects that protect the natural key ─────────────────────────────────────
@@ -234,7 +234,7 @@ def test_dry_run_reports_without_writing(gen, patients):
 
     assert result["dry_run"] is True
     assert result["counts"] == {"read": 3, "inserted": 2, "updated": 0,
-                                "unchanged": 0, "rejected": 1}
+                                "matched": 0, "unchanged": 0, "rejected": 1}
     assert _patients(gen) == []                        # nothing touched
     assert gen.execute("SELECT count(*) AS n FROM ingest_record").fetchone()["n"] == 0
     # but the problems ARE reported — that is the whole point of the dry run

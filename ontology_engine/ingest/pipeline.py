@@ -36,7 +36,7 @@ from .mapping import (
     natural_key_of, redact_reject, resolve_links,
 )
 
-COUNT_KEYS = ("read", "inserted", "updated", "unchanged", "rejected")
+COUNT_KEYS = ("read", "inserted", "updated", "matched", "unchanged", "rejected")
 
 
 def _hash(mapped: dict) -> str:
@@ -116,9 +116,33 @@ def _existing(cur, source, feed, natural_key):
     return cur.fetchone()
 
 
+def _match(cur, mapping, mapped):
+    """The one existing object this record is, by a strong identifier, or None.
+
+    Tried only for a record this feed has never seen (the ledger already knows
+    the rest). Exactly one hit attaches; two or more is a duplicate someone
+    must resolve, and guessing would put one person's results in another's
+    record — so it is a reject, with the identifier NAMED and its value not."""
+    for prop in mapping.match_on:
+        value = mapped.get(prop)
+        if value is None:
+            continue
+        rows = cur.execute(
+            sql.SQL("SELECT id FROM {} WHERE {} = %s LIMIT 2").format(
+                sql.Identifier(mapping.backing_table), sql.Identifier(prop)),
+            (value,)).fetchall()
+        if len(rows) == 1:
+            return rows[0]["id"]
+        if len(rows) > 1:
+            raise RecordRejected(
+                f"matches more than one existing {mapping.object_type} on {prop}: "
+                "resolve the duplicate records first")
+    return None
+
+
 def _upsert(cur, source, mapping, mapped, natural_key, digest, dry_run,
             authoritative=frozenset()):
-    """Return one of: inserted | updated | unchanged."""
+    """Return one of: inserted | updated | matched | unchanged."""
     prior = _existing(cur, source.api_name, mapping.feed, natural_key)
 
     if prior and prior["source_hash"] == digest:
@@ -127,7 +151,9 @@ def _upsert(cur, source, mapping, mapped, natural_key, digest, dry_run,
         return "unchanged"
 
     if dry_run:
-        return "updated" if prior else "inserted"
+        if prior:
+            return "updated"
+        return "matched" if _match(cur, mapping, mapped) is not None else "inserted"
 
     if prior:
         # The provenance row can outlive its object if someone deleted the row
@@ -140,7 +166,17 @@ def _upsert(cur, source, mapping, mapped, natural_key, digest, dry_run,
                 (digest, prior["id"]))
             return "updated"
 
-    target_id = _insert_object(cur, mapping.backing_table, mapped)
+    outcome = "inserted"
+    target_id = None if prior else _match(cur, mapping, mapped)
+    if target_id is not None:
+        # Another source already holds this object: attach, and update it the
+        # way this feed updates (a patient feed merges, so one source cannot
+        # blank what another supplied).
+        _update_object(cur, mapping.backing_table, target_id, mapped,
+                       mapping.update_mode, force=authoritative)
+        outcome = "matched"
+    else:
+        target_id = _insert_object(cur, mapping.backing_table, mapped)
     cur.execute(
         """INSERT INTO ingest_record
                (source_system, feed, natural_key, target_table, target_id, source_hash)
@@ -151,7 +187,7 @@ def _upsert(cur, source, mapping, mapped, natural_key, digest, dry_run,
                    last_seen = now()""",
         (source.api_name, mapping.feed, natural_key,
          mapping.backing_table, str(target_id), digest))
-    return "inserted"
+    return outcome
 
 
 def _append(cur, source, mapping, mapped, natural_key, dry_run):

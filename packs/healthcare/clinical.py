@@ -131,7 +131,10 @@ FHIR_FEEDS = (
     # required link is rejected rather than orphaned.
     ("patients", "patient", {"resource_type": "Patient"}, {
         "id": "source_ref",
-        "identifier@MR.value": "file_number",
+        # Not file_number: that is the hospital's number, which its ADT and lab
+        # feeds link by. Written over by a practice's own number on a matched
+        # patient, the hospital's next result would no longer find its patient.
+        "identifier@MR.value": "practice_file_number",
         "identifier@NI.value": "sa_id",
         "name.0.family": "surname",
         "name.0.given.0": "given_name",
@@ -192,15 +195,24 @@ FHIR_FEEDS = (
 
 FHIR_FEED_ORDER = tuple(feed for feed, *_ in FHIR_FEEDS)
 
+# Patients MERGE and MATCH: the same person may already be in the engine from
+# the hospital's ADT feed, keyed by its file number. A FHIR patient with the
+# same national ID attaches to that record (step 4), and merge means an empty
+# field here never blanks what the hospital supplied. Only the national ID is
+# matched on: file numbers are per system, and SurgiScan's F001 and a
+# hospital's F001 can be two different people.
+FEED_UPDATE_MODE = {"patients": "merge"}
+FEED_MATCH_ON = {"patients": ["sa_id"]}
+
 
 def install_fhir_source(conn, api_name, config=None):
     """Declare a FHIR source (SurgiScan, or any system that exports FHIR R4).
 
     The pack supplies what each path means; the deployment supplies where the
     resources come from (`config`: path or directory, as the fhir adapter
-    reads them). update_mode 'replace': a FHIR resource is a full snapshot of
-    the record (SurgiScan exports it as a PUT), so an absent field means the
-    field is now empty, not "unchanged".
+    reads them). update_mode 'replace' for clinical records: a FHIR resource is
+    a full snapshot (SurgiScan exports it as a PUT), so an absent field means
+    the field is now empty. Patients are the exception: see FEED_UPDATE_MODE.
     """
     config = dict(config or {})
     config["feeds"] = {feed: feed_cfg for feed, _, feed_cfg, _, _ in FHIR_FEEDS}
@@ -217,15 +229,17 @@ def install_fhir_source(conn, api_name, config=None):
         cur.execute(
             """INSERT INTO source_mapping
                    (source_system_id, object_type_id, feed, natural_key, field_map,
-                    link_map, update_mode)
-               VALUES (%s,%s,%s,%s,%s,%s,'replace')
+                    link_map, update_mode, match_on)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s)
                ON CONFLICT (source_system_id, feed) DO UPDATE SET
                    natural_key = EXCLUDED.natural_key,
                    field_map   = EXCLUDED.field_map,
                    link_map    = EXCLUDED.link_map,
-                   update_mode = EXCLUDED.update_mode""",
+                   update_mode = EXCLUDED.update_mode,
+                   match_on    = EXCLUDED.match_on""",
             (source_id, ot, feed, json.dumps(["source_ref"]), json.dumps(fields),
-             json.dumps(links)))
+             json.dumps(links), FEED_UPDATE_MODE.get(feed, "replace"),
+             json.dumps(FEED_MATCH_ON.get(feed, []))))
 
     from ontology_engine.ingest import load_mapping, load_source
     source = load_source(conn, api_name)

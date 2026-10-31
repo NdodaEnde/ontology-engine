@@ -185,7 +185,7 @@ def test_hl7_flows_through_the_unchanged_pipeline(gen, hl7_feed):
     result = sync(gen, "pas_hl7", "adt")
 
     assert result["counts"] == {"read": 2, "inserted": 2, "updated": 0,
-                                "unchanged": 0, "rejected": 0}
+                                "matched": 0, "unchanged": 0, "rejected": 0}
     rows = gen.execute("SELECT * FROM patient ORDER BY file_number").fetchall()
     assert [r["file_number"] for r in rows] == ["F001", "F002"]
     assert rows[0]["surname"] == "DLAMINI" and rows[0]["first_name"] == "JANE"

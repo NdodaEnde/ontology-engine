@@ -54,7 +54,7 @@ def _results(conn):
 def test_each_result_lands_with_its_own_order_and_patient(hospital):
     runs = push(hospital, "his", ORU)
     assert runs["lab_results"]["counts"] == {"read": 3, "inserted": 3, "updated": 0,
-                                             "unchanged": 0, "rejected": 0}
+                                             "matched": 0, "unchanged": 0, "rejected": 0}
     res = _results(hospital)
     assert set(res) == {("ORD-1", "4548-4"), ("ORD-2", "1988-5"), ("ORD-2", "6690-2")}
     hba1c = res[("ORD-1", "4548-4")]
