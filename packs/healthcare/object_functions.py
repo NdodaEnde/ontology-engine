@@ -8,7 +8,7 @@ import datetime as dt
 from ontology_engine.object_functions import declare_function, register_object_function
 from ontology_engine.runtime.repository import NotFound
 
-from . import twin
+from . import patient_risk, twin
 from .rules import case_finding as cf
 from .rules.flags import _finding
 from .rules.loader import load_facts, rule_now
@@ -46,6 +46,15 @@ def declare(cur):
         params_schema={"type": "object", "additionalProperties": False},
         description=("What the hypertension and diabetes case-finding rules find for this "
                      "patient now, with the evidence. Not stored; open flags are clinical_flag"),
+        requires_pii=True)
+    declare_function(
+        cur, "patient_cvd_risk", function_ref="patient_cvd_risk", applies_to_type="patient",
+        params_schema=patient_risk.PARAMS,
+        description=("This patient's WHO 2019 10-year risk of heart attack or stroke, with every "
+                     "input, its date and source; optionally what it would be with BP, smoking, "
+                     "BMI or cholesterol changed (what_if), and how it moved over earlier "
+                     "readings (history). Lists missing inputs instead of guessing; does not "
+                     "apply to established cardiovascular disease or ages outside 40-74"),
         requires_pii=True)
 
 
@@ -88,3 +97,10 @@ def case_findings(call, patient_id, params):
     return {"findings": [_finding(f) for f in cf.evaluate(facts, rule_now(now))],
             "evaluated_at": now.isoformat(),
             "note": "risk scoring (FINDRISC) is not run in the engine yet"}
+
+
+@register_object_function("patient_cvd_risk")
+def patient_cvd_risk(call, patient_id, params):
+    return patient_risk.assess(call.conn, patient_id, now=dt.datetime.now(dt.timezone.utc),
+                               region=params.get("region"), what_if=params.get("what_if"),
+                               history=params.get("history", False))
