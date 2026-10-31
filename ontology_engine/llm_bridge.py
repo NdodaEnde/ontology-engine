@@ -18,7 +18,12 @@ This is the AIP equivalent and the POPIA story, fused: the model can do nothing 
 human in its role could not, and everything it touches is logged.
 
 The Anthropic client is injectable (default: the SDK's Anthropic() client, model
-claude-opus-4-8) so the routing/gate/audit can be exercised offline with a stub.
+claude-opus-5-5) so the routing/gate/audit can be exercised offline with a stub.
+
+Requests opt into server-side refusal fallbacks ("default": Anthropic picks the
+substitute model by refusal category). A refusal that survives the fallback
+ends the run and is reported, never mistaken for an answer; a turn cut off by
+max_tokens never has its (possibly truncated) tool calls executed.
 """
 
 import json
@@ -30,7 +35,19 @@ from .registry import load_action_type
 from .runtime import repository
 
 QUERY_TOOL = "query_objects"
-DEFAULT_MODEL = "claude-opus-4-8"
+DEFAULT_MODEL = "claude-opus-5-5"
+DEFAULT_EFFORT = "medium"
+MAX_TOKENS = 16000
+FALLBACK_BETA = "server-side-fallback-2026-07-01"     # pairs with fallbacks="default"
+
+DEFAULT_SYSTEM = (
+    "You work inside a hospital's ontology on behalf of the signed-in person. Every "
+    "tool runs with that person's role and row scope: if something is not visible to "
+    "you, say so rather than guessing that it does not exist. Read-only tools "
+    "(query_objects and the functions on objects) change nothing. An action that "
+    "requires human approval becomes a proposal; say that it is waiting for "
+    "approval, never that it is done. Personal information is masked unless the "
+    "role is cleared for it; do not try to recover it.")
 
 
 # --- tool exposure -----------------------------------------------------------
@@ -130,33 +147,48 @@ def default_client():
 
 
 # --- agentic loop ------------------------------------------------------------
+def _served_by_fallback(response):
+    usage = getattr(response, "usage", None)
+    return any(getattr(i, "type", None) == "fallback_message"
+               for i in (getattr(usage, "iterations", None) or []))
+
+
 def run_agent(conn, role, actor, user_message, *, scope_user=None,
-              client=None, model=DEFAULT_MODEL,
-              system=None, max_steps=8):
+              client=None, model=DEFAULT_MODEL, effort=DEFAULT_EFFORT,
+              system=DEFAULT_SYSTEM, max_steps=8):
     """Drive a manual agentic loop. `client` is injectable (tests pass a stub);
-    defaults to the Anthropic SDK. Returns the dispatched-call transcript plus the
-    final response. The model proposes; nothing it touches escapes the gate/audit."""
+    defaults to the Anthropic SDK. Returns the dispatched-call transcript, the
+    final response and how the run ended. The model proposes; nothing it
+    touches escapes the gate/audit."""
     client = client or default_client()
     tools = tools_for(conn)
     messages = [{"role": "user", "content": user_message}]
     transcript = []
     response = None
+    outcome = "max_steps"
 
     for _ in range(max_steps):
-        kwargs = dict(model=model, max_tokens=4096, tools=tools, messages=messages,
-                      thinking={"type": "adaptive"})
+        kwargs = dict(model=model, max_tokens=MAX_TOKENS, tools=tools, messages=messages,
+                      thinking={"type": "adaptive"}, output_config={"effort": effort},
+                      betas=[FALLBACK_BETA], fallbacks="default",
+                      cache_control={"type": "ephemeral"})   # tools + history: a stable prefix
         if system is not None:
             kwargs["system"] = system
-        response = client.messages.create(**kwargs)
+        response = client.beta.messages.create(**kwargs)
         messages.append({"role": "assistant", "content": response.content})
 
-        if response.stop_reason in ("end_turn", None):
+        if response.stop_reason == "refusal":
+            outcome = "refused"
+            break
+        if response.stop_reason == "max_tokens":
+            outcome = "truncated"                     # never run a half-written tool call
             break
         if response.stop_reason == "pause_turn":
             continue
 
         tool_uses = [b for b in response.content if getattr(b, "type", None) == "tool_use"]
-        if not tool_uses:
+        if response.stop_reason != "tool_use" or not tool_uses:
+            outcome = "answered"
             break
 
         results = []
@@ -173,4 +205,9 @@ def run_agent(conn, role, actor, user_message, *, scope_user=None,
                 transcript.append({"tool": tu.name, "input": tu.input, "error": str(e)})
         messages.append({"role": "user", "content": results})
 
-    return {"messages": messages, "transcript": transcript, "final": response}
+    details = getattr(response, "stop_details", None) if outcome == "refused" else None
+    return {"messages": messages, "transcript": transcript, "final": response,
+            "outcome": outcome,
+            "refusal_category": getattr(details, "category", None),
+            "model": getattr(response, "model", None),
+            "served_by_fallback": _served_by_fallback(response)}

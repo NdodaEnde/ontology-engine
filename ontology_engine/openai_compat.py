@@ -1,7 +1,7 @@
 """OpenAI-compatible model client — the on-edge adapter behind the LLM bridge.
 
 The bridge (llm_bridge.run_agent) speaks the Anthropic Messages shape: it calls
-`client.messages.create(model=, tools=, messages=, system=)` and reads back
+`client.beta.messages.create(model=, tools=, messages=, system=)` and reads back
 `.content` blocks (`text` / `tool_use`) and `.stop_reason`. That client is
 injectable, and the whole point of the injection point is that the model is a
 deployment setting, not an architectural one.
@@ -23,15 +23,18 @@ What is mapped, in both directions:
   response   choice.message.content              -> a text block
              choice.message.tool_calls           -> tool_use blocks (arguments parsed)
              finish_reason tool_calls            -> stop_reason "tool_use"
+             finish_reason length                -> stop_reason "max_tokens"
              anything else                        -> stop_reason "end_turn"
 
-`thinking=` and other Anthropic-only kwargs are dropped: local servers reject
+`thinking=`, `output_config=`, `fallbacks=`, `betas=`, `cache_control=` and other
+Anthropic-only kwargs are dropped: local servers reject
 unknown fields. Transport is httpx, injectable so the mapping is testable with no
 server and no network.
 """
 
 import json
 import uuid
+from types import SimpleNamespace
 
 import httpx
 
@@ -131,6 +134,8 @@ def from_openai_response(payload):
                             id=tc.get("id") or f"call_{uuid.uuid4().hex[:12]}",
                             name=fn.get("name"), input=parsed))
     finish = choice.get("finish_reason")
+    if finish == "length":                 # cut off: the bridge must not run its tool calls
+        return Response(blocks, "max_tokens", raw=payload)
     stop = "tool_use" if (finish == "tool_calls" or
                           (finish is None and any(b.type == "tool_use" for b in blocks))) \
         else "end_turn"
@@ -170,6 +175,7 @@ class OpenAICompatClient:
         self._http = httpx.Client(base_url=base_url, headers=headers,
                                   timeout=timeout, transport=transport)
         self.messages = _Messages(self)
+        self.beta = SimpleNamespace(messages=self.messages)   # the bridge calls client.beta.messages
 
     def close(self):
         self._http.close()
