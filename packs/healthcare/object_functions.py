@@ -8,7 +8,7 @@ import datetime as dt
 from ontology_engine.object_functions import declare_function, register_object_function
 from ontology_engine.runtime.repository import NotFound
 
-from . import patient_risk, twin
+from . import imaging, patient_risk, twin
 from .rules import case_finding as cf
 from .rules.flags import _finding
 from .rules.loader import load_facts, rule_now
@@ -55,6 +55,14 @@ def declare(cur):
                      "BMI or cholesterol changed (what_if), and how it moved over earlier "
                      "readings (history). Lists missing inputs instead of guessing; does not "
                      "apply to established cardiovascular disease or ages outside 40-74"),
+        requires_pii=True)
+    declare_function(
+        cur, "patient_imaging", function_ref="patient_imaging", applies_to_type="patient",
+        params_schema={"type": "object", "additionalProperties": False},
+        description=("This patient's imaging studies, the chest X-ray AI's second read of each "
+                     "image (findings at moderate or high level, model version, or why it "
+                     "refused) and doctors' readings, with where the AI and the doctor agree "
+                     "and differ. The doctor's reading is the diagnosis"),
         requires_pii=True)
 
 
@@ -104,3 +112,8 @@ def patient_cvd_risk(call, patient_id, params):
     return patient_risk.assess(call.conn, patient_id, now=dt.datetime.now(dt.timezone.utc),
                                region=params.get("region"), what_if=params.get("what_if"),
                                history=params.get("history", False))
+
+
+@register_object_function("patient_imaging")
+def patient_imaging(call, patient_id, params):
+    return imaging.patient_imaging(call.conn, patient_id)
