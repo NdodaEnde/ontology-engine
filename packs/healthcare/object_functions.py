@@ -1,0 +1,90 @@
+"""The healthcare pack's functions on objects (ontology_engine/object_functions.py):
+read-only questions a clinician, a manager, the console or an LLM can ask of
+one ward or one patient, answered as the caller.
+"""
+
+import datetime as dt
+
+from ontology_engine.object_functions import declare_function, register_object_function
+from ontology_engine.runtime.repository import NotFound
+
+from . import twin
+from .rules import case_finding as cf
+from .rules.flags import _finding
+from .rules.loader import load_facts, rule_now
+
+WHATIF_PARAMS = {
+    "type": "object",
+    "required": ["beds"],
+    "properties": {
+        "beds": {"type": "integer", "minimum": 1, "maximum": 500,
+                 "description": "beds the ward has today"},
+        "scenario": {"type": "object", "additionalProperties": False, "properties": {
+            "beds": {"type": "integer", "minimum": 1, "maximum": 500},
+            "arrival_factor": {"type": "number", "minimum": 0.1, "maximum": 5},
+            "los_factor": {"type": "number", "minimum": 0.1, "maximum": 5}}},
+        "horizon_days": {"type": "integer", "minimum": 1, "maximum": 90},
+        "train_days": {"type": "integer", "minimum": 14, "maximum": 730},
+    },
+    "additionalProperties": False,
+}
+
+
+def declare(cur):
+    declare_function(
+        cur, "ward_census_now", function_ref="ward_census_now", applies_to_type="ward",
+        params_schema={"type": "object", "additionalProperties": False},
+        description="How many patients are in this ward now, by admission type")
+    declare_function(
+        cur, "ward_whatif", function_ref="ward_whatif", applies_to_type="ward",
+        params_schema=WHATIF_PARAMS,
+        description=("Play this ward forward from its own history and compare today's beds "
+                     "with a scenario (more beds, more arrivals, shorter stays): occupancy, "
+                     "hours full, arrivals finding no bed. Statistical; names no patient"))
+    declare_function(
+        cur, "case_findings", function_ref="case_findings", applies_to_type="patient",
+        params_schema={"type": "object", "additionalProperties": False},
+        description=("What the hypertension and diabetes case-finding rules find for this "
+                     "patient now, with the evidence. Not stored; open flags are clinical_flag"),
+        requires_pii=True)
+
+
+def _ward_code(call, ward_id):
+    row = call.conn.execute("SELECT ward_code FROM ward WHERE id::text = %s", (str(ward_id),)).fetchone()
+    if row is None:
+        raise NotFound(f"ward {ward_id} not found")
+    return row[0] if not isinstance(row, dict) else row["ward_code"]
+
+
+@register_object_function("ward_census_now")
+def ward_census_now(call, ward_id, params):
+    rows = call.conn.execute(
+        "SELECT coalesce(admission_type, 'unknown') AS t, count(*) AS n FROM encounter "
+        "WHERE ward_id::text = %s AND admitted_at IS NOT NULL AND discharged_at IS NULL "
+        "GROUP BY 1 ORDER BY 1", (str(ward_id),)).fetchall()
+    by_type = {(r[0] if not isinstance(r, dict) else r["t"]): (r[1] if not isinstance(r, dict) else r["n"])
+               for r in rows}
+    return {"ward": _ward_code(call, ward_id), "patients": sum(by_type.values()),
+            "by_admission_type": by_type}
+
+
+@register_object_function("ward_whatif")
+def ward_whatif(call, ward_id, params):
+    now = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None, microsecond=0)
+    train = (now - dt.timedelta(days=params.get("train_days", 180)), now)
+    horizon = (now, now + dt.timedelta(days=params.get("horizon_days", 14)))
+    events = twin.events_from_engine(call.conn, call.role, call.actor)
+    result = twin.compare(events, ward=_ward_code(call, ward_id), beds=params["beds"],
+                          scenario=params.get("scenario") or {}, train=train, horizon=horizon)
+    for side in result.values():
+        side.pop("median_occupancy_by_hour", None)     # a model or a client wants the summary
+    return result
+
+
+@register_object_function("case_findings")
+def case_findings(call, patient_id, params):
+    now = dt.datetime.now(dt.timezone.utc)
+    facts = load_facts(call.conn, patient_id, now)
+    return {"findings": [_finding(f) for f in cf.evaluate(facts, rule_now(now))],
+            "evaluated_at": now.isoformat(),
+            "note": "risk scoring (FINDRISC) is not run in the engine yet"}

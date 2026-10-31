@@ -731,3 +731,17 @@ CREATE TABLE IF NOT EXISTS evaluation_cursor (
     name         text PRIMARY KEY,
     last_run_at  timestamptz NOT NULL
 );
+
+-- ──────────────────────────────────────────────────────────────────────────
+-- FUNCTIONS ON OBJECTS (step 6; ontology_engine/object_functions.py):
+-- declared, read-only computations, listed like action types so the console,
+-- an LLM and an API client find them the same way. The implementation is
+-- registered in Python by function_ref, as a domain function is for actions.
+CREATE TABLE IF NOT EXISTS function_type (
+    api_name         text PRIMARY KEY,
+    applies_to_type  text,                 -- object_type api_name, or NULL
+    params_schema    jsonb NOT NULL DEFAULT '{"type": "object"}',
+    function_ref     text NOT NULL,
+    description      text NOT NULL,
+    requires_pii     boolean NOT NULL DEFAULT false
+);

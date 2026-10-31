@@ -162,22 +162,31 @@ def whatif(body: dict = Body(...), claims=Depends(current_claims)):
         raise HTTPException(400, f"{e.args[0]} is required")
     if (horizon[1] - horizon[0]) > dt.timedelta(days=90):
         raise HTTPException(400, "a horizon of at most 90 days")
-    scenario = body.get("scenario") or {}
-    runs, seed = min(int(body.get("runs", 200)), 1000), int(body.get("seed", 7))
+    with db.connection() as conn:
+        events = events_from_engine(conn, claims.db_role, claims.username)
+    result = compare(events, ward=ward, beds=beds, scenario=body.get("scenario") or {},
+                     train=train, horizon=horizon,
+                     runs=min(int(body.get("runs", 200)), 1000), seed=int(body.get("seed", 7)))
+    if "error" in result["baseline"]:
+        raise HTTPException(422, result["baseline"]["error"])
+    return {"data": result}
+
+
+def compare(events, *, ward, beds, scenario, train, horizon, runs=200, seed=7):
+    """Baseline against scenario, as the route and the ward_whatif function
+    both give it."""
     # CARRY, not CENSOR: censoring closes every open stay at the window's end,
     # which here is the moment the forecast starts, so the patients in the
     # ward NOW would vanish and every run would begin from an empty ward.
     # Left open, simulate() samples how much longer each of them stays.
-    stays, _ = _stays(claims, horizon[0], occ.CARRY)
+    stays, _ = occ.stays_from_events(events, policy=occ.CARRY, window_end=horizon[0])
     common = dict(ward=ward, train_start=train[0], train_end=train[1],
                   horizon_start=horizon[0], horizon_end=horizon[1], runs=runs, seed=seed)
     base = occ.simulate(stays, beds=beds, **common)
     alt = occ.simulate(stays, beds=int(scenario.get("beds", beds)),
                        arrival_factor=float(scenario.get("arrival_factor", 1.0)),
                        los_factor=float(scenario.get("los_factor", 1.0)), **common)
-    if "error" in base:
-        raise HTTPException(422, base["error"])
-    return {"data": {"baseline": base, "scenario": alt}}
+    return {"baseline": base, "scenario": alt}
 
 
 @router.post("/theatre-plan")

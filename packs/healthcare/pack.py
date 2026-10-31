@@ -214,6 +214,10 @@ def load(conn):
     from . import clinical
     clinical.declare(cur, _upsert_object_type, _upsert_property)
 
+    # ── functions on objects (object_functions.py) ──────────────────────────
+    from . import object_functions
+    object_functions.declare(cur)
+
     # ── operating theatres (the Clinix CIO demo extension) ──────────────────
     from . import theatre
     theatre.declare(cur, _upsert_object_type, _upsert_property, patient_id)

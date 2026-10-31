@@ -55,7 +55,7 @@ def test_the_occupancy_route_reports_the_ward(hospital, bearer):
 def test_whatif_compares_baseline_and_scenario(bearer, monkeypatch):
     events, _ = generate()
     stays = occ.stays_from_events(events)[0]
-    monkeypatch.setattr(twin, "_stays", lambda *a, **k: (stays, None))
+    monkeypatch.setattr(twin, "events_from_engine", lambda *a, **k: events)
     r = client.post("/twin/whatif", json={
         "ward": "MED1", "beds": 4, "train_start": "2025-01-06", "train_end": "2025-09-01",
         "horizon_start": "2025-09-01", "horizon_end": "2025-09-29", "runs": 60,
@@ -112,7 +112,7 @@ def test_the_console_lists_pack_pages_behind_sign_in(bearer):
 def test_whatif_returns_the_hourly_series_the_chart_draws(bearer, monkeypatch):
     events, _ = generate()
     stays = occ.stays_from_events(events)[0]
-    monkeypatch.setattr(twin, "_stays", lambda *a, **k: (stays, None))
+    monkeypatch.setattr(twin, "events_from_engine", lambda *a, **k: events)
     r = client.post("/twin/whatif", json={
         "ward": "MED1", "beds": 6, "train_start": "2025-01-06", "train_end": "2025-09-01",
         "horizon_start": "2025-09-01", "horizon_end": "2025-09-08", "runs": 20}, headers=bearer("alice"))
