@@ -101,6 +101,12 @@ ALTER TABLE app_user ADD COLUMN IF NOT EXISTS token_version integer NOT NULL DEF
 -- atomically, which is what makes the link single-use.
 ALTER TABLE app_user ADD COLUMN IF NOT EXISTS reset_nonce text;
 ALTER TABLE app_user ADD COLUMN IF NOT EXISTS reset_expires_at timestamptz;
+-- Sign in with SurgiScan (ontology_engine/sso.py): the Supabase user id an
+-- admin linked to this engine user. Identity only — authority stays in
+-- user_role. One SurgiScan account maps to at most one engine user.
+ALTER TABLE app_user ADD COLUMN IF NOT EXISTS surgiscan_subject text;
+CREATE UNIQUE INDEX IF NOT EXISTS app_user_surgiscan_subject_uq
+    ON app_user (surgiscan_subject) WHERE surgiscan_subject IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS user_role (
     username text NOT NULL REFERENCES app_user(username) ON DELETE CASCADE,
@@ -352,7 +358,7 @@ GRANT USAGE ON SCHEMA public TO app_read, app_pii;
 --     so the view and the column masking cannot disagree;
 --   * app_read may SELECT only the view — SELECT on the base table is refused
 --     by Postgres, not by convention;
---   * app_pii reads the base table.
+--   * app_pii reads the *_cleared views: unredacted, but row-scoped.
 -- Values are replaced and KEYS ARE KEPT: "this field changed and you may not
 -- see it" is a usable audit trail; a dropped key reads as "never touched",
 -- which would make the redaction itself misleading.
@@ -371,40 +377,6 @@ RETURNS jsonb LANGUAGE sql STABLE AS $$
     END
 $$;
 
-CREATE OR REPLACE VIEW audit_log_redacted AS
-SELECT a.id, a.invocation_id, a.action_api_name, a.actor,
-       a.target_type, a.target_id,
-       governance_redact(a.before_state, tp.pii_keys) AS before_state,
-       governance_redact(a.after_state,  tp.pii_keys) AS after_state,
-       governance_redact(a.params,       ap.pii_keys) AS params,
-       a.created_at
-  FROM audit_log a
-  LEFT JOIN LATERAL (
-      SELECT array_agg(pr.api_name) AS pii_keys
-        FROM property pr JOIN object_type o ON o.id = pr.object_type_id
-       WHERE o.api_name = a.target_type AND pr.pii_flag) tp ON true
-  LEFT JOIN LATERAL (
-      SELECT array_agg(x) AS pii_keys
-        FROM action_type t, jsonb_array_elements_text(t.pii_params) AS x
-       WHERE t.api_name = a.action_api_name) ap ON true;
-
-CREATE OR REPLACE VIEW proposal_redacted AS
-SELECT p.id, p.action_api_name, p.target_type, p.target_id,
-       governance_redact(p.proposed_params, ap.pii_keys) AS proposed_params,
-       p.status, p.proposed_by, p.proposed_at,
-       p.decided_by, p.decided_at, p.decision_note, p.resulting_invocation_id
-  FROM proposal p
-  LEFT JOIN LATERAL (
-      SELECT array_agg(x) AS pii_keys
-        FROM action_type t, jsonb_array_elements_text(t.pii_params) AS x
-       WHERE t.api_name = p.action_api_name) ap ON true;
-
--- Fail closed. app_read has never been granted the base tables; the REVOKE is
--- here so a later well-meant broad GRANT cannot silently reopen them without
--- this line being deleted first.
-REVOKE ALL ON audit_log, proposal FROM app_read;
-GRANT SELECT ON audit_log_redacted, proposal_redacted TO app_read, app_pii;
-GRANT SELECT ON audit_log, proposal TO app_pii;
 
 -- ── Declarative views ────────────────────────────────────────────────────────
 -- Screens as registry rows, exactly as tables are: a pack (or a deployment, or
@@ -576,3 +548,84 @@ CREATE TABLE IF NOT EXISTS alert_class (
     description  text
 );
 CREATE INDEX IF NOT EXISTS alert_class_workflow_idx ON alert_class (workflow);
+
+-- ──────────────────────────────────────────────────────────────────────────
+-- ROW SCOPE ON THE GOVERNANCE TRAIL (found 2026-10-31). These views once
+-- masked columns but not rows: a user scoped to ward W1 could read the audit
+-- trail and proposals of a W2 case — and app_pii, reading the base tables,
+-- saw its diagnosis in full. A governance row about an object of a SCOPED
+-- type is now visible only where the object itself is visible to the caller.
+--
+-- governance_row_visible runs as the caller (SECURITY INVOKER): a view does
+-- not change current_user, so the EXISTS below meets the backing table's own
+-- policy, row_scope_grant and app.actor exactly as an object read does —
+-- one rule, enforced in one place. An object that no longer exists is
+-- invisible, so the trail of a DELETED scoped object fails closed for app
+-- roles; a subject-access request requires the '*' grant regardless.
+CREATE OR REPLACE FUNCTION governance_row_visible(p_table text, p_id text)
+RETURNS boolean LANGUAGE plpgsql STABLE
+SET search_path = public, pg_temp AS $$
+DECLARE
+    seen boolean;
+BEGIN
+    EXECUTE format('SELECT EXISTS (SELECT 1 FROM %I WHERE id::text = $1)', p_table)
+       INTO seen USING p_id;
+    RETURN seen;
+END $$;
+
+CREATE OR REPLACE VIEW audit_log_redacted AS
+SELECT a.id, a.invocation_id, a.action_api_name, a.actor,
+       a.target_type, a.target_id,
+       governance_redact(a.before_state, tp.pii_keys) AS before_state,
+       governance_redact(a.after_state,  tp.pii_keys) AS after_state,
+       governance_redact(a.params,       ap.pii_keys) AS params,
+       a.created_at
+  FROM audit_log a
+  LEFT JOIN object_type so ON so.api_name = a.target_type
+  LEFT JOIN LATERAL (
+      SELECT array_agg(pr.api_name) AS pii_keys
+        FROM property pr JOIN object_type o ON o.id = pr.object_type_id
+       WHERE o.api_name = a.target_type AND pr.pii_flag) tp ON true
+  LEFT JOIN LATERAL (
+      SELECT array_agg(x) AS pii_keys
+        FROM action_type t, jsonb_array_elements_text(t.pii_params) AS x
+       WHERE t.api_name = a.action_api_name) ap ON true
+ WHERE so.row_scope_column IS NULL
+    OR governance_row_visible(so.backing_table, a.target_id);
+
+CREATE OR REPLACE VIEW proposal_redacted AS
+SELECT p.id, p.action_api_name, p.target_type, p.target_id,
+       governance_redact(p.proposed_params, ap.pii_keys) AS proposed_params,
+       p.status, p.proposed_by, p.proposed_at,
+       p.decided_by, p.decided_at, p.decision_note, p.resulting_invocation_id
+  FROM proposal p
+  LEFT JOIN object_type so ON so.api_name = p.target_type
+  LEFT JOIN LATERAL (
+      SELECT array_agg(x) AS pii_keys
+        FROM action_type t, jsonb_array_elements_text(t.pii_params) AS x
+       WHERE t.api_name = p.action_api_name) ap ON true
+ WHERE so.row_scope_column IS NULL
+    OR governance_row_visible(so.backing_table, p.target_id);
+
+-- The PII-cleared role reads unredacted — but through the same row filter,
+-- never the base tables.
+CREATE OR REPLACE VIEW audit_log_cleared AS
+SELECT a.*
+  FROM audit_log a
+  LEFT JOIN object_type so ON so.api_name = a.target_type
+ WHERE so.row_scope_column IS NULL
+    OR governance_row_visible(so.backing_table, a.target_id);
+
+CREATE OR REPLACE VIEW proposal_cleared AS
+SELECT p.*
+  FROM proposal p
+  LEFT JOIN object_type so ON so.api_name = p.target_type
+ WHERE so.row_scope_column IS NULL
+    OR governance_row_visible(so.backing_table, p.target_id);
+
+-- Fail closed. Neither app role holds the base tables; the REVOKE is here so
+-- a later well-meant broad GRANT cannot silently reopen them without this
+-- line being deleted first.
+REVOKE ALL ON audit_log, proposal FROM app_read, app_pii;
+GRANT SELECT ON audit_log_redacted, proposal_redacted TO app_read, app_pii;
+GRANT SELECT ON audit_log_cleared, proposal_cleared TO app_pii;

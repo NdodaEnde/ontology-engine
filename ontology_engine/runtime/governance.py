@@ -39,9 +39,10 @@ from .repository import (DEFAULT_LIMIT, MAX_LIMIT, BadRequest, NotFound,
 
 
 def _relation(base_table, db_role):
-    """The PII-cleared role reads the base table; everyone else reads the
-    redacting view. The grants make the wrong choice an error, not a leak."""
-    return base_table if db_role == PII_DB_ROLE else f"{base_table}_redacted"
+    """The PII-cleared role reads the unredacted view; everyone else reads the
+    redacting one. Both filter rows by the caller's row scope, and neither app
+    role holds the base table, so the wrong choice is an error, not a leak."""
+    return f"{base_table}_cleared" if db_role == PII_DB_ROLE else f"{base_table}_redacted"
 
 PROPOSAL_STATUSES = ("pending", "approved", "rejected")
 
@@ -58,18 +59,19 @@ def _clamp(limit):
     return min(limit, MAX_LIMIT)
 
 
-def _paged(conn, db_role, base, params, limit, offset):
+def _paged(conn, db_role, base, params, limit, offset, as_actor=None):
     """Run a governance read AS the caller's role, paged. Ordering is
     newest-first on the timestamp with `id` as a tiebreak, so pagination cannot
     drop or duplicate a row when two records share a timestamp.
 
     SET LOCAL expires with the transaction, so the borrowed pooled connection
     goes back with its default identity — the same discipline repository.py
-    holds for object reads."""
+    holds for object reads. `as_actor` sets app.actor, which the views' row
+    filter needs: unset, every row of a scoped type fails closed."""
     _require_role(db_role)
     with conn.transaction():
         cur = conn.cursor(row_factory=dict_row)
-        _set_role(cur, db_role)
+        _set_role(cur, db_role, as_actor)
         cur.execute(base + sql.SQL(" LIMIT %s OFFSET %s"),
                     (*params, _clamp(limit), int(offset or 0)))
         return cur.fetchall()
@@ -117,7 +119,7 @@ def _validate_uuid(value, what):
 
 
 def list_proposals(conn, db_role, status=None, action=None, proposed_by=None,
-                   limit=None, offset=0):
+                   limit=None, offset=0, as_actor=None):
     """Pending proposals are the approver's work queue; the decided ones are the
     record of who sanctioned what."""
     if status is not None and status not in PROPOSAL_STATUSES:
@@ -138,16 +140,16 @@ def list_proposals(conn, db_role, status=None, action=None, proposed_by=None,
     if where:
         base += sql.SQL(" WHERE ") + sql.SQL(" AND ").join(where)
     base += sql.SQL(" ORDER BY proposed_at DESC, id DESC")
-    rows = _paged(conn, db_role, base, params, limit, offset)
+    rows = _paged(conn, db_role, base, params, limit, offset, as_actor)
     return _redact_proposals(conn, rows, db_role)
 
 
-def get_proposal(conn, db_role, proposal_id):
+def get_proposal(conn, db_role, proposal_id, as_actor=None):
     _validate_uuid(proposal_id, "proposal id")
     _require_role(db_role)
     with conn.transaction():
         cur = conn.cursor(row_factory=dict_row)
-        _set_role(cur, db_role)
+        _set_role(cur, db_role, as_actor)
         cur.execute(sql.SQL("SELECT * FROM {} WHERE id = %s").format(
             sql.Identifier(_relation("proposal", db_role))), (proposal_id,))
         row = cur.fetchone()
@@ -158,7 +160,7 @@ def get_proposal(conn, db_role, proposal_id):
 
 # --- audit: the mutation trail -----------------------------------------------
 def list_audit(conn, db_role, invocation_id=None, target_type=None, target_id=None,
-               action=None, actor=None, limit=None, offset=0):
+               action=None, actor=None, limit=None, offset=0, as_actor=None):
     """Filtering on (target_type, target_id) answers 'what has ever happened to
     this object?' — the subject-access-request query."""
     if (target_id is not None) != (target_type is not None):
@@ -177,14 +179,15 @@ def list_audit(conn, db_role, invocation_id=None, target_type=None, target_id=No
     if where:
         base += sql.SQL(" WHERE ") + sql.SQL(" AND ").join(where)
     base += sql.SQL(" ORDER BY created_at DESC, id DESC")
-    rows = _paged(conn, db_role, base, params, limit, offset)
+    rows = _paged(conn, db_role, base, params, limit, offset, as_actor)
     return _redact_audit(conn, rows, db_role)
 
 
-def get_invocation(conn, db_role, invocation_id):
+def get_invocation(conn, db_role, invocation_id, as_actor=None):
     """All audit rows sharing one invocation_id — a multi-object action
     reassembled into the single logical event it was."""
-    rows = list_audit(conn, db_role, invocation_id=invocation_id, limit=MAX_LIMIT)
+    rows = list_audit(conn, db_role, invocation_id=invocation_id, limit=MAX_LIMIT,
+                      as_actor=as_actor)
     if not rows:
         raise NotFound(f"no audit rows for invocation {invocation_id}")
     return rows

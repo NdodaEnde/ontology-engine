@@ -187,6 +187,12 @@ def config_problems() -> list:
             "secret, so they break on restart and across replicas — and signed "
             "single-use links share this secret, so every closure link already "
             "sitting in someone's inbox dies silently with it")
+    elif len(os.environ.get("OE_JWT_SECRET", "").encode()) < 32:
+        # HS256 with a short secret can be brute-forced offline from any one
+        # token, and then every identity can be forged.
+        problems.append(
+            "OE_JWT_SECRET is shorter than 32 bytes: a token signed with it can be "
+            "cracked offline. Use `openssl rand -base64 48`")
     if os.environ.get("DATABASE_URL", "").startswith(
             "postgresql://postgres:postgres@127.0.0.1"):
         problems.append("DATABASE_URL points at the local development database")
@@ -206,12 +212,19 @@ def config_problems() -> list:
         problems.append(
             "OE_PACKS is empty: gated actions will be accepted and then fail at "
             "approval time, because no domain functions are registered")
+    from .. import sso
+    problems.extend(sso.config_problems())
     return problems
 
 
 def enforce_config() -> list:
     """Called at startup. Returns warnings in development; raises in production."""
-    problems = config_problems()
+    return enforce(config_problems())
+
+
+def enforce(problems: list) -> list:
+    """Fatal in production, warnings in development — for any startup check,
+    including the ones that need the database (see runtime_role.problems)."""
     if problems and ENV == "production":
         raise RuntimeError(
             "refusing to start with an unsafe configuration:\n  - "

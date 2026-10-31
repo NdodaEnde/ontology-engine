@@ -51,7 +51,7 @@ from psycopg.rows import dict_row
 from fastapi import Body, Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse, RedirectResponse
 
-from .. import auth, notify, engine, privacy, proposals, views as view_registry
+from .. import auth, notify, engine, privacy, proposals, runtime_role, sso, views as view_registry
 from ..errors import (
     AlreadyDecided,
     LockTimeout,
@@ -75,6 +75,14 @@ async def lifespan(_app):
     so a redeploy does not leave backends stranded on the database."""
     startup_problems = ops.enforce_config()
     db.open_pool()
+    # The login is checked against the database itself, not the URL: a
+    # superuser behind an innocent-looking username is still a superuser.
+    try:
+        with db.connection() as conn:
+            startup_problems += ops.enforce(runtime_role.problems(conn))
+    except Exception:
+        db.close_pool()
+        raise
     ops.emit("info", "runtime started", packs=LOADED_PACKS, env=ops.ENV,
              pool_max=db.POOL_MAX, config_warnings=len(startup_problems))
     try:
@@ -211,14 +219,24 @@ def current_claims(request: Request,
     if len(parts) != 2 or parts[0].lower() != "bearer" or not parts[1].strip():
         raise HTTPException(status_code=401, detail="a bearer token is required",
                             headers={"WWW-Authenticate": "Bearer"})
+    token = parts[1].strip()
+    subject = None
     try:
-        username, token_version = auth.verify_token(parts[1].strip())
+        if sso.is_surgiscan_token(token):
+            # Signed in to SurgiScan: identity from its token, authority from
+            # ours. No token version: SurgiScan tokens are short-lived, and
+            # `disabled` is still checked below on every request.
+            subject, token_version = sso.verify(token), None
+        else:
+            username, token_version = auth.verify_token(token)
     except auth.AuthError as e:
         raise HTTPException(status_code=401, detail=str(e),
                             headers={"WWW-Authenticate": "Bearer"})
 
     try:
         with _conn() as conn:
+            if subject is not None:
+                username = sso.username_for(conn, subject)
             claims = auth.resolve_claims(conn, username, token_version)
     except auth.AuthError as e:
         raise HTTPException(status_code=401, detail=str(e),
@@ -543,12 +561,13 @@ def list_proposals(claims: auth.Claims = Depends(current_claims),
                    limit: int = Query(default=None), offset: int = Query(default=0)):
     return _with_conn(
         lambda c: gov.list_proposals(c, claims.db_role, status, action, proposed_by,
-                                     limit, offset))
+                                     limit, offset, as_actor=claims.username))
 
 
 @app.get("/proposals/{proposal_id}")
 def get_proposal(proposal_id: str, claims: auth.Claims = Depends(current_claims)):
-    return _with_conn(lambda c: gov.get_proposal(c, claims.db_role, proposal_id))
+    return _with_conn(lambda c: gov.get_proposal(c, claims.db_role, proposal_id,
+                                                 as_actor=claims.username))
 
 
 @app.post("/proposals/{proposal_id}/approve")
@@ -580,12 +599,13 @@ def list_audit(claims: auth.Claims = Depends(current_claims),
                limit: int = Query(default=None), offset: int = Query(default=0)):
     return _with_conn(lambda c: gov.list_audit(
         c, claims.db_role, invocation_id, target_type, target_id, action, actor,
-        limit, offset))
+        limit, offset, as_actor=claims.username))
 
 
 @app.get("/audit/{invocation_id}")
 def get_invocation(invocation_id: str, claims: auth.Claims = Depends(current_claims)):
-    return _with_conn(lambda c: gov.get_invocation(c, claims.db_role, invocation_id))
+    return _with_conn(lambda c: gov.get_invocation(c, claims.db_role, invocation_id,
+                                                   as_actor=claims.username))
 
 
 # ── privacy: the POPIA surface ───────────────────────────────────────────────
@@ -680,7 +700,10 @@ def health():
         with _conn() as conn:
             conn.execute("SELECT 1")
     except Exception as e:
-        raise HTTPException(status_code=503, detail=f"database unreachable: {e}")
+        # The driver's message names the host, port and login, and this route
+        # is public: the detail goes to the log, never to the caller.
+        ops.emit("error", "health check: database unreachable", error=str(e))
+        raise HTTPException(status_code=503, detail="database unreachable")
     return {"status": "ok"}
 
 

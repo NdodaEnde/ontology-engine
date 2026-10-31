@@ -346,7 +346,19 @@ def test_the_phase_2_exit_gate(charted, gen, bearer):
                        headers=bearer("alice")).json()["data"]
     assert {(p["key"], p["value"]) for p in chart} == {("W1", 2)}
 
-    # and the button lands in the approval gate, mutating nothing
+    # and the button lands in the approval gate, mutating nothing — on a case
+    # in her ward. (Registered here: the function's targets decide the row
+    # scope check, so the test must not inherit another file's close_case.)
+    from ontology_engine.functions import register_function
+
+    @register_function("close_case")
+    class CloseOwnWardCase:
+        def lock_targets(self, params):
+            return [("gadget", "case_no", "C1")]
+
+        def apply(self, cur, locked, params, invocation_id=None, actor=None):
+            return []
+
     hit = client.post("/actions/close_case", json={},
                       headers=bearer("alice")).json()["data"]
     assert "proposal_id" in hit and "invocation_id" not in hit

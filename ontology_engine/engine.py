@@ -24,7 +24,7 @@ from psycopg import sql
 from psycopg.rows import dict_row
 from psycopg.types.json import Json
 
-from .errors import LockTimeout
+from .errors import LockTimeout, NotAuthorized
 from .functions import Mutation, get_function
 from .registry import authorize_proposer, load_action_type
 from .validate import validate_params
@@ -63,6 +63,55 @@ def _lock_row(cur, table: str, pk_col: str, pk_val) -> dict:
     return cur.fetchone()
 
 
+def require_in_scope(cur, actor, rows) -> None:
+    """Refuse unless `actor` may SEE every row in `rows` ((table, pk_col, pk)).
+
+    Row scope used to bind reads only: a W1 nurse holding an action's role could
+    change a W2 record (security review, 2026-10-31). Visibility is asked of
+    the database AS the actor — SET LOCAL ROLE app_read with app.actor set, the
+    exact identity an object read uses — so the scope rule lives in one place,
+    the generated policy. Rows of unscoped tables are not checked, so actions
+    on them behave as before. The refusal does not say whether the row exists:
+    outside your scope, a missing row and a hidden one look the same."""
+    rows = [(t, c, v) for t, c, v in rows]
+    if not rows:
+        return
+    scoped = {r["backing_table"] for r in cur.execute(
+        "SELECT backing_table FROM object_type "
+        "WHERE row_scope_column IS NOT NULL AND backing_table = ANY(%s)",
+        ([t for t, _, _ in rows],)).fetchall()}
+    rows = [r for r in rows if r[0] in scoped]
+    if not rows:
+        return
+    cur.execute("SELECT set_config('app.actor', %s, true)", (str(actor),))
+    cur.execute("SET LOCAL ROLE app_read")
+    try:
+        for table, pk_col, pk_val in rows:
+            seen = cur.execute(
+                sql.SQL("SELECT EXISTS (SELECT 1 FROM {} WHERE {}::text = %s) AS seen").format(
+                    sql.Identifier(table), sql.Identifier(pk_col)),
+                (str(pk_val),)).fetchone()["seen"]
+            if not seen:
+                raise NotAuthorized(f"{actor} may not act on {table} {pk_val}: "
+                                    "it is outside their row scope")
+    finally:
+        cur.execute("RESET ROLE")
+
+
+def _created_rows(cur, mutations) -> list:
+    """(table, 'id', pk) for each row an action CREATED, so a W1 user cannot
+    create a record in W2. Updates are judged on the before-image, which the
+    lock step already checked: moving a patient out of your ward is allowed."""
+    created = [m for m in mutations if m.before is None and m.after is not None]
+    if not created:
+        return []
+    tables = {r["api_name"]: r["backing_table"] for r in cur.execute(
+        "SELECT api_name, backing_table FROM object_type WHERE api_name = ANY(%s)",
+        ([m.target_type for m in created],)).fetchall()}
+    return [(tables[m.target_type], "id", m.pk_value) for m in created
+            if m.target_type in tables]
+
+
 def _write_audit(cur, invocation_id, action_api_name, actor, m: Mutation, params) -> None:
     cur.execute(
         """INSERT INTO audit_log
@@ -96,6 +145,8 @@ def _run(conn, at, params, actor, lock_timeout_ms=DEFAULT_LOCK_TIMEOUT_MS):
             locked[(table, pk_val)] = _lock_row(cur, table, pk_col, pk_val)
     except psycopg.errors.LockNotAvailable as e:
         raise LockTimeout(str(e)) from e
+    # Checked under the lock, so the row judged is the row that will change.
+    require_in_scope(cur, actor, targets)
 
     # Minted BEFORE apply, not after: a function that creates a record standing
     # for work which will leave our systems must be able to stamp it with the id
@@ -107,6 +158,7 @@ def _run(conn, at, params, actor, lock_timeout_ms=DEFAULT_LOCK_TIMEOUT_MS):
     # apply() re-validates against current state and performs the mutation.
     # No external/slow I/O happens here — locks are held.
     mutations = fn.apply(cur, locked, params, invocation_id, actor)
+    require_in_scope(cur, actor, _created_rows(cur, mutations))
 
     for m in mutations:
         _write_audit(cur, invocation_id, at.api_name, actor, m, params)

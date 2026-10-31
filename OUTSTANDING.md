@@ -171,6 +171,18 @@ and GP-network pilots. Deployment decision: **hosted by us in af-south-1**.
 - Finer RLS row-level scoping (per-actor row filters; today RLS is intra-client + PII column masking).
 
 ### Known gaps worth stating plainly
+- ~~Row scope does not bind WRITES~~ — **fixed 2026-10-31.** Every action
+  target is checked AS the actor (proposer at propose time, executor under the
+  lock), and a created row must land in the actor's scope; moving a row out of
+  your scope is allowed. One consequence to revisit: an LLM-proposed action
+  runs as `llm:<name>`, which holds no row_scope_grant, so the bridge cannot
+  act on scoped types until it proposes on behalf of its `scope_user`.
+- **Caddy's access log records full query strings (security review,
+  2026-10-31).** The app logs parameter NAMES only, but `/data/access.log`
+  keeps `request.uri` whole, so `?sa_id=...` filters and closure-link tokens
+  reach disk. Fix: a `format filter` on `request>uri` that strips the query,
+  validated with the plugin-built Caddy image before deploy (it cannot be
+  validated without it).
 - ~~No edge rate limiting~~ / ~~no metrics endpoint~~ — **built 2026-08-18.**
   `/metrics` (Prometheus text, token-walled, route-template labels so a probing
   crawler cannot mint series) + Caddy `rate_limit` on the auth endpoints
@@ -178,13 +190,13 @@ and GP-network pilots. Deployment decision: **hosted by us in af-south-1**.
   refuses to start rather than running silently unprotected). Restore drill
   scripted (`deploy/restore_drill.sh`) and REHEARSED against a provisioned
   tenant. Control plane named: `scripts/oe_admin.py`.
-- **The engine's connection must bypass RLS (found 2026-08-18).** Generated
-  tables FORCE row security and their only policies are FOR SELECT TO the app
-  roles — so the engine's own reads/locks/writes work because the local
-  connection user (postgres) is superuser. A hardened deployment whose app user
-  is NOT superuser must create it WITH BYPASSRLS, or every action fails at the
-  first `SELECT ... FOR UPDATE`. Documented here so the first non-superuser
-  deploy is a sentence in OPERATIONS.md, not an outage.
+- ~~The engine's connection must bypass RLS (found 2026-08-18)~~ — **fixed
+  2026-10-31.** Each tenant gets a runtime login `<tenant>_runtime`
+  (`ontology_engine/runtime_role.py`): LOGIN with BYPASSRLS, no superuser,
+  DML only, `audit_log` insert-only (so TRUNCATE, which no row trigger sees,
+  is refused), and CONNECT to its own database only. Provisioning creates and
+  grants it; compose connects with it; production refuses to boot as a
+  superuser. `tests/test_runtime_role.py` runs the engine as that login.
 - **No edge rate limiting.** The in-process throttle is per-replica, so it is defence
   in depth only; a distributed attack needs a limiter in front.
 - **No metrics endpoint.** `/health/detail` is the only telemetry.

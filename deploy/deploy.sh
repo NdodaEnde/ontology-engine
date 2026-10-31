@@ -12,7 +12,7 @@ cd "$(dirname "$0")"
 [ -f .env ] || { echo "no .env — copy .env.example and fill it in"; exit 1; }
 set -a; . ./.env; set +a
 
-for required in OE_DOMAIN POSTGRES_PASSWORD OE_TENANT_DB OE_JWT_SECRET OE_PACKS; do
+for required in OE_DOMAIN POSTGRES_PASSWORD OE_RUNTIME_PASSWORD OE_TENANT_DB OE_JWT_SECRET OE_PACKS; do
   [ -n "${!required:-}" ] || { echo "missing in .env: $required"; exit 1; }
 done
 
@@ -35,6 +35,7 @@ for m in ${OE_PACKS//,/ }; do PACK_ARGS="$PACK_ARGS --pack ${m%.functions}"; don
 echo "→ provisioning tenant '${OE_TENANT_DB}'"
 docker compose run --rm --no-deps --quiet-pull \
   -e OE_ENV=development \
+  -e OE_RUNTIME_PASSWORD \
   api python scripts/provision_tenant.py \
     --admin-url "postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD}@postgres:5432/postgres" \
     --database "${OE_TENANT_DB}" ${PACK_ARGS}

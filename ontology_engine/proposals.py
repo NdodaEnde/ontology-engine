@@ -15,7 +15,9 @@ import psycopg
 from psycopg.rows import dict_row
 
 from . import engine
-from .errors import AlreadyDecided, LockTimeout, NotAuthorized, SeparationOfDuties
+from .errors import (AlreadyDecided, LockTimeout, NotAuthorized, SeparationOfDuties,
+                     UnknownFunction)
+from .functions import get_function
 from .registry import authorize_proposer, load_action_type, user_has_role
 
 
@@ -30,6 +32,16 @@ def propose(conn, action_api_name, params, proposed_by, target_type=None, target
     with conn.transaction():
         cur = conn.cursor(row_factory=dict_row)
         authorize_proposer(cur, at, proposed_by)       # may this actor even ask?
+        # ...and about these rows? The approver is checked again at execution;
+        # this stops a W1 user filling a W2 approver's inbox. A function this
+        # process has not loaded cannot name its targets — and cannot execute
+        # either, so approval fails anyway.
+        try:
+            fn = get_function(at.function_ref)
+        except UnknownFunction:
+            fn = None
+        if fn is not None:
+            engine.require_in_scope(cur, proposed_by, fn.lock_targets(params))
         cur.execute(
             """INSERT INTO proposal
                    (action_api_name, target_type, target_id, proposed_params, proposed_by)

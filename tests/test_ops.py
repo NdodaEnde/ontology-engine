@@ -208,3 +208,22 @@ def test_health_detail_reports_pool_telemetry(conn, bearer):
     assert set(body["pool"]) >= {"size", "available", "waiting", "max"}
     assert body["pool"]["max"] == db.POOL_MAX
     assert body["env"] == ops.ENV
+
+
+def test_a_short_signing_secret_is_named(monkeypatch):
+    from ontology_engine import auth
+    monkeypatch.setattr(auth, "SECRET_IS_EPHEMERAL", False)
+    monkeypatch.setenv("OE_JWT_SECRET", "changeme")
+    assert any("shorter than 32 bytes" in p for p in ops.config_problems())
+
+
+def test_health_never_tells_the_public_why_the_database_is_down(monkeypatch):
+    from ontology_engine.runtime import app as app_module
+
+    def broken():
+        raise RuntimeError('connection to server at "10.0.0.5", port 5432 failed: '
+                           'password authentication failed for user "clinix_runtime"')
+    monkeypatch.setattr(app_module, "_conn", broken)
+    r = TestClient(app_module.app).get("/health")
+    assert r.status_code == 503
+    assert r.json()["detail"] == "database unreachable"

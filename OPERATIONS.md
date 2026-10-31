@@ -7,9 +7,13 @@ goes in. Written to be followed under pressure, not read for pleasure.
 
 | Variable | Required in production | Meaning |
 |---|---|---|
-| `DATABASE_URL` | **yes** | This tenant's database. One database per client — never shared. |
+| `DATABASE_URL` | **yes** | This tenant's database, with no credentials in it. One database per client — never shared. |
+| `PGUSER` / `PGPASSWORD` | **yes** | The tenant's runtime login `<tenant>_runtime` (created by provisioning), read by libpq. Never the admin login: in production the app refuses to start as a superuser. |
+| `OE_RUNTIME_PASSWORD` | **yes** (deploy) | The runtime login's password, at least 24 characters. Provisioning re-sets it on every run, so change it in `.env` and redeploy to rotate. |
 | `OE_JWT_SECRET` | **yes** | Token signing key. Unset ⇒ a per-process random secret, so tokens break on restart and across replicas. |
 | `OE_PACKS` | **yes** | Comma-separated pack modules. Unset ⇒ gated actions are accepted and then fail at approval time. |
+| `OE_SURGISCAN_URL` | no | The SurgiScan Supabase project URL (`https://<ref>.supabase.co`). Set it to let SurgiScan staff sign in with their SurgiScan token; keys are fetched from its JWKS. Unset ⇒ engine logins only. |
+| `OE_SURGISCAN_TENANT_ID` | **yes** if the above is set | The SurgiScan `tenant_id` this database serves. A token for any other practice is refused. Link each person with `oe_admin.py link-surgiscan`; their roles are the ones granted here, never SurgiScan's. |
 | `OE_ENV` | set to `production` | Makes the three above fatal at boot rather than advisory. |
 | `OE_POOL_MAX` | no (default 10) | Connections per process. See sizing below. |
 | `OE_POOL_TIMEOUT` | no (default 5s) | How long a request waits for a connection before a fast 503. |
@@ -65,7 +69,7 @@ shell every `localhost:5432` command gets connection-refused by design:
 
 ```bash
 cd deploy
-docker compose run --rm --no-deps -e OE_ENV=development api \
+docker compose run --rm --no-deps -e OE_ENV=development -e OE_RUNTIME_PASSWORD api \
   python scripts/provision_tenant.py \
     --admin-url postgresql://postgres:$POSTGRES_PASSWORD@postgres:5432/postgres \
     --database clinix \
@@ -73,8 +77,9 @@ docker compose run --rm --no-deps -e OE_ENV=development api \
     --user luzuko --roles pii_cleared,approver
 ```
 
-Creates the database, applies the baseline fixtures, loads the pack, runs the
-generator, and creates the first user. **Idempotent** — re-running is also the
+Creates the database and its runtime login (`clinix_runtime`, password from
+`OE_RUNTIME_PASSWORD`), applies the baseline fixtures, loads the pack, runs the
+generator, grants the runtime login DML only, and creates the first user. **Idempotent** — re-running is also the
 single-tenant upgrade path. (On a dev machine with its own Postgres, the script
 also runs directly from the repo with a reachable `--admin-url`.)
 
@@ -232,13 +237,6 @@ controlled, rather than adding it to a log.
 ## What is still missing
 
 Honest list; none of it is hidden behind a "TODO" in code.
-
-- **A non-superuser app user needs BYPASSRLS.** Generated tables FORCE row
-  security, and their only policies admit the app roles — the engine's own
-  reads, locks and writes work because the connection user is superuser in the
-  local and current container setups. If you harden the deployment to a
-  dedicated app user, create it `WITH BYPASSRLS`, or every gated action fails
-  at its first `SELECT ... FOR UPDATE`.
 
 - **No password reset or rotation flow**, and no password-strength rule.
 - **No refresh tokens** — a 12h token expires and the user logs in again.

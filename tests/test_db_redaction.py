@@ -98,9 +98,10 @@ def test_the_proposal_view_redacts_declared_parameters(trail, conn):
     assert row["proposed_params"]["reference"] == "R-77"
 
 
-def test_the_cleared_role_reads_the_base_table_raw(trail, conn):
-    """Redaction, not deletion: app_pii sees everything, on the base table."""
-    row = _as_role(conn, "app_pii", "SELECT * FROM audit_log")[0]
+def test_the_cleared_role_reads_the_trail_raw(trail, conn):
+    """Redaction, not deletion: app_pii sees everything, through the row-scoped
+    audit_log_cleared view (no app role holds the base table since 2026-10-31)."""
+    row = _as_role(conn, "app_pii", "SELECT * FROM audit_log_cleared")[0]
     assert row["after_state"]["full_name"] == "Jane Mokoena"
     assert row["params"]["secret_note"] == "hypertensive"
 
@@ -144,9 +145,9 @@ def test_nothing_declared_means_nothing_redacted(gen, conn):
 
 def test_the_python_depth_layer_now_covers_audit_params(trail, conn):
     """The regression pin for the leak itself: even with the database views out
-    of the picture (pii role reads the base table; rows then flow through the
-    Python layer for an uncleared caller), audit params are redacted."""
-    raw = [dict(r) for r in _as_role(conn, "app_pii", "SELECT * FROM audit_log")]
+    of the picture (pii role reads the unredacted view; rows then flow through
+    the Python layer for an uncleared caller), audit params are redacted."""
+    raw = [dict(r) for r in _as_role(conn, "app_pii", "SELECT * FROM audit_log_cleared")]
     redacted = governance._redact_audit(conn, raw, "app_read")
     assert redacted[0]["params"]["secret_note"] == privacy.REDACTED
     assert redacted[0]["params"]["reference"] == "R-77"
