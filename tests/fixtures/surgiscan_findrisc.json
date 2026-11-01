@@ -1,0 +1,482 @@
+{
+ "generated_by": "surgiscan backend/tests/test_digitisation_port.py::_findrisc_db via services/clinical_flags.load_facts",
+ "now": "2026-11-01T12:00:00+00:00",
+ "expected": {
+  "inputs": {
+   "age": 56,
+   "sex": "female",
+   "bmi": 33.8,
+   "waist_cm": 96.0,
+   "physically_active_daily": false,
+   "daily_fruit_veg": null,
+   "bp_medicine": true,
+   "history_high_glucose": false,
+   "family_history_diabetes": "first_degree"
+  },
+  "findrisc_low": 19,
+  "findrisc_high": 20,
+  "rule_ids": [
+   "diabetes_risk_high"
+  ]
+ },
+ "bundle": {
+  "resourceType": "Bundle",
+  "type": "transaction",
+  "entry": [
+   {
+    "fullUrl": "urn:uuid:11111111-1111-4111-8111-111111111111",
+    "resource": {
+     "resourceType": "Patient",
+     "id": "11111111-1111-4111-8111-111111111111",
+     "identifier": [
+      {
+       "system": "https://surgiscan.health/fhir/sid/patient-id",
+       "value": "11111111-1111-4111-8111-111111111111"
+      },
+      {
+       "type": {
+        "coding": [
+         {
+          "system": "http://terminology.hl7.org/CodeSystem/v2-0203",
+          "code": "NI",
+          "display": "National unique individual identifier"
+         }
+        ]
+       },
+       "value": "8403121100123"
+      }
+     ],
+     "name": [
+      {
+       "use": "official",
+       "family": "Dlamini",
+       "given": [
+        "Thandi"
+       ]
+      }
+     ],
+     "gender": "female",
+     "birthDate": "1970-05-01",
+     "telecom": [
+      {
+       "system": "phone",
+       "value": "+268 7600 0000"
+      }
+     ]
+    },
+    "request": {
+     "method": "PUT",
+     "url": "Patient/11111111-1111-4111-8111-111111111111"
+    }
+   },
+   {
+    "fullUrl": "urn:uuid:22222222-2222-4222-8222-222222222222",
+    "resource": {
+     "resourceType": "Encounter",
+     "id": "22222222-2222-4222-8222-222222222222",
+     "status": "finished",
+     "class": {
+      "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+      "code": "AMB",
+      "display": "ambulatory"
+     },
+     "subject": {
+      "reference": "Patient/11111111-1111-4111-8111-111111111111"
+     },
+     "period": {
+      "start": "2019-02-14T00:00:00+00:00"
+     }
+    },
+    "request": {
+     "method": "PUT",
+     "url": "Encounter/22222222-2222-4222-8222-222222222222"
+    }
+   },
+   {
+    "fullUrl": "urn:uuid:33333333-3333-4333-8333-333333333333",
+    "resource": {
+     "resourceType": "Condition",
+     "id": "33333333-3333-4333-8333-333333333333",
+     "clinicalStatus": {
+      "coding": [
+       {
+        "system": "http://terminology.hl7.org/CodeSystem/condition-clinical",
+        "code": "active"
+       }
+      ]
+     },
+     "category": [
+      {
+       "coding": [
+        {
+         "system": "http://terminology.hl7.org/CodeSystem/condition-category",
+         "code": "problem-list-item",
+         "display": "Problem List Item"
+        }
+       ]
+      }
+     ],
+     "code": {
+      "coding": [
+       {
+        "system": "http://hl7.org/fhir/sid/icd-10",
+        "code": "I10"
+       }
+      ],
+      "text": "Essential hypertension"
+     },
+     "subject": {
+      "reference": "Patient/11111111-1111-4111-8111-111111111111"
+     },
+     "encounter": {
+      "reference": "Encounter/22222222-2222-4222-8222-222222222222"
+     },
+     "recordedDate": "2019-02-14"
+    },
+    "request": {
+     "method": "PUT",
+     "url": "Condition/33333333-3333-4333-8333-333333333333"
+    }
+   },
+   {
+    "fullUrl": "urn:uuid:3e9b11be-97f2-5bfd-bfd1-bd0775bbf683",
+    "resource": {
+     "resourceType": "Observation",
+     "status": "final",
+     "category": [
+      {
+       "coding": [
+        {
+         "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+         "code": "vital-signs",
+         "display": "Vital Signs"
+        }
+       ]
+      }
+     ],
+     "subject": {
+      "reference": "Patient/11111111-1111-4111-8111-111111111111"
+     },
+     "encounter": {
+      "reference": "Encounter/22222222-2222-4222-8222-222222222222"
+     },
+     "effectiveDateTime": "2026-10-20T08:00:00+00:00",
+     "id": "55555555-5555-4555-8555-555555555556-bp",
+     "code": {
+      "coding": [
+       {
+        "system": "http://loinc.org",
+        "code": "85354-9",
+        "display": "Blood pressure panel with all children optional"
+       }
+      ]
+     },
+     "component": [
+      {
+       "code": {
+        "coding": [
+         {
+          "system": "http://loinc.org",
+          "code": "8480-6",
+          "display": "Systolic blood pressure"
+         }
+        ]
+       },
+       "valueQuantity": {
+        "value": 138.0,
+        "unit": "mm[Hg]",
+        "system": "http://unitsofmeasure.org",
+        "code": "mm[Hg]"
+       }
+      },
+      {
+       "code": {
+        "coding": [
+         {
+          "system": "http://loinc.org",
+          "code": "8462-4",
+          "display": "Diastolic blood pressure"
+         }
+        ]
+       },
+       "valueQuantity": {
+        "value": 88.0,
+        "unit": "mm[Hg]",
+        "system": "http://unitsofmeasure.org",
+        "code": "mm[Hg]"
+       }
+      }
+     ]
+    },
+    "request": {
+     "method": "PUT",
+     "url": "Observation/55555555-5555-4555-8555-555555555556-bp"
+    }
+   },
+   {
+    "fullUrl": "urn:uuid:2e697458-afcb-5d72-a77d-e6356ab28794",
+    "resource": {
+     "resourceType": "Observation",
+     "status": "final",
+     "category": [
+      {
+       "coding": [
+        {
+         "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+         "code": "vital-signs",
+         "display": "Vital Signs"
+        }
+       ]
+      }
+     ],
+     "subject": {
+      "reference": "Patient/11111111-1111-4111-8111-111111111111"
+     },
+     "encounter": {
+      "reference": "Encounter/22222222-2222-4222-8222-222222222222"
+     },
+     "effectiveDateTime": "2026-10-20T08:00:00+00:00",
+     "id": "55555555-5555-4555-8555-555555555556-weight-kg",
+     "code": {
+      "coding": [
+       {
+        "system": "http://loinc.org",
+        "code": "29463-7",
+        "display": "Body weight"
+       }
+      ]
+     },
+     "valueQuantity": {
+      "value": 92.0,
+      "unit": "kg",
+      "system": "http://unitsofmeasure.org",
+      "code": "kg"
+     }
+    },
+    "request": {
+     "method": "PUT",
+     "url": "Observation/55555555-5555-4555-8555-555555555556-weight-kg"
+    }
+   },
+   {
+    "fullUrl": "urn:uuid:7704464e-9e1c-56c7-9e26-8618598c5a6d",
+    "resource": {
+     "resourceType": "Observation",
+     "status": "final",
+     "category": [
+      {
+       "coding": [
+        {
+         "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+         "code": "vital-signs",
+         "display": "Vital Signs"
+        }
+       ]
+      }
+     ],
+     "subject": {
+      "reference": "Patient/11111111-1111-4111-8111-111111111111"
+     },
+     "encounter": {
+      "reference": "Encounter/22222222-2222-4222-8222-222222222222"
+     },
+     "effectiveDateTime": "2026-10-20T08:00:00+00:00",
+     "id": "55555555-5555-4555-8555-555555555556-height-cm",
+     "code": {
+      "coding": [
+       {
+        "system": "http://loinc.org",
+        "code": "8302-2",
+        "display": "Body height"
+       }
+      ]
+     },
+     "valueQuantity": {
+      "value": 165.0,
+      "unit": "cm",
+      "system": "http://unitsofmeasure.org",
+      "code": "cm"
+     }
+    },
+    "request": {
+     "method": "PUT",
+     "url": "Observation/55555555-5555-4555-8555-555555555556-height-cm"
+    }
+   },
+   {
+    "fullUrl": "urn:uuid:7be954f0-f564-57a8-86e8-4a7935f456b7",
+    "resource": {
+     "resourceType": "Observation",
+     "status": "final",
+     "category": [
+      {
+       "coding": [
+        {
+         "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+         "code": "vital-signs",
+         "display": "Vital Signs"
+        }
+       ]
+      }
+     ],
+     "subject": {
+      "reference": "Patient/11111111-1111-4111-8111-111111111111"
+     },
+     "encounter": {
+      "reference": "Encounter/22222222-2222-4222-8222-222222222222"
+     },
+     "effectiveDateTime": "2026-10-20T08:00:00+00:00",
+     "id": "55555555-5555-4555-8555-555555555556-waist-cm",
+     "code": {
+      "coding": [
+       {
+        "system": "http://loinc.org",
+        "code": "8280-0",
+        "display": "Waist circumference"
+       }
+      ]
+     },
+     "valueQuantity": {
+      "value": 96.0,
+      "unit": "cm",
+      "system": "http://unitsofmeasure.org",
+      "code": "cm"
+     }
+    },
+    "request": {
+     "method": "PUT",
+     "url": "Observation/55555555-5555-4555-8555-555555555556-waist-cm"
+    }
+   },
+   {
+    "fullUrl": "urn:uuid:33e4cfcf-1c0f-5c42-9d2a-8a9c4c989cc3",
+    "resource": {
+     "resourceType": "Observation",
+     "id": "11111111-1111-4111-8111-111111111111-findrisc-family-history-diabetes",
+     "status": "final",
+     "category": [
+      {
+       "coding": [
+        {
+         "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+         "code": "survey",
+         "display": "Survey"
+        }
+       ]
+      }
+     ],
+     "code": {
+      "coding": [
+       {
+        "system": "https://surgiscan.health/fhir/CodeSystem/findrisc-item",
+        "code": "family-history-diabetes"
+       }
+      ]
+     },
+     "subject": {
+      "reference": "Patient/11111111-1111-4111-8111-111111111111"
+     },
+     "effectiveDateTime": "2026-10-20T08:05:00+00:00",
+     "valueCodeableConcept": {
+      "coding": [
+       {
+        "system": "https://surgiscan.health/fhir/CodeSystem/findrisc-answer",
+        "code": "first_degree"
+       }
+      ]
+     }
+    },
+    "request": {
+     "method": "PUT",
+     "url": "Observation/11111111-1111-4111-8111-111111111111-findrisc-family-history-diabetes"
+    }
+   },
+   {
+    "fullUrl": "urn:uuid:7072c8ce-b436-5e27-8e65-07004b49b84f",
+    "resource": {
+     "resourceType": "Observation",
+     "id": "11111111-1111-4111-8111-111111111111-findrisc-history-high-glucose",
+     "status": "final",
+     "category": [
+      {
+       "coding": [
+        {
+         "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+         "code": "survey",
+         "display": "Survey"
+        }
+       ]
+      }
+     ],
+     "code": {
+      "coding": [
+       {
+        "system": "https://surgiscan.health/fhir/CodeSystem/findrisc-item",
+        "code": "history-high-glucose"
+       }
+      ]
+     },
+     "subject": {
+      "reference": "Patient/11111111-1111-4111-8111-111111111111"
+     },
+     "effectiveDateTime": "2026-10-20T08:05:00+00:00",
+     "valueCodeableConcept": {
+      "coding": [
+       {
+        "system": "https://surgiscan.health/fhir/CodeSystem/findrisc-answer",
+        "code": "no"
+       }
+      ]
+     }
+    },
+    "request": {
+     "method": "PUT",
+     "url": "Observation/11111111-1111-4111-8111-111111111111-findrisc-history-high-glucose"
+    }
+   },
+   {
+    "fullUrl": "urn:uuid:26606a0e-c76d-55ae-94c4-291ab6ff066c",
+    "resource": {
+     "resourceType": "Observation",
+     "id": "11111111-1111-4111-8111-111111111111-findrisc-physically-active-daily",
+     "status": "final",
+     "category": [
+      {
+       "coding": [
+        {
+         "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+         "code": "survey",
+         "display": "Survey"
+        }
+       ]
+      }
+     ],
+     "code": {
+      "coding": [
+       {
+        "system": "https://surgiscan.health/fhir/CodeSystem/findrisc-item",
+        "code": "physically-active-daily"
+       }
+      ]
+     },
+     "subject": {
+      "reference": "Patient/11111111-1111-4111-8111-111111111111"
+     },
+     "effectiveDateTime": "2026-10-20T08:05:00+00:00",
+     "valueCodeableConcept": {
+      "coding": [
+       {
+        "system": "https://surgiscan.health/fhir/CodeSystem/findrisc-answer",
+        "code": "no"
+       }
+      ]
+     }
+    },
+    "request": {
+     "method": "PUT",
+     "url": "Observation/11111111-1111-4111-8111-111111111111-findrisc-physically-active-daily"
+    }
+   }
+  ]
+ }
+}

@@ -14,8 +14,12 @@ Three translations, each matching what SurgiScan's loader does:
   * A blood pressure arrives as two observations (8480-6 systolic, 8462-4
     diastolic) from one panel; they are paired back into one reading.
 
-Not loaded yet: FINDRISC inputs (intake answers are not exported over FHIR),
-so the diabetes-risk rule does not run in the engine.
+FINDRISC inputs (facts.risk) are built the way SurgiScan's _risk_inputs builds
+them: BMI and waist from the newest vitals that have them (BMI from weight
+and the newest height when no BMI was recorded); the four intake answers from
+SurgiScan's FINDRISC observations; "ever high blood sugar" also yes from a
+coded R73/O24; blood-pressure medicine yes from an antihypertensive or a coded
+hypertension, and no when neither is on record. Unknown stays None.
 """
 
 import dataclasses
@@ -33,6 +37,14 @@ LAB_NAMES = {
 }
 VITAL_HBA1C, VITAL_GLUCOSE = "4548-4", "15074-8"
 SYSTOLIC, DIASTOLIC = "8480-6", "8462-4"
+BMI, WEIGHT, HEIGHT, WAIST = "39156-5", "29463-7", "8302-2", "8280-0"
+# SurgiScan's intake answers (its CodeSystem findrisc-item) -> RiskInputs field.
+FINDRISC_ITEMS = {
+    "family-history-diabetes": ("family_history_diabetes", "family"),
+    "history-high-glucose": ("history_high_glucose", "high_glucose"),
+    "physically-active-daily": ("physically_active_daily", "activity"),
+    "daily-fruit-veg": ("daily_fruit_veg", "fruit_veg"),
+}
 
 
 def _utc_naive(value):
@@ -121,13 +133,64 @@ def load_facts(conn, patient_id, now):
                 target.append(cf.Medicine(name=m["name"] or "", agent=hit[0], drug_class=hit[1],
                                           table="medication", row_id=str(m["id"]), at=at))
 
-    dob = cur.execute("SELECT date_of_birth FROM patient WHERE id = %s",
+    dob = cur.execute("SELECT date_of_birth, sex FROM patient WHERE id = %s",
                       (patient_id,)).fetchone()
     if dob and dob["date_of_birth"]:
         born = dob["date_of_birth"]
         today = now.date()
         facts.age = today.year - born.year - ((today.month, today.day) < (born.month, born.day))
+        facts.risk = _risk_inputs(cur, patient_id, facts.age, dob["sex"], obs, conditions)
     return facts
+
+
+def _risk_inputs(cur, patient_id, age, sex, obs, conditions):
+    """FINDRISC inputs with where each came from, as SurgiScan builds them."""
+    r = cf.RiskInputs(age=age, sex=sex)
+    r.sources["age"] = "date of birth"
+    dates = []
+
+    vitals = defaultdict(dict)                       # one vitals event = one timestamp
+    for o in obs:
+        if o["category"] == "vital-signs" and o["code"] in (BMI, WEIGHT, HEIGHT, WAIST):
+            vitals[o["effective_at"]][o["code"]] = cf._num(o["value_numeric"])
+    newest_first = sorted(vitals.items(), key=lambda kv: kv[0], reverse=True)
+    height = next((v[HEIGHT] for _, v in newest_first if v.get(HEIGHT)), None)
+    for at, v in newest_first:
+        bmi = v.get(BMI) or (v[WEIGHT] / (height / 100) ** 2 if v.get(WEIGHT) and height else None)
+        if bmi and r.bmi is None and 12 <= bmi <= 80:
+            r.bmi, r.sources["bmi"] = round(bmi, 1), f"vitals {_iso(at)[:10]}"
+            dates.append(_utc_naive(at))
+        if v.get(WAIST) and r.waist_cm is None:
+            r.waist_cm, r.sources["waist"] = v[WAIST], f"vitals {_iso(at)[:10]}"
+            dates.append(_utc_naive(at))
+
+    for a in cur.execute(
+            "SELECT DISTINCT ON (code) code, value_code, effective_at FROM observation "
+            "WHERE patient_id = %s AND code = ANY(%s) AND value_code IS NOT NULL "
+            "ORDER BY code, effective_at DESC NULLS LAST",
+            (patient_id, list(FINDRISC_ITEMS))).fetchall():
+        field, item = FINDRISC_ITEMS[a["code"]]
+        answer = a["value_code"]
+        setattr(r, field, answer if field == "family_history_diabetes"
+                else {"yes": True, "no": False}.get(answer))
+        r.sources[item] = "patient history"
+        if a["effective_at"]:
+            dates.append(_utc_naive(a["effective_at"]))
+
+    glucose = next((c for c in conditions if cf.is_high_glucose_code(c["icd10_code"])), None)
+    if glucose:
+        r.history_high_glucose, r.sources["high_glucose"] = True, f"coded {glucose['icd10_code']}"
+
+    bp_med = next((m["name"] for m in cur.execute(
+        "SELECT name, atc_code FROM medication WHERE patient_id = %s "
+        "AND coalesce(status, 'active') NOT IN ('stopped', 'entered-in-error')", (patient_id,)).fetchall()
+        if cf.is_antihypertensive(m["name"], m["atc_code"])), None)
+    htn = next((c for c in conditions if cf.is_hypertension_code(c["icd10_code"])), None)
+    r.bp_medicine = bool(bp_med or htn)
+    r.sources["bp_medicine"] = (f"medicine: {bp_med.strip()}" if bp_med else
+                                f"coded {htn['icd10_code']}" if htn else "none on the medicine list")
+    r.as_of = max((d for d in dates if d), default=None)
+    return r
 
 
 def rule_now(now):
