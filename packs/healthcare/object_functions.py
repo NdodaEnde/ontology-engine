@@ -11,6 +11,7 @@ from ontology_engine.runtime.repository import NotFound
 from . import imaging, patient_risk, twin
 from .rules import case_finding as cf
 from .rules.flags import _finding
+from .rules.compare import compare
 from .rules.loader import load_facts, rule_now
 
 WHATIF_PARAMS = {
@@ -56,6 +57,12 @@ def declare(cur):
                      "readings (history). Lists missing inputs instead of guessing; does not "
                      "apply to established cardiovascular disease or ages outside 40-74"),
         requires_pii=True)
+    declare_function(
+        cur, "flag_agreement", function_ref="flag_agreement",
+        params_schema={"type": "object", "additionalProperties": False},
+        description=("Shadow mode: per case-finding rule, how many patients the engine and "
+                     "SurgiScan both flag, and how many only one of them does. Counts for "
+                     "everyone; the differing patients' ids only for a PII-cleared caller"))
     declare_function(
         cur, "patient_imaging", function_ref="patient_imaging", applies_to_type="patient",
         params_schema={"type": "object", "additionalProperties": False},
@@ -116,3 +123,8 @@ def patient_cvd_risk(call, patient_id, params):
 @register_object_function("patient_imaging")
 def patient_imaging(call, patient_id, params):
     return imaging.patient_imaging(call.conn, patient_id)
+
+
+@register_object_function("flag_agreement")
+def flag_agreement(call, _object_id, params):
+    return {"rules": compare(call.conn, with_patients=call.role == "app_pii")}

@@ -110,6 +110,18 @@ DIAGNOSTIC_REPORT_PROPERTIES = [
     ("effective_at",   "timestamp", False, True,  False),
 ]
 
+# SurgiScan's own case-finding flags (FHIR Flag), kept beside the engine's
+# clinical_flag so the two can be compared while the engine runs in shadow
+# mode (rules/compare.py). Sent only while the rule holds: active = awaiting
+# a decision, inactive = a clinician confirmed or dismissed it.
+SOURCE_FLAG_PROPERTIES = [
+    ("source_ref",   "text",      True,  True,  False),
+    ("rule_id",      "text",      False, True,  False),
+    ("rule_version", "text",      False, False, False),
+    ("status",       "text",      False, True,  False),   # active / inactive
+    ("raised_at",    "timestamp", False, False, False),
+]
+
 # (Above: an AI report and every doctor's reading of the same image carry the
 # same analysis_ref, so they pair even for an outside image with no study.)
 
@@ -141,6 +153,7 @@ TYPES = (
     ("allergy",     "allergy",     ALLERGY_PROPERTIES),
     ("imaging_study", "imaging_study", IMAGING_STUDY_PROPERTIES),
     ("diagnostic_report", "diagnostic_report", DIAGNOSTIC_REPORT_PROPERTIES),
+    ("source_flag", "source_flag", SOURCE_FLAG_PROPERTIES),
 )
 
 # (link api_name, from type, to type, fk on the "to" side)
@@ -158,6 +171,7 @@ LINKS = (
     ("patient_reports",      "patient", "diagnostic_report", "patient_id"),
     ("study_reports",        "imaging_study", "diagnostic_report", "imaging_study_id"),
     ("study_observations",   "imaging_study", "observation", "imaging_study_id"),
+    ("patient_source_flags", "patient", "source_flag", "patient_id"),
 )
 
 
@@ -278,12 +292,19 @@ FHIR_FEEDS = (
         "effectiveDateTime": "effective_at",
     }, {**_by_patient("patient_reports"),
         "imagingStudy.0.id": {"link": "study_reports", "match": "source_ref", "optional": True}}),
+    ("flags", "source_flag", {"resource_type": "Flag"}, {
+        "id": "source_ref",
+        "code.coding@clinical-flag-rule.code": "rule_id",
+        "code.coding@clinical-flag-rule.version": "rule_version",
+        "status": "status",
+        "period.start": "raised_at",
+    }, _by_patient("patient_source_flags")),
 )
 
 # Patients and visits first (everything links to them), and imaging studies
 # before observations and reports, which link to the study.
 FHIR_FEED_ORDER = ("patients", "visits", "conditions", "allergies", "imaging_studies",
-                   "observations", "medications", "diagnostic_reports")
+                   "observations", "medications", "diagnostic_reports", "flags")
 assert set(FHIR_FEED_ORDER) == {feed for feed, *_ in FHIR_FEEDS}
 
 # Patients MERGE and MATCH: the same person may already be in the engine from
