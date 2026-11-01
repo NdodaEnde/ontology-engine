@@ -47,8 +47,17 @@
 		-Server
 	}
 
+	# The access log keeps method, path, status, timing and the client, never
+	# a query string: queries can carry signed-link tokens, ids and dates of a
+	# patient's record. The Referer header goes too, since it repeats the
+	# previous page's query. Credential headers (Authorization, Cookie) are
+	# already logged as REDACTED by Caddy's default (log_credentials off).
 	log {
 		output file /data/access.log
-		format json
+		format filter {
+			request>uri regexp `\?.*` "?[redacted]"
+			request>headers>Referer delete
+			wrap json
+		}
 	}
 }

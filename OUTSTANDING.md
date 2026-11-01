@@ -177,12 +177,11 @@ and GP-network pilots. Deployment decision: **hosted by us in af-south-1**.
   your scope is allowed. One consequence to revisit: an LLM-proposed action
   runs as `llm:<name>`, which holds no row_scope_grant, so the bridge cannot
   act on scoped types until it proposes on behalf of its `scope_user`.
-- **Caddy's access log records full query strings (security review,
-  2026-10-31).** The app logs parameter NAMES only, but `/data/access.log`
-  keeps `request.uri` whole, so `?sa_id=...` filters and closure-link tokens
-  reach disk. Fix: a `format filter` on `request>uri` that strips the query,
-  validated with the plugin-built Caddy image before deploy (it cannot be
-  validated without it).
+- ~~Caddy's access log records full query strings~~ — **fixed 2026-11-01.**
+  `format filter` strips the query from `request>uri` and drops the Referer
+  header; Authorization and Cookie stay REDACTED by Caddy's default. The
+  `caddy` job in `verify.yml` validates the Caddyfile with the plugin-built
+  image on every push.
 - ~~No edge rate limiting~~ / ~~no metrics endpoint~~ — **built 2026-08-18.**
   `/metrics` (Prometheus text, token-walled, route-template labels so a probing
   crawler cannot mint series) + Caddy `rate_limit` on the auth endpoints
