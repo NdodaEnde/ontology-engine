@@ -103,8 +103,7 @@ def case_findings(call, patient_id, params):
     now = dt.datetime.now(dt.timezone.utc)
     facts = load_facts(call.conn, patient_id, now)
     return {"findings": [_finding(f) for f in cf.evaluate(facts, rule_now(now))],
-            "evaluated_at": now.isoformat(),
-            "note": "risk scoring (FINDRISC) is not run in the engine yet"}
+            "evaluated_at": now.isoformat()}
 
 
 @register_object_function("patient_cvd_risk")
