@@ -26,6 +26,8 @@ tenant's own registry does not.
     oe_admin.py grant-scope    --url ... --user alice --type case --value W1
     oe_admin.py revoke-scope   --url ... --user alice --type case [--value W1]
     oe_admin.py show-user      --url ... --user alice
+    oe_admin.py retention      --url ... --table '*' --days 2190 --reason "HPCSA: 6 years after last contact"
+    oe_admin.py prune-history  --url ... [--apply]
 """
 
 import argparse
@@ -207,6 +209,28 @@ def cmd_evaluate_rules(args) -> int:
     return 0
 
 
+def cmd_retention(args) -> int:
+    from ontology_engine import retention
+    with _connect(args.url) as conn:
+        retention.set_policy(conn, args.table, args.days, args.reason)
+    print(f"history of {args.table!r}: superseded versions kept {args.days} days ({args.reason})")
+    return 0
+
+
+def cmd_prune_history(args) -> int:
+    """Dry run unless --apply: what retention would remove, per table."""
+    import getpass
+    from ontology_engine import retention
+    with _connect(args.url) as conn:
+        result = retention.prune(conn, actor=f"oe_admin:{getpass.getuser()}", apply=args.apply)
+    if not result:
+        print("no retention policy: nothing is pruned (set one with `retention`)")
+    for table, r in result.items():
+        done = f", removed {r['removed']}" if "removed" in r else ""
+        print(f"{table}: {r['removable']} version(s) closed before {r['cutoff'][:10]}{done}")
+    return 0
+
+
 def cmd_link_surgiscan(args) -> int:
     with _connect(args.url) as conn:
         sso.link_subject(conn, args.user, args.subject)
@@ -358,6 +382,16 @@ def main(argv=None) -> int:
                                  help="run case-finding for changed patients (cron)"))
     sp.add_argument("--all", action="store_true", help="every patient, not only changed ones")
     sp.set_defaults(fn=cmd_evaluate_rules)
+
+    sp = with_url(sub.add_parser("retention", help="how long superseded history is kept, per table"))
+    sp.add_argument("--table", required=True, help="a backing table, or '*' for every other table")
+    sp.add_argument("--days", type=int, required=True)
+    sp.add_argument("--reason", required=True, help="the legal or policy basis, recorded with it")
+    sp.set_defaults(fn=cmd_retention)
+
+    sp = with_url(sub.add_parser("prune-history", help="remove history past retention (dry run by default)"))
+    sp.add_argument("--apply", action="store_true", help="remove, not just report")
+    sp.set_defaults(fn=cmd_prune_history)
 
     sp = with_url(sub.add_parser("link-surgiscan",
                                  help="let a SurgiScan account sign in as this engine user"))

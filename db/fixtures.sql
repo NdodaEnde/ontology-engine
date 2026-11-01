@@ -676,12 +676,20 @@ BEGIN
     RETURN NULL;
 END $$;
 
--- History is history: a version is never edited or removed. The one change
--- allowed is closing an open version (valid_to from NULL to a time).
+-- History is history: a version is never edited. The one change allowed is
+-- closing an open version (valid_to from NULL to a time). The one removal
+-- allowed is retention (ontology_engine/retention.py): a version CLOSED before
+-- the cutoff that run declared in app.history_prune_before. An open version,
+-- or one closed after the cutoff, cannot be removed, prune run or not.
 CREATE OR REPLACE FUNCTION object_history_guard() RETURNS trigger
 LANGUAGE plpgsql AS $$
+DECLARE
+    cutoff timestamptz := nullif(current_setting('app.history_prune_before', true), '')::timestamptz;
 BEGIN
     IF TG_OP = 'DELETE' THEN
+        IF cutoff IS NOT NULL AND OLD.valid_to IS NOT NULL AND OLD.valid_to < cutoff THEN
+            RETURN OLD;
+        END IF;
         RAISE EXCEPTION 'object_history is append-only: DELETE is not permitted';
     END IF;
     IF OLD.valid_to IS NOT NULL
@@ -722,6 +730,26 @@ SELECT h.*
 REVOKE ALL ON object_history FROM app_read, app_pii;
 GRANT SELECT ON object_history_redacted TO app_read, app_pii;
 GRANT SELECT ON object_history_cleared TO app_pii;
+
+-- How long superseded versions are kept, per table ('*' = every other table).
+-- No row, no pruning: retention is a decision about law (for health records
+-- in South Africa, HPCSA guidance is at least six years after the last
+-- contact), so the engine never assumes one.
+CREATE TABLE IF NOT EXISTS history_retention (
+    table_name  text PRIMARY KEY,
+    keep_days   integer NOT NULL CHECK (keep_days >= 1),
+    reason      text NOT NULL
+);
+
+-- Every prune run, so the removal itself is on record.
+CREATE TABLE IF NOT EXISTS history_prune_log (
+    id            bigserial PRIMARY KEY,
+    run_at        timestamptz NOT NULL DEFAULT now(),
+    actor         text NOT NULL,
+    table_name    text NOT NULL,
+    cutoff        timestamptz NOT NULL,
+    rows_removed  integer NOT NULL
+);
 
 -- ──────────────────────────────────────────────────────────────────────────
 -- Where each recurring evaluation got to (step 4c): the case-finding rules
