@@ -217,12 +217,17 @@ def _append(cur, source, mapping, mapped, natural_key, dry_run):
 
 # --- the entry point ---------------------------------------------------------
 def sync(conn, source_api_name: str, feed: str, *, dry_run: bool = False,
-         records=None) -> dict:
+         records=None, seen=None) -> dict:
     """Run one feed from one source. Returns {run_id, counts, status}.
 
     `records`, when given, replaces the adapter's read: records PUSHED to the
     engine (ingest/push.py) take exactly the path a file's do — mapping, links,
     rejects, provenance, the run ledger — so a push is not a second pipeline.
+
+    `seen`, when given, is a set this run adds every natural key it met to,
+    written or rejected, and None for a record rejected before it had one.
+    Snapshot reconciliation (ingest/reconcile.py) deletes only what a push
+    left out, so a record that merely failed validation must count as sent.
 
     dry_run reads, maps, coerces and files rejects, but writes nothing to the
     target tables. It is the first thing to run at a client site: it turns "your
@@ -251,6 +256,8 @@ def sync(conn, source_api_name: str, feed: str, *, dry_run: bool = False,
                 with conn.transaction():
                     mapped = map_record(raw, mapping)
                     natural_key = natural_key_of(mapped, mapping)
+                    if seen is not None:
+                        seen.add(natural_key)
                     # Resolved FKs are folded in BEFORE hashing, so a record
                     # re-pointed at a different parent counts as changed.
                     resolved, authoritative = resolve_links(cur, raw, mapping, link_cache)
@@ -264,6 +271,8 @@ def sync(conn, source_api_name: str, feed: str, *, dry_run: bool = False,
                                           authoritative)
                 counts[outcome] += 1
             except RecordRejected as e:
+                if seen is not None and natural_key is None:
+                    seen.add(None)
                 # The stored payload is redacted AT WRITE — the raw record is
                 # the one copy of the source data that would otherwise sit
                 # verbatim (full PID segments included) in a triage table.

@@ -308,6 +308,9 @@ def install_fhir_source(conn, api_name, config=None):
     config = dict(config or {})
     config["feeds"] = {feed: feed_cfg for feed, _, feed_cfg, _, _ in FHIR_FEEDS}
     config["feed_order"] = list(FHIR_FEED_ORDER)      # what a push runs, in order
+    # A push tagged as a snapshot is a patient's whole record from this
+    # source: what it leaves out is removed (ontology_engine/ingest/reconcile.py).
+    config["snapshot"] = {"scope_feed": "patients", "scope_fk": "patient_id"}
     cur = conn.cursor(row_factory=dict_row)
     source_id = cur.execute(
         "INSERT INTO source_system (api_name, adapter, config, description) "

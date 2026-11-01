@@ -36,20 +36,42 @@ from ..errors import UnknownAdapter
 from .adapters import register_adapter
 
 
-def resources_from_text(text: str) -> list:
+# A Bundle tagged with this says: for every patient (scope resource) in me, I
+# am that patient's WHOLE record from my source. The engine may then remove
+# what the source no longer sends (ingest/reconcile.py). Untagged bundles are
+# only ever upserted.
+SNAPSHOT_TAG = {"system": "urn:ontology-engine:push", "code": "snapshot"}
+
+
+class Parsed(list):
+    """The resources, plus what the Bundle said about itself: whether it is a
+    snapshot, and the resources it deletes ([(resourceType, id)], from
+    transaction entries whose request is DELETE)."""
+    snapshot = False
+    deleted: list = []
+
+
+def resources_from_text(text: str) -> Parsed:
     """A Bundle, a single resource, or NDJSON (one resource per line)."""
     text = text.strip()
     if not text:
-        return []
+        return Parsed()
     try:
         doc = json.loads(text)
     except json.JSONDecodeError:
-        return [json.loads(line) for line in text.splitlines() if line.strip()]
+        return Parsed(json.loads(line) for line in text.splitlines() if line.strip())
     if isinstance(doc, list):
-        return doc
-    if doc.get("resourceType") == "Bundle":
-        return [e["resource"] for e in doc.get("entry", []) if e.get("resource")]
-    return [doc]
+        return Parsed(doc)
+    if doc.get("resourceType") != "Bundle":
+        return Parsed([doc])
+    out = Parsed(e["resource"] for e in doc.get("entry", []) if e.get("resource"))
+    tags = (doc.get("meta") or {}).get("tag") or []
+    out.snapshot = any(t.get("system") == SNAPSHOT_TAG["system"]
+                       and t.get("code") == SNAPSHOT_TAG["code"] for t in tags)
+    out.deleted = [tuple(e["request"]["url"].split("/", 1)) for e in doc.get("entry", [])
+                   if (e.get("request") or {}).get("method") == "DELETE"
+                   and "/" in (e["request"].get("url") or "")]
+    return out
 
 
 def _alias(system: str) -> str:
@@ -142,6 +164,12 @@ class FhirAdapter:
 
     def records_for(self, resources, config, feed):
         return records(resources, self._feed_config(config, feed))
+
+    def snapshot_of(self, parsed, config, feed):
+        """(is this push a snapshot?, ids the push deletes of `feed`'s resource type)."""
+        wanted = self._feed_config(config, feed)["resource_type"]
+        return (getattr(parsed, "snapshot", False),
+                [rid for rtype, rid in getattr(parsed, "deleted", []) if rtype == wanted])
 
     def read(self, config, feed):
         feed_config = self._feed_config(config, feed)
