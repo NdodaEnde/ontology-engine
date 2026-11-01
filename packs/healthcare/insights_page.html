@@ -1,0 +1,417 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Patient insights</title>
+<style>
+  :root {
+    --bg:#fbfbfa; --panel:#fff; --ink:#1b1b19; --muted:#6b6b66; --line:#e3e3df;
+    --accent:#2a5db0; --scenario:#b5651d; --warn:#a8500f; --danger:#a32e2e; --ok:#2b6b3f;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#16161a; --panel:#1e1e23; --ink:#ececea; --muted:#9a9a94;
+            --line:#31313a; --accent:#7aa3e8; --scenario:#e0a060; --warn:#e0a060;
+            --danger:#e08080; --ok:#7cc496; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink);
+         font:14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { display:flex; align-items:center; gap:16px; padding:14px 24px;
+           border-bottom:1px solid var(--line); background:var(--panel); }
+  header h1 { font-size:16px; margin:0; }
+  header a { color:var(--accent); text-decoration:none; }
+  main { max-width:1120px; margin:0 auto; padding:24px 16px 64px; }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:8px;
+            padding:20px; margin-bottom:24px; }
+  h2 { font-size:15px; margin:0 0 4px; }
+  h3 { font-size:13px; margin:16px 0 8px; }
+  .lead { color:var(--muted); margin:0 0 16px; }
+  .row { display:flex; gap:12px; flex-wrap:wrap; align-items:end; }
+  label { display:flex; flex-direction:column; gap:4px; color:var(--muted); font-size:12px; }
+  label.inline { flex-direction:row; align-items:center; gap:8px; color:var(--ink); font-size:13px; }
+  input, select, button { font:inherit; color:var(--ink); }
+  input, select { padding:6px 8px; border:1px solid var(--line); border-radius:6px; background:var(--bg); min-width:0; }
+  input[type=range] { padding:0; }
+  button { padding:7px 14px; border-radius:6px; border:1px solid var(--accent);
+           background:var(--accent); color:#fff; cursor:pointer; }
+  button:disabled { opacity:.55; cursor:wait; }
+  .grow { flex:1 1 260px; }
+  .who { margin-top:12px; color:var(--muted); }
+  .who strong { color:var(--ink); }
+  .big { font-size:34px; font-weight:650; font-variant-numeric:tabular-nums; line-height:1.1; }
+  .chip { display:inline-block; padding:2px 8px; border-radius:999px; font-size:12px;
+          border:1px solid var(--line); color:var(--muted); margin:2px 4px 2px 0; }
+  .chip.b0 { color:var(--ok); border-color:var(--ok); }
+  .chip.b1 { color:var(--warn); border-color:var(--warn); }
+  .chip.b2, .chip.b3, .chip.b4 { color:var(--danger); border-color:var(--danger); }
+  .chip.high { color:var(--danger); border-color:var(--danger); }
+  .chip.moderate { color:var(--warn); border-color:var(--warn); }
+  .headline { display:flex; gap:24px; align-items:flex-end; flex-wrap:wrap; }
+  .compare { display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-top:12px; }
+  .card { border:1px solid var(--line); border-radius:8px; padding:14px; }
+  .card h4 { margin:0 0 6px; font-size:12px; color:var(--muted); font-weight:500; }
+  .better { color:var(--ok); } .worse { color:var(--danger); }
+  .note { color:var(--muted); font-size:12px; margin-top:10px; }
+  .msg { padding:10px 12px; border-radius:6px; margin:12px 0 0;
+         background:color-mix(in srgb, var(--danger) 10%, transparent); color:var(--danger); }
+  .msg.info { background:color-mix(in srgb, var(--accent) 10%, transparent); color:var(--accent); }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { padding:5px 6px; border-bottom:1px solid var(--line); text-align:left; vertical-align:top; }
+  th { color:var(--muted); font-weight:500; font-size:12px; }
+  td.n, th.n { text-align:right; font-variant-numeric:tabular-nums; }
+  .tablewrap { overflow-x:auto; }
+  .three { display:grid; grid-template-columns:repeat(3, 1fr); gap:12px; margin-top:8px; }
+  svg { width:100%; height:auto; display:block; }
+  .finding { border-left:3px solid var(--warn); padding:6px 10px; margin:8px 0; }
+  .finding .t { font-weight:600; }
+  @media (max-width:760px) { .compare, .three { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Patient insights</h1>
+  <a href="/console">&larr; Console</a>
+</header>
+<main>
+  <div id="auth" class="msg info" hidden>Sign in through the <a href="/console">console</a> first; this page uses the same session.</div>
+
+  <section aria-labelledby="pick-h">
+    <h2 id="pick-h">Patient</h2>
+    <p class="lead">Choose a patient. Every result below runs with your role: personal results need the PII-cleared role.</p>
+    <div class="row">
+      <label class="grow">Search by name, file number or ID
+        <input id="q" type="search" autocomplete="off" placeholder="Type to filter">
+      </label>
+      <label class="grow">Patient
+        <select id="patient"></select>
+      </label>
+      <button id="open">Open</button>
+    </div>
+    <div id="who" class="who"></div>
+    <div id="pick-msg"></div>
+  </section>
+
+  <section aria-labelledby="risk-h">
+    <h2 id="risk-h">Heart attack and stroke risk</h2>
+    <p class="lead">WHO 2019 10-year risk, calibrated for the region, from what is on record. Nothing is guessed: a missing input is named instead.</p>
+    <div id="risk"></div>
+  </section>
+
+  <section aria-labelledby="img-h">
+    <h2 id="img-h">Imaging</h2>
+    <p class="lead">Each chest X-ray: the AI's second read (findings at moderate or high level) beside the doctor's reading. The doctor's reading is the diagnosis.</p>
+    <div id="imaging"></div>
+  </section>
+
+  <section aria-labelledby="cf-h">
+    <h2 id="cf-h">Case finding now</h2>
+    <p class="lead">What the hypertension and diabetes rules find for this patient today, with the evidence. Shown here, not stored.</p>
+    <div id="findings"></div>
+  </section>
+
+  <section aria-labelledby="agree-h">
+    <h2 id="agree-h">Shadow mode: engine and SurgiScan flags</h2>
+    <p class="lead">For every patient, per rule: flagged by both, by the engine only, or by SurgiScan only. Differences must be explained before the engine's flags are shown to clinicians.</p>
+    <div id="agreement"></div>
+  </section>
+</main>
+
+<script>
+const $ = s => document.querySelector(s);
+const TOKEN = (() => { try { return localStorage.getItem('token') || ''; } catch (e) { return ''; } })();
+const SVGNS = 'http://www.w3.org/2000/svg';
+const BANDS = ['<5%', '5% to <10%', '10% to <20%', '20% to <30%', '≥30%'];
+
+function el(tag, attrs, ...kids) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k === 'onclick') n.onclick = v; else n.setAttribute(k, v);
+  }
+  for (const k of kids) if (k != null) n.append(k instanceof Node ? k : document.createTextNode(String(k)));
+  return n;
+}
+function svg(tag, attrs, text) {
+  const n = document.createElementNS(SVGNS, tag);
+  for (const [k, v] of Object.entries(attrs || {})) n.setAttribute(k, v);
+  if (text != null) n.textContent = text;
+  return n;
+}
+function msg(text, info) { return el('div', { class: 'msg' + (info ? ' info' : '') }, text); }
+const day = iso => iso ? String(iso).slice(0, 10) : '';
+const pct = v => v == null ? '–' : (Math.round(v * 10) / 10) + '%';
+
+class Forbidden extends Error {}
+async function api(path, body) {
+  const r = await fetch(path, {
+    method: body ? 'POST' : 'GET',
+    headers: Object.assign({ 'Authorization': 'Bearer ' + TOKEN },
+                           body ? { 'Content-Type': 'application/json' } : {}),
+    body: body ? JSON.stringify(body) : undefined });
+  if (r.status === 401) { $('#auth').hidden = false; throw new Error('Please sign in through the console.'); }
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 403) throw new Forbidden(j.detail || 'Your role cannot see this.');
+  if (!r.ok) throw new Error(j.detail || ('request failed: ' + r.status));
+  return j.data;
+}
+const fn = (name, objectId, params) => api('/functions/' + name, { object_id: objectId, params: params || {} });
+function fail(where, e) {
+  $(where).replaceChildren(msg(e instanceof Forbidden
+    ? 'Personal results need the PII-cleared role. Ask an administrator if you need them.' : e.message, e instanceof Forbidden));
+}
+
+// ── patient picker ─────────────────────────────────────────────────────────
+let PATIENTS = [];
+function label(p) {
+  const name = [p.given_name, p.surname].filter(Boolean).join(' ');
+  const ids = [p.file_number, p.practice_file_number].filter(Boolean).join(' / ');
+  return (name || 'Name hidden for your role · ' + String(p.id).slice(0, 8)) + (ids ? ' · ' + ids : '')
+    + (p.date_of_birth ? ' · born ' + p.date_of_birth : '');
+}
+function fillPicker() {
+  const q = $('#q').value.trim().toLowerCase();
+  const shown = PATIENTS.filter(p => !q || [p.given_name, p.surname, p.file_number, p.practice_file_number, p.sa_id]
+    .some(v => v && String(v).toLowerCase().includes(q))).slice(0, 200);
+  $('#patient').replaceChildren(...shown.map(p => el('option', { value: p.id }, label(p))));
+  return shown.length;
+}
+function remember(found) {
+  for (const p of found) if (!PATIENTS.some(x => x.id === p.id)) PATIENTS.push(p);
+}
+// The first page of patients is filtered as you type; past it, Enter (or an
+// empty local result) asks the server for an exact surname, file number or ID.
+async function serverSearch() {
+  const q = $('#q').value.trim();
+  if (!q) return;
+  const surname = q.charAt(0).toUpperCase() + q.slice(1).toLowerCase();
+  const asks = [['surname', surname], ['file_number', q], ['practice_file_number', q], ['sa_id', q]];
+  const found = (await Promise.all(asks.map(([k, v]) =>
+    api('/objects/patient?limit=50&' + k + '=' + encodeURIComponent(v)).catch(() => [])))).flat();
+  remember(found);
+  if (!fillPicker()) $('#pick-msg').replaceChildren(msg('No patient matches "' + q + '".', true));
+  else $('#pick-msg').replaceChildren();
+}
+async function loadPatients() {
+  try {
+    PATIENTS = await api('/objects/patient?limit=1000');
+    fillPicker();
+    if (!PATIENTS.length) $('#pick-msg').replaceChildren(msg('No patients are visible to you.', true));
+    const fromUrl = new URLSearchParams(location.search).get('patient');
+    if (fromUrl) {
+      // First in the list, so it is among the options shown whatever the list's length.
+      const linked = PATIENTS.find(p => p.id === fromUrl) || await api('/objects/patient/' + encodeURIComponent(fromUrl));
+      PATIENTS = [linked, ...PATIENTS.filter(p => p.id !== fromUrl)];
+      fillPicker(); $('#patient').value = fromUrl; openPatient();
+    }
+  } catch (e) { fail('#pick-msg', e); }
+}
+let pending;
+$('#q').addEventListener('input', () => {
+  clearTimeout(pending);
+  if (!fillPicker()) pending = setTimeout(serverSearch, 350);
+});
+$('#q').addEventListener('keydown', e => { if (e.key === 'Enter') serverSearch(); });
+$('#open').onclick = openPatient;
+
+function openPatient() {
+  const id = $('#patient').value;
+  if (!id) return;
+  const p = PATIENTS.find(x => x.id === id) || {};
+  $('#who').replaceChildren(el('strong', {}, label(p)), p.sex ? ' · ' + p.sex : '');
+  history.replaceState(null, '', '?patient=' + encodeURIComponent(id));
+  loadRisk(id); loadImaging(id); loadFindings(id);
+}
+
+// ── heart attack and stroke risk ───────────────────────────────────────────
+function bandClass(band) { const i = BANDS.indexOf(band); return 'chip b' + (i < 0 ? 0 : i); }
+const INPUT_NAMES = { age: 'Age', sex: 'Sex', sbp: 'Systolic BP', smoker: 'Smoker', bmi: 'BMI',
+                      total_cholesterol: 'Total cholesterol', diabetes: 'Diabetes' };
+function inputValue(k, v) {
+  if (typeof v.value === 'boolean') return v.value ? 'yes' : 'no';
+  return v.value + (v.unit ? ' ' + v.unit : '');
+}
+function inputWhen(v) {
+  if (v.readings) return v.readings.map(r => r.value + ' on ' + day(r.at)).join(', ');
+  return v.at ? day(v.at) : '';
+}
+
+async function loadRisk(id) {
+  $('#risk').replaceChildren(msg('Working it out…', true));
+  try {
+    const r = await fn('patient_cvd_risk', id, { history: true });
+    renderRisk(id, r);
+  } catch (e) { fail('#risk', e); }
+}
+
+function renderRisk(id, r) {
+  const out = [];
+  if (!r.applicable) {
+    out.push(msg('Not charted: ' + r.reason + '. The WHO chart does not apply; established cardiovascular disease is already high risk.', true));
+    return $('#risk').replaceChildren(...out);
+  }
+  if (r.missing && r.missing.length) {
+    out.push(msg('Not worked out. Missing: ' + r.missing.join('; ') + '.', true));
+  }
+  if (r.risk) {
+    out.push(el('div', { class: 'headline' },
+      el('div', {}, el('div', { class: 'big' }, pct(r.risk.percent)),
+         el('div', { class: 'note' }, 'chance of a heart attack or stroke in 10 years')),
+      el('div', {}, el('span', { class: bandClass(r.risk.band) }, r.risk.band),
+         el('span', { class: 'chip' }, r.risk.model),
+         el('span', { class: 'chip' }, (r.region || '').replaceAll('_', ' ')))));
+  }
+  const rows = Object.entries(r.used || {}).map(([k, v]) =>
+    el('tr', {}, el('td', {}, INPUT_NAMES[k] || k), el('td', {}, inputValue(k, v)),
+       el('td', {}, inputWhen(v)), el('td', { class: 'note' }, v.method || '')));
+  if (rows.length) out.push(el('h3', {}, 'What it used'), el('div', { class: 'tablewrap' },
+    el('table', {}, el('thead', {}, el('tr', {}, el('th', {}, 'Input'), el('th', {}, 'Value'),
+      el('th', {}, 'Recorded'), el('th', {}, 'How'))), el('tbody', {}, ...rows))));
+  for (const c of r.cautions || []) out.push(msg('Caution: ' + c, true));
+  if (r.risk) {
+    out.push(whatIf(id, r));
+    if (r.history && r.history.length) out.push(el('h3', {}, 'How it has moved'), historyChart(r));
+    else out.push(el('p', { class: 'note' }, 'No earlier score: the inputs were not all on record at earlier readings.'));
+  }
+  $('#risk').replaceChildren(...out);
+}
+
+function whatIf(id, r) {
+  const u = r.used, lab = 'total_cholesterol' in u;
+  const sbp = el('input', { type: 'range', min: '100', max: '200', step: '1', value: String(Math.round(u.sbp.value)) });
+  const sbpv = el('span', { class: 'note' }, sbp.value + ' mmHg');
+  sbp.addEventListener('input', () => { sbpv.textContent = sbp.value + ' mmHg'; });
+  const quit = el('input', { type: 'checkbox' });
+  const other = lab
+    ? el('input', { type: 'number', min: '2', max: '15', step: '0.1', value: String(u.total_cholesterol.value) })
+    : el('input', { type: 'number', min: '12', max: '70', step: '0.1', value: String(u.bmi.value) });
+  const result = el('div', {});
+  const go = el('button', {}, 'Compare');
+  go.onclick = async () => {
+    const changes = {};
+    if (Number(sbp.value) !== Math.round(u.sbp.value)) changes.sbp = Number(sbp.value);
+    if (u.smoker.value && quit.checked) changes.smoker = false;
+    const key = lab ? 'total_cholesterol' : 'bmi';
+    if (Number(other.value) !== Number(u[key].value)) changes[key] = Number(other.value);
+    if (!Object.keys(changes).length) return result.replaceChildren(msg('Change something first.', true));
+    go.disabled = true;
+    try {
+      const w = await fn('patient_cvd_risk', id, { what_if: changes });
+      const s = w.what_if;
+      if (!s.risk) return result.replaceChildren(msg(s.note || 'Not computable.', true));
+      const d = s.absolute_change;
+      result.replaceChildren(el('div', { class: 'compare' },
+        el('div', { class: 'card' }, el('h4', {}, 'Now'), el('div', { class: 'big' }, pct(w.risk.percent)),
+           el('span', { class: bandClass(w.risk.band) }, w.risk.band)),
+        el('div', { class: 'card' }, el('h4', {}, 'With the changes'), el('div', { class: 'big' }, pct(s.risk.percent)),
+           el('span', { class: bandClass(s.risk.band) }, s.risk.band),
+           el('div', { class: d < 0 ? 'better' : d > 0 ? 'worse' : 'note' },
+              (d > 0 ? '+' : '') + d + ' percentage points'))),
+        ...(s.note ? [el('p', { class: 'note' }, s.note)] : []));
+    } catch (e) { result.replaceChildren(msg(e.message)); }
+    finally { go.disabled = false; }
+  };
+  return el('div', {}, el('h3', {}, 'What if'),
+    el('div', { class: 'row' },
+      el('label', { class: 'grow' }, 'Systolic BP', sbp, sbpv),
+      u.smoker.value ? el('label', { class: 'inline' }, quit, 'Stops smoking') : null,
+      el('label', {}, lab ? 'Total cholesterol (mmol/L)' : 'BMI (kg/m²)', other),
+      go),
+    result);
+}
+
+function historyChart(r) {
+  const pts = [...r.history].reverse().concat([{ at: r.assessed_at, percent: r.risk.percent }]);
+  const W = Math.max(320, Math.round($('#risk').clientWidth || 880)), H = 170, L = 44, R = 24, T = 14, B = 30;
+  const xs = pts.map(p => Date.parse(p.at)), lo = Math.min(...xs), hi = Math.max(...xs);
+  const top = Math.max(10, Math.ceil(Math.max(...pts.map(p => p.percent)) / 5) * 5);
+  const X = t => L + (hi === lo ? (W - L - R) / 2 : (t - lo) / (hi - lo) * (W - L - R));
+  const Y = v => T + (1 - v / top) * (H - T - B);
+  const s = svg('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': '10-year risk at each earlier reading and now' });
+  for (let v = 0; v <= top; v += 5) {
+    s.append(svg('line', { x1: L, x2: W - R, y1: Y(v), y2: Y(v), stroke: 'var(--line)' }));
+    s.append(svg('text', { x: L - 6, y: Y(v) + 4, 'text-anchor': 'end', 'font-size': '12', fill: 'var(--muted)' }, v + '%'));
+  }
+  s.append(svg('polyline', { points: pts.map(p => X(Date.parse(p.at)) + ',' + Y(p.percent)).join(' '),
+                             fill: 'none', stroke: 'var(--accent)', 'stroke-width': '2' }));
+  pts.forEach((p, i) => {
+    const last = i === pts.length - 1;
+    s.append(svg('circle', { cx: X(Date.parse(p.at)), cy: Y(p.percent), r: last ? 5 : 3.5, fill: 'var(--accent)' }));
+    s.append(svg('text', { x: X(Date.parse(p.at)), y: H - 10, 'text-anchor': i === 0 ? 'start' : last ? 'end' : 'middle', 'font-size': '12',
+                           fill: 'var(--muted)' }, last ? 'now' : day(p.at)));
+  });
+  return s;
+}
+
+// ── imaging ────────────────────────────────────────────────────────────────
+async function loadImaging(id) {
+  $('#imaging').replaceChildren(msg('Loading…', true));
+  try {
+    const d = await fn('patient_imaging', id);
+    const parts = [];
+    for (const s of d.studies) {
+      parts.push(el('h3', {}, [s.modality, s.description, s.accession_number, day(s.started_at)].filter(Boolean).join(' · ')));
+      if (!s.images.length) parts.push(el('p', { class: 'note' }, 'No AI read or reading on this study.'));
+      s.images.forEach(i => parts.push(image(i)));
+    }
+    if (d.without_study.length) {
+      parts.push(el('h3', {}, 'Images from outside this practice'));
+      d.without_study.forEach(i => parts.push(image(i)));
+    }
+    $('#imaging').replaceChildren(...(parts.length ? parts : [el('p', { class: 'note' }, 'No imaging on record.')]));
+  } catch (e) { fail('#imaging', e); }
+}
+function image(i) {
+  const ai = i.ai, latest = i.readings.length ? i.readings[i.readings.length - 1] : null;
+  const aiCard = el('div', { class: 'card' }, el('h4', {}, 'AI second read' + (ai && ai.model_version ? ' · ' + ai.model_version : '')));
+  if (!ai) aiCard.append(el('p', { class: 'note' }, 'Not read by the AI.'));
+  else if (ai.outcome === 'refused') aiCard.append(msg(ai.conclusion, true));
+  else if (!ai.findings.length) aiCard.append(el('p', {}, 'No finding at moderate or high level.'));
+  else ai.findings.forEach(f => aiCard.append(el('span', { class: 'chip ' + f.level },
+    f.finding.replaceAll('_', ' ') + ' · ' + f.level + ' · ' + Math.round(f.probability * 100) + '%')));
+  const docCard = el('div', { class: 'card' }, el('h4', {}, "Doctor's reading"));
+  if (!latest) docCard.append(el('p', { class: 'note' }, 'No reading recorded yet.'));
+  else docCard.append(el('p', {}, latest.conclusion || latest.outcome));
+  const out = [el('div', { class: 'compare' }, aiCard, docCard)];
+  if (i.comparison) {
+    const col = (title, items) => el('div', { class: 'card' }, el('h4', {}, title),
+      items.length ? el('div', {}, ...items.map(x => el('span', { class: 'chip' }, x.replaceAll('_', ' ')))) : el('span', { class: 'note' }, 'none'));
+    out.push(el('div', { class: 'three' }, col('Both', i.comparison.both),
+      col('AI only', i.comparison.ai_only), col('Doctor only', i.comparison.doctor_only)));
+  }
+  return el('div', {}, ...out);
+}
+
+// ── case finding ───────────────────────────────────────────────────────────
+async function loadFindings(id) {
+  $('#findings').replaceChildren(msg('Loading…', true));
+  try {
+    const d = await fn('case_findings', id);
+    $('#findings').replaceChildren(...(d.findings.length ? d.findings.map(f =>
+      el('div', { class: 'finding' }, el('div', { class: 't' }, f.title), el('div', {}, f.summary),
+         el('div', { class: 'note' }, 'Next step: ' + f.recommended_action.replaceAll('_', ' ')))) :
+      [el('p', { class: 'note' }, 'The rules find nothing for this patient today.')]));
+  } catch (e) { fail('#findings', e); }
+}
+
+// ── shadow comparison ──────────────────────────────────────────────────────
+async function loadAgreement() {
+  try {
+    const d = await fn('flag_agreement', null);
+    const rules = Object.entries(d.rules);
+    if (!rules.length) return $('#agreement').replaceChildren(el('p', { class: 'note' }, 'No flags on either side yet.'));
+    $('#agreement').replaceChildren(el('div', { class: 'tablewrap' }, el('table', {},
+      el('thead', {}, el('tr', {}, el('th', {}, 'Rule'), el('th', { class: 'n' }, 'Both'),
+        el('th', { class: 'n' }, 'Engine only'), el('th', { class: 'n' }, 'SurgiScan only'),
+        el('th', { class: 'n' }, 'Decided in SurgiScan'), el('th', { class: 'n' }, 'Agreement'))),
+      el('tbody', {}, ...rules.map(([rule, r]) => el('tr', {}, el('td', {}, rule.replaceAll('_', ' ')),
+        el('td', { class: 'n' }, r.both), el('td', { class: 'n' }, r.engine_only),
+        el('td', { class: 'n' }, r.surgiscan_only), el('td', { class: 'n' }, r.decided_in_surgiscan),
+        el('td', { class: 'n' }, r.agreement == null ? '–' : Math.round(r.agreement * 100) + '%')))))));
+  } catch (e) { fail('#agreement', e); }
+}
+
+loadPatients();
+loadAgreement();
+</script>
+</body>
+</html>
