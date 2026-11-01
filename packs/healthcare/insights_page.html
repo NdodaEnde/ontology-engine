@@ -333,10 +333,15 @@ function historyChart(r) {
   }
   s.append(svg('polyline', { points: pts.map(p => X(Date.parse(p.at)) + ',' + Y(p.percent)).join(' '),
                              fill: 'none', stroke: 'var(--accent)', 'stroke-width': '2' }));
-  pts.forEach((p, i) => {
-    const last = i === pts.length - 1;
-    s.append(svg('circle', { cx: X(Date.parse(p.at)), cy: Y(p.percent), r: last ? 5 : 3.5, fill: 'var(--accent)' }));
-    s.append(svg('text', { x: X(Date.parse(p.at)), y: H - 10, 'text-anchor': i === 0 ? 'start' : last ? 'end' : 'middle', 'font-size': '12',
+  // Every point gets a dot; a date label only where it has room, right to left
+  // from "now", so narrow screens drop labels instead of overlapping them.
+  let keptX = Infinity;
+  [...pts].map((p, i) => [p, i]).reverse().forEach(([p, i]) => {
+    const last = i === pts.length - 1, x = X(Date.parse(p.at));
+    s.append(svg('circle', { cx: x, cy: Y(p.percent), r: last ? 5 : 3.5, fill: 'var(--accent)' }));
+    if (keptX - x < 84 && !last) return;
+    keptX = x;
+    s.append(svg('text', { x, y: H - 10, 'text-anchor': i === 0 ? 'start' : last ? 'end' : 'middle', 'font-size': '12',
                            fill: 'var(--muted)' }, last ? 'now' : day(p.at)));
   });
   return s;
