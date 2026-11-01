@@ -66,3 +66,19 @@ jobs:
         # A green suite with an unbuildable image is a deploy failure waiting to
         # happen at the worst moment.
         run: docker build -t ontology-engine:${{ github.sha }} .
+
+  caddy:
+    # The edge config is code too: the Caddyfile is validated by the same
+    # plugin-built image that serves it (deploy/Dockerfile.caddy), since a stock
+    # Caddy does not know rate_limit and cannot judge the file at all.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the edge image
+        run: docker build -f deploy/Dockerfile.caddy -t oe-caddy:${{ github.sha }} deploy
+      - name: Validate the Caddyfile
+        run: >-
+          docker run --rm -e OE_DOMAIN=engine.example.test
+          -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro"
+          oe-caddy:${{ github.sha }} caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
