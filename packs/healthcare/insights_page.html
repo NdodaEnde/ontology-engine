@@ -45,8 +45,7 @@
   .chip.b0 { color:var(--ok); border-color:var(--ok); }
   .chip.b1 { color:var(--warn); border-color:var(--warn); }
   .chip.b2, .chip.b3, .chip.b4 { color:var(--danger); border-color:var(--danger); }
-  .chip.high { color:var(--danger); border-color:var(--danger); }
-  .chip.moderate { color:var(--warn); border-color:var(--warn); }
+  button.link { background:none; border:0; color:var(--accent); padding:6px 0 0; text-decoration:underline; }
   .headline { display:flex; gap:24px; align-items:flex-end; flex-wrap:wrap; }
   .compare { display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-top:12px; }
   .card { border:1px solid var(--line); border-radius:8px; padding:14px; }
@@ -100,7 +99,7 @@
 
   <section aria-labelledby="img-h">
     <h2 id="img-h">Imaging</h2>
-    <p class="lead">Each chest X-ray: the AI's second read (findings at moderate or high level) beside the doctor's reading. The doctor's reading is the diagnosis.</p>
+    <p class="lead">Each chest X-ray: the AI's ranking of 14 findings beside the doctor's reading. The AI flags nothing; the doctor's reading is the diagnosis.</p>
     <div id="imaging"></div>
   </section>
 
@@ -365,23 +364,44 @@ async function loadImaging(id) {
     $('#imaging').replaceChildren(...(parts.length ? parts : [el('p', { class: 'note' }, 'No imaging on record.')]));
   } catch (e) { fail('#imaging', e); }
 }
+const TOP = 5;
+const nice = f => f.replaceAll('_', ' ');
+const timesText = t => t == null ? '' : (t >= 10 ? Math.round(t) : t.toFixed(1)) + '× usual';
 function image(i) {
   const ai = i.ai, latest = i.readings.length ? i.readings[i.readings.length - 1] : null;
   const aiCard = el('div', { class: 'card' }, el('h4', {}, 'AI second read' + (ai && ai.model_version ? ' · ' + ai.model_version : '')));
   if (!ai) aiCard.append(el('p', { class: 'note' }, 'Not read by the AI.'));
   else if (ai.outcome === 'refused') aiCard.append(msg(ai.conclusion, true));
-  else if (!ai.findings.length) aiCard.append(el('p', {}, 'No finding at moderate or high level.'));
-  else ai.findings.forEach(f => aiCard.append(el('span', { class: 'chip ' + f.level },
-    f.finding.replaceAll('_', ' ') + ' · ' + f.level + ' · ' + Math.round(f.probability * 100) + '%')));
-  const docCard = el('div', { class: 'card' }, el('h4', {}, "Doctor's reading"));
+  else {
+    // A ranking, never flags: no cut-off works as an alert (see the note under the table).
+    const row = f => el('tr', {}, el('td', { class: 'n' }, f.rank), el('td', {}, nice(f.finding)),
+      el('td', { class: 'n' }, Math.round(f.probability * 1000) / 10 + '%'), el('td', { class: 'n' }, timesText(f.times_usual)));
+    const body = el('tbody', {}, ...ai.findings.slice(0, TOP).map(row));
+    aiCard.append(el('table', {}, el('thead', {}, el('tr', {}, el('th', { class: 'n' }, '#'), el('th', {}, 'Finding'),
+      el('th', { class: 'n' }, 'Chance'), el('th', { class: 'n' }, 'Against usual'))), body));
+    if (ai.findings.length > TOP) {
+      const more = el('button', { class: 'link' }, 'Show all ' + ai.findings.length);
+      more.onclick = () => { body.replaceChildren(...ai.findings.map(row)); more.remove(); };
+      aiCard.append(more);
+    }
+    aiCard.append(el('p', { class: 'note' },
+      'Ranked, not flagged: furthest above each finding\'s usual rate first. This AI cannot confirm a normal X-ray or rule out disease.'));
+  }
+  const docCard = el('div', { class: 'card' }, el('h4', {}, "Doctor's reading (the diagnosis)"));
   if (!latest) docCard.append(el('p', { class: 'note' }, 'No reading recorded yet.'));
   else docCard.append(el('p', {}, latest.conclusion || latest.outcome));
   const out = [el('div', { class: 'compare' }, aiCard, docCard)];
-  if (i.comparison) {
-    const col = (title, items) => el('div', { class: 'card' }, el('h4', {}, title),
-      items.length ? el('div', {}, ...items.map(x => el('span', { class: 'chip' }, x.replaceAll('_', ' ')))) : el('span', { class: 'note' }, 'none'));
-    out.push(el('div', { class: 'three' }, col('Both', i.comparison.both),
-      col('AI only', i.comparison.ai_only), col('Doctor only', i.comparison.doctor_only)));
+  const c = i.comparison;
+  if (c) {
+    const parts = [el('h4', {}, 'Where the AI ranked what the doctor found')];
+    if (c.doctor_found.length) parts.push(el('div', {}, ...c.doctor_found.map(f => el('span', { class: 'chip' },
+      nice(f.finding) + ' · ranked ' + f.rank + ' of ' + c.of + ' · ' + Math.round(f.probability * 100) + '%'))));
+    else if (c.doctor_call === 'normal') parts.push(el('p', { class: 'note' },
+      'The doctor read this X-ray as normal. The AI always produces a ranking, so its list does not contradict that.'));
+    else parts.push(el('p', { class: 'note' }, 'None of the doctor\'s findings is among the 14 the AI ranks.'));
+    if (c.not_looked_for_by_ai.length) parts.push(el('p', { class: 'note' },
+      'Found by the doctor, never looked for by the AI: ' + c.not_looked_for_by_ai.map(nice).join(', ') + '.'));
+    out.push(el('div', { class: 'card', style: 'margin-top:12px' }, ...parts));
   }
   return el('div', {}, ...out);
 }

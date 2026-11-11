@@ -67,9 +67,10 @@ def declare(cur):
         cur, "patient_imaging", function_ref="patient_imaging", applies_to_type="patient",
         params_schema={"type": "object", "additionalProperties": False},
         description=("This patient's imaging studies, the chest X-ray AI's second read of each "
-                     "image (findings at moderate or high level, model version, or why it "
-                     "refused) and doctors' readings, with where the AI and the doctor agree "
-                     "and differ. The doctor's reading is the diagnosis"),
+                     "image (all 14 findings ranked by chance against the usual rate, model "
+                     "version, or why it refused) and doctors' readings, with where the AI ranked "
+                     "what the doctor found. The AI flags nothing and cannot rule out disease; "
+                     "the doctor's reading is the diagnosis"),
         requires_pii=True)
 
 

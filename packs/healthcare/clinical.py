@@ -48,6 +48,10 @@ OBSERVATION_PROPERTIES = [
     ("result_seq",     "text",      False, False, False),   # OBX-1 within the message
     ("performer",      "text",      False, True,  False),   # the lab that reported it
     ("reference_range", "text",     False, False, False),
+    # Numeric bounds, when the source gives them. For an imaging-AI finding the
+    # upper bound is the model's usual rate for that finding (imaging.py).
+    ("reference_low",  "numeric",   False, False, False),
+    ("reference_high", "numeric",   False, False, False),
     ("status",         "text",      False, False, False),
     ("category",       "text",      False, True,  False),   # vital-signs / laboratory
     ("code",           "text",      False, True,  False),   # LOINC when coded
@@ -85,7 +89,9 @@ ALLERGY_PROPERTIES = [
 # hospital's archive does); what reaches the engine is the study, and each
 # report on it: the chest X-ray AI's second read, and a doctor's reading of
 # the same film. A report's findings are observations with ids
-# "<report source_ref>-<finding>", like a BP panel's components.
+# "<report source_ref>-<finding>", like a BP panel's components. The AI's are
+# all 14 findings with their chance (and usual rate as reference_high): it
+# ranks, it does not flag (imaging.py says why).
 IMAGING_STUDY_PROPERTIES = [
     ("source_ref",       "text",      True,  True,  False),
     ("accession_number", "text",      False, True,  False),
@@ -255,6 +261,8 @@ FHIR_FEEDS = (
         "valueString": "value_text",
         "valueCodeableConcept.coding.0.code": "value_code",
         "valueQuantity.unit": "unit",
+        "referenceRange.0.low.value": "reference_low",
+        "referenceRange.0.high.value": "reference_high",
         "interpretation.0.coding.0.code": "interpretation",
         "effectiveDateTime": "effective_at",
     }, {**_by_patient("patient_observations"), **_by_visit("visit_observations"),
