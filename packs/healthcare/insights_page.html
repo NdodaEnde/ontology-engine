@@ -178,12 +178,12 @@ function remember(found) {
   for (const p of found) if (!PATIENTS.some(x => x.id === p.id)) PATIENTS.push(p);
 }
 // The first page of patients is filtered as you type; past it, Enter (or an
-// empty local result) asks the server for an exact surname, file number or ID.
+// empty local result) asks the server for an exact surname, first name, file number or ID.
 async function serverSearch() {
   const q = $('#q').value.trim();
   if (!q) return;
   const surname = q.charAt(0).toUpperCase() + q.slice(1).toLowerCase();
-  const asks = [['surname', surname], ['file_number', q], ['practice_file_number', q], ['sa_id', q]];
+  const asks = [['surname', surname], ['given_name', surname], ['file_number', q], ['practice_file_number', q], ['sa_id', q]];
   const found = (await Promise.all(asks.map(([k, v]) =>
     api('/objects/patient?limit=50&' + k + '=' + encodeURIComponent(v)).catch(() => [])))).flat();
   remember(found);
