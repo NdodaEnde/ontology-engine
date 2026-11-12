@@ -85,6 +85,12 @@ A one-command demo stage (six ADT admissions, a ward transfer, gated
 prescriptions) is `scripts/demo_seed.py`; the practice walkthrough is
 [`DEMO.md`](DEMO.md).
 
+The intelligence-layer demo (the Operational twin and Patient insights) has
+its own stage in its own database: `scripts/intelligence_demo_seed.py` builds
+seven months of ward history ending today and one synthetic patient's chart,
+chest X-ray and flags, and prints how to serve it. Re-run it before each
+demo; its dates are relative to today.
+
 | Variable | Meaning |
 |---|---|
 | `DATABASE_URL` | This tenant's database |
