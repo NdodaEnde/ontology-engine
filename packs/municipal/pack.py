@@ -2,8 +2,8 @@
 
 Named for the domain, not the first client: the same pack serves any South
 African municipality. A specific city (Johannesburg first) is an INSTANCE —
-regions, wards, facilities, departments, service standards — loaded by
-`packs.municipal.instances.<city>`, never declared here. Tenancy is
+regions, wards, facilities, departments, service standards — loaded by that
+city's own product repository, never declared here. Tenancy is
 database-per-client, so there is no municipality object: the database IS the
 municipality.
 

@@ -2,8 +2,8 @@
 
 Vertical pack for municipalities. First target: **City of Johannesburg**
 ("Joburg Listens. Joburg Acts." working name). Named for the domain, not the
-client — Tshwane, Ekurhuleni, eThekwini or Cape Town is a new file under
-`instances/`, not a new pack.
+client — Tshwane, Ekurhuleni, eThekwini or Cape Town is a new instance, not a
+new pack.
 
 Three layers, kept apart on purpose:
 
@@ -11,7 +11,7 @@ Three layers, kept apart on purpose:
 |---|---|---|
 | Horizontal | `ontology_engine/` | registry, generator (tables + RLS + PII masking), action engine, audit, row scope |
 | Vertical | `packs/municipal/` | object types, links, lifecycle actions, sweep, KPIs — true of any municipality |
-| Instance | `packs/municipal/instances/johannesburg.py` | regions, wards, facilities, departments/entities, ladder, **proposed** SLAs, access decisions |
+| Instance | the city's product repo (Johannesburg: Municipal Intelligence Platform, `joburg/instance.py`) | regions, wards, facilities, departments/entities, ladder, **proposed** SLAs, access decisions |
 
 ## Design decisions the tests pin
 
@@ -68,8 +68,8 @@ would need a survey). Five dimensions, each a **rate**, never a volume:
 - `sweep.py` — deterministic escalation ladder, idempotent per rung
 - `queries.py` — KPIs, problem-age backlog, facility visit stats, recurrence
 - `pseudonym.py` — citizen refs (`OE_PSEUDONYM_KEY`)
-- `instances/johannesburg.py` — **illustrative** reference data; validate
-  against the approved organogram and facility register before any pilot
+- `tests/municipal_city.py` — a synthetic test city; real instances live in
+  each city's product repo
 - Tests: `tests/test_municipal_pack.py`, `tests/test_municipal_index.py`
 
 ## Open items

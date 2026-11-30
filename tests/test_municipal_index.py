@@ -25,7 +25,7 @@ from ontology_engine import engine
 from ontology_engine.errors import RevalidationError
 from ontology_engine.generator import apply_plan, build_plan
 from packs.municipal import index, pack
-from packs.municipal.instances import johannesburg
+from tests import municipal_city as johannesburg
 
 TZ = index.TZ
 DEC, JAN = datetime.date(2026, 12, 1), datetime.date(2027, 1, 1)

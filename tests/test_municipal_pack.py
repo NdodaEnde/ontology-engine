@@ -24,7 +24,7 @@ from ontology_engine import engine
 from ontology_engine.errors import NotAuthorized, RevalidationError, ValidationError
 from ontology_engine.generator import apply_plan, build_plan
 from packs.municipal import pack, queries, sweep
-from packs.municipal.instances import johannesburg
+from tests import municipal_city as johannesburg
 from packs.municipal.pseudonym import citizen_ref_for
 
 CONSENT = "privacy-notice-v1"

@@ -1,18 +1,10 @@
-"""City of Johannesburg — an INSTANCE of the municipal pack, not part of it.
+"""A synthetic test city for the municipal pack's tests.
 
-Everything Johannesburg-specific lives here: regions, the pilot region's wards
-and facilities, departments and municipal entities, the accountability ladder,
-proposed service standards, and the access decision for conduct reports.
-
-STATUS — ILLUSTRATIVE. Department and entity names follow the City's published
-structure, but the mapping of portfolios, units, positions and facilities must
-be validated against the approved current organogram and facility register
-before any pilot. Ward numbers and facility names are placeholders. Service
-standards are PROPOSED targets (`status='proposed'`), not City SLAs.
-
-In production this reference data arrives through ingest bindings from the
-City's own registers; this loader is the bootstrap for a demo or pilot
-instance before those feeds exist.
+Real municipalities are configured in their own product repositories (the
+City of Johannesburg instance lives in the Municipal Intelligence Platform
+repo). This fixture only needs a plausible shape: seven regions, a pilot
+region with wards and facilities, departments and municipal entities, an
+escalation ladder and service standards. Names and numbers are invented.
 """
 
 from psycopg.rows import dict_row
@@ -28,13 +20,13 @@ PORTFOLIOS = [
 
 # (code, name, kind, portfolio)
 DEPARTMENTS = [
-    ("JW",   "Johannesburg Water",                       "municipal_entity", "P-EIS"),
-    ("CP",   "City Power",                               "municipal_entity", "P-EIS"),
-    ("PU",   "Pikitup",                                  "municipal_entity", "P-EIS"),
-    ("JRA",  "Johannesburg Roads Agency",                "municipal_entity", "P-TRN"),
+    ("JW",   "Water utility",                       "municipal_entity", "P-EIS"),
+    ("CP",   "Power utility",                               "municipal_entity", "P-EIS"),
+    ("PU",   "Waste utility",                                  "municipal_entity", "P-EIS"),
+    ("JRA",  "Roads agency",                "municipal_entity", "P-TRN"),
     ("RCS",  "Revenue and Customer Relationship Management", "department",   "P-FIN"),
     ("TRN",  "Transport",                                "department",       "P-TRN"),
-    ("GFIS", "Group Forensic and Investigation Services", "department",     "P-GCSS"),
+    ("GFIS", "Forensic investigations", "department",     "P-GCSS"),
 ]
 
 # Pilot region: E. (ward_number, name, population) — PLACEHOLDERS. Replace with
