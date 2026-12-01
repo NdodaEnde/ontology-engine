@@ -361,3 +361,51 @@ def test_external_references_preserve_the_citys_case_history(city):
         engine.execute(city, "record_external_reference", {
             "subject_type": "incident", "subject_number": number,
             "system": "joburg_connect", "reference": "JC-123456"}, "integration")
+
+
+# ── the outbox ──────────────────────────────────────────────────────────────
+
+def test_a_notification_is_recorded_before_it_is_sent_and_once_only(city):
+    _complain(city, "0821230001")
+    ref = citizen_ref_for("whatsapp", "0821230001")
+    params = {"notification_key": "restoration:INC-1:abc", "purpose": "restoration_check",
+              "channel": "whatsapp", "body": "Is it fixed?", "citizen_ref": ref}
+    engine.execute(city, "queue_notification", params, "system")
+    row = city.execute("SELECT status, attempts, address FROM mu_notification").fetchone()
+    assert (row["status"], row["attempts"], row["address"]) == ("queued", 0, "0821230001")
+    with pytest.raises(RevalidationError, match="already queued"):
+        engine.execute(city, "queue_notification", params, "system")      # a retry cannot double-send
+
+    engine.execute(city, "record_delivery", {"notification_key": params["notification_key"],
+                                             "outcome": "failed", "error": "timeout"}, "dispatcher")
+    engine.execute(city, "record_delivery", {"notification_key": params["notification_key"],
+                                             "outcome": "sent", "provider_message_id": "wamid.1"}, "dispatcher")
+    engine.execute(city, "record_delivery", {"notification_key": params["notification_key"],
+                                             "outcome": "answered"}, "dispatcher")
+    row = city.execute("SELECT status, attempts, provider_message_id FROM mu_notification").fetchone()
+    assert (row["status"], row["attempts"], row["provider_message_id"]) == ("answered", 2, "wamid.1")
+    with pytest.raises(RevalidationError, match="already answered"):
+        engine.execute(city, "record_delivery", {"notification_key": params["notification_key"],
+                                                 "outcome": "sent"}, "dispatcher")
+
+
+def test_the_outbox_body_and_address_are_personal_data(city):
+    with pytest.raises(psycopg.errors.InsufficientPrivilege):
+        _select_as(city, "app_read", None, "SELECT body FROM mu_notification")
+    with pytest.raises(psycopg.errors.InsufficientPrivilege):
+        _select_as(city, "app_read", None, "SELECT address FROM mu_notification")
+
+
+def test_a_rating_completes_the_residents_own_feedback_once(city):
+    number = _assigned_incident(city)
+    engine.execute(city, "close_incident", {"incident_number": number, "outcome": "not_municipal",
+                                            "closure_note": "Private property"}, "mgr")
+    ref = citizen_ref_for("whatsapp", "0822222222")
+    with pytest.raises(RevalidationError, match="no feedback"):
+        engine.execute(city, "record_rating", {"incident_number": number, "citizen_ref": ref, "rating": 4}, "bot")
+    engine.execute(city, "record_feedback", {"incident_number": number, "citizen_ref": ref,
+                                             "restored": True}, "bot")
+    engine.execute(city, "record_rating", {"incident_number": number, "citizen_ref": ref, "rating": 4}, "bot")
+    assert city.execute("SELECT rating FROM mu_feedback").fetchone()["rating"] == 4
+    with pytest.raises(RevalidationError, match="already been rated"):
+        engine.execute(city, "record_rating", {"incident_number": number, "citizen_ref": ref, "rating": 5}, "bot")

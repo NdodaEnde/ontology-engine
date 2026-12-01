@@ -107,6 +107,13 @@ EXTERNAL_SYSTEMS = ("joburg_connect", "entity_ticket", "ombudsman", "councillor"
 
 EVIDENCE_KINDS = ("photo", "audio", "video", "document")
 
+NOTIFICATION_PURPOSES = ("restoration_check", "rating_request", "assignment_update",
+                         "ward_advisory", "conversation_reply", "staff_alert")
+NOTIFICATION_CHANNELS = ("whatsapp", "sms", "email")
+# queued -> sent -> answered (a question the resident replied to); failed after
+# an attempt that did not go through; expired when no longer worth sending.
+NOTIFICATION_STATES = ("queued", "sent", "failed", "answered", "expired")
+
 
 # --- object declarations -----------------------------------------------------
 # (api_name, data_type, required, indexed, pii)
@@ -376,6 +383,28 @@ INDEX_SNAPSHOT_PROPERTIES = [
 ]
 
 
+NOTIFICATION_PROPERTIES = [
+    # The outbox. A message that leaves the platform is a RECORD first, written
+    # by an audited action; a dispatcher sends it afterwards and records each
+    # attempt. So "did we ask the resident?" is answerable, a restart loses
+    # nothing, and a retry never double-sends (the key is the idempotency key).
+    ("notification_key",    "text",      True,  True,  False),
+    ("purpose",             "text",      True,  True,  False),   # NOTIFICATION_PURPOSES
+    ("channel",             "text",      True,  True,  False),   # whatsapp / sms / email
+    ("template",            "text",      False, False, False),   # an approved WhatsApp template, if one is needed
+    ("body",                "text",      True,  False, True),    # can carry a personal link: PII
+    ("address",             "text",      False, False, True),    # phone or email: PII
+    ("status",              "text",      True,  True,  False),   # NOTIFICATION_STATES
+    ("attempts",            "integer",   True,  False, False),
+    ("last_error",          "text",      False, False, False),
+    ("queued_at",           "timestamp", True,  True,  False),
+    ("sent_at",             "timestamp", False, True,  False),
+    ("answered_at",         "timestamp", False, True,  False),
+    ("provider_message_id", "text",      False, True,  False),
+    ("subject_number",      "text",      False, True,  False),   # the incident it concerns, if any
+]
+
+
 OBJECT_TYPES = (
     # (api_name, tier, properties)
     # Reference structure comes from the municipality's own registers —
@@ -405,6 +434,7 @@ OBJECT_TYPES = (
     ("service_visit",      SourceTier.PACK_NATIVE,       SERVICE_VISIT_PROPERTIES),
     ("conduct_report",     SourceTier.PACK_NATIVE,       CONDUCT_REPORT_PROPERTIES),
     ("index_snapshot",     SourceTier.PACK_NATIVE,       INDEX_SNAPSHOT_PROPERTIES),
+    ("notification",       SourceTier.PACK_NATIVE,       NOTIFICATION_PROPERTIES),
 )
 
 # Every FK sits on the MANY side. (api_name, from_type [one], to_type [many], fk)
@@ -448,6 +478,9 @@ LINKS = (
     ("complaint_conduct",       "complaint",     "conduct_report", "complaint_id"),
     ("facility_conduct",        "facility",      "conduct_report", "facility_id"),
     ("official_conduct",        "official",      "conduct_report", "official_id"),
+    # the outbox
+    ("incident_notifications",  "incident",      "notification",   "incident_id"),
+    ("citizen_notifications",   "citizen",       "notification",   "citizen_id"),
 )
 
 SEQUENCES = (
@@ -702,6 +735,45 @@ RECORD_INDEX_SNAPSHOT_PARAMS = {
     "additionalProperties": False,
 }
 
+QUEUE_NOTIFICATION_PARAMS = {
+    "type": "object",
+    "required": ["notification_key", "purpose", "channel", "body"],
+    "properties": {
+        "notification_key": {"type": "string", "minLength": 8},
+        "purpose":          {"type": "string", "enum": list(NOTIFICATION_PURPOSES)},
+        "channel":          {"type": "string", "enum": list(NOTIFICATION_CHANNELS)},
+        "body":             {"type": "string", "minLength": 1, "maxLength": 4096},
+        "template":         {"type": "string"},
+        "incident_number":  {"type": "string"},
+        "citizen_ref":      {"type": "string"},
+        "address":          {"type": "string"},
+    },
+    "additionalProperties": False,
+}
+
+RECORD_DELIVERY_PARAMS = {
+    "type": "object",
+    "required": ["notification_key", "outcome"],
+    "properties": {
+        "notification_key":    {"type": "string"},
+        "outcome":             {"type": "string", "enum": ["sent", "failed", "answered", "expired"]},
+        "provider_message_id": {"type": "string"},
+        "error":               {"type": "string", "maxLength": 500},
+    },
+    "additionalProperties": False,
+}
+
+RECORD_RATING_PARAMS = {
+    "type": "object",
+    "required": ["incident_number", "citizen_ref", "rating"],
+    "properties": {
+        "incident_number": {"type": "string"},
+        "citizen_ref":     {"type": "string"},
+        "rating":          {"type": "integer", "minimum": 1, "maximum": 5},
+    },
+    "additionalProperties": False,
+}
+
 # (api_name, schema, pii_params, proposer_role, side_effect)
 ACTIONS = (
     ("register_complaint", REGISTER_COMPLAINT_PARAMS,
@@ -736,6 +808,12 @@ ACTIONS = (
     # Referral to investigators is restricted to integrity officers.
     ("refer_conduct_report", REFER_CONDUCT_REPORT_PARAMS, [], "integrity_officer",
      "Refer a conduct report to the municipality's investigative function"),
+    ("queue_notification", QUEUE_NOTIFICATION_PARAMS, ["body", "address"], None,
+     "Queue an outbound message (the outbox record); a dispatcher sends it"),
+    ("record_delivery", RECORD_DELIVERY_PARAMS, [], None,
+     "Record a send attempt, a reply or an expiry for a queued message"),
+    ("record_rating", RECORD_RATING_PARAMS, [], None,
+     "A resident rates the service after confirming or disputing a fix"),
     ("record_index_snapshot", RECORD_INDEX_SNAPSHOT_PARAMS, [], None,
      "Publish one immutable Citizen Service Performance Index row"),
 )

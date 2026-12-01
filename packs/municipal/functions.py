@@ -621,3 +621,102 @@ class RecordIndexSnapshot:
              params["experience"], params["composite"], Json(params["detail"])))
         row = cur.fetchone()
         return [Mutation("index_snapshot", row["id"], None, dict(row))]
+
+
+# --- the outbox ----------------------------------------------------------------
+
+PHONE_CHANNELS = ("whatsapp", "sms", "ussd", "voice")
+
+
+@register_function("queue_notification")
+class QueueNotification:
+    """Write the outbox record. Sending is the dispatcher's job, after commit —
+    nothing slow happens under a lock, and a message is never 'sent' that was
+    not first recorded. The key is the idempotency key: queueing the same
+    message twice is refused, so a retried action cannot double-send."""
+
+    def lock_targets(self, params):
+        return []
+
+    def apply(self, cur, locked, params, invocation_id=None, actor=None):
+        cur.execute("SELECT 1 FROM mu_notification WHERE notification_key=%s", (params["notification_key"],))
+        if cur.fetchone():
+            raise RevalidationError(f"notification {params['notification_key']} is already queued")
+        incident_id = _id_by(cur, "mu_incident", "incident_number", params.get("incident_number"), "incident")
+        citizen = None
+        if params.get("citizen_ref"):
+            cur.execute("SELECT id, channel, channel_address FROM mu_citizen WHERE citizen_ref=%s",
+                        (params["citizen_ref"],))
+            citizen = cur.fetchone()
+            if citizen is None:
+                raise ValidationError(f"unknown citizen {params['citizen_ref']!r}")
+        address = params.get("address")
+        if not address and citizen and params["channel"] in ("whatsapp", "sms") \
+                and citizen["channel"] in PHONE_CHANNELS:
+            address = citizen["channel_address"]
+        if not address:
+            raise ValidationError("a notification needs an address, or a citizen reachable on that channel")
+        cur.execute(
+            "INSERT INTO mu_notification (notification_key, purpose, channel, template, body, address, "
+            "  status, attempts, queued_at, subject_number, incident_id, citizen_id) "
+            "VALUES (%s,%s,%s,%s,%s,%s,'queued',0,now(),%s,%s,%s) RETURNING *",
+            (params["notification_key"], params["purpose"], params["channel"], params.get("template"),
+             params["body"], address, params.get("incident_number"), incident_id,
+             citizen["id"] if citizen else None))
+        row = cur.fetchone()
+        return [Mutation("notification", row["id"], None, dict(row))]
+
+
+@register_function("record_delivery")
+class RecordDelivery:
+    """One attempt, reply or expiry. 'answered' closes a question; a message
+    already answered or expired is final."""
+
+    def lock_targets(self, params):
+        return [("mu_notification", "notification_key", params["notification_key"])]
+
+    def apply(self, cur, locked, params, invocation_id=None, actor=None):
+        n = locked[("mu_notification", params["notification_key"])]
+        if n is None:
+            raise RevalidationError("notification not found")
+        if n["status"] in ("answered", "expired"):
+            raise RevalidationError(f"notification is already {n['status']}")
+        outcome = params["outcome"]
+        attempted = outcome in ("sent", "failed")
+        cur.execute(
+            "UPDATE mu_notification SET status=%s, attempts = attempts + %s, "
+            "  sent_at = CASE WHEN %s = 'sent' THEN now() ELSE sent_at END, "
+            "  answered_at = CASE WHEN %s = 'answered' THEN now() ELSE answered_at END, "
+            "  provider_message_id = COALESCE(%s, provider_message_id), last_error = %s "
+            "WHERE id=%s RETURNING *",
+            (outcome, 1 if attempted else 0, outcome, outcome, params.get("provider_message_id"),
+             params.get("error"), n["id"]))
+        after = cur.fetchone()
+        return [Mutation("notification", after["id"], dict(n), dict(after))]
+
+
+@register_function("record_rating")
+class RecordRating:
+    """A resident's 1-5 rating, asked for after they confirmed or disputed a
+    fix. It completes THEIR feedback on THIS incident; it cannot invent one and
+    cannot be given twice."""
+
+    def lock_targets(self, params):
+        return [("mu_incident", "incident_number", params["incident_number"])]
+
+    def apply(self, cur, locked, params, invocation_id=None, actor=None):
+        inc = locked[("mu_incident", params["incident_number"])]
+        if inc is None:
+            raise RevalidationError("incident not found")
+        cur.execute(
+            "SELECT fb.* FROM mu_feedback fb JOIN mu_citizen ci ON ci.id = fb.citizen_id "
+            "WHERE fb.incident_id=%s AND ci.citizen_ref=%s ORDER BY fb.received_at DESC LIMIT 1 FOR UPDATE",
+            (inc["id"], params["citizen_ref"]))
+        fb = cur.fetchone()
+        if fb is None:
+            raise RevalidationError("there is no feedback from this resident on this incident to rate")
+        if fb["rating"] is not None:
+            raise RevalidationError("this feedback has already been rated")
+        cur.execute("UPDATE mu_feedback SET rating=%s WHERE id=%s RETURNING *", (params["rating"], fb["id"]))
+        after = cur.fetchone()
+        return [Mutation("feedback", after["id"], dict(fb), dict(after))]
