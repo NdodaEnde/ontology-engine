@@ -282,6 +282,8 @@ def test_personal_data_is_masked_from_the_general_role(city):
         _select_as(city, "app_read", None, "SELECT channel_address FROM mu_citizen")
     with pytest.raises(psycopg.errors.InsufficientPrivilege):
         _select_as(city, "app_read", None, "SELECT raw_text FROM mu_complaint")
+    with pytest.raises(psycopg.errors.InsufficientPrivilege):
+        _select_as(city, "app_read", None, "SELECT suggested FROM mu_complaint")
     rows = _select_as(city, "app_read", None, "SELECT category, triage_state FROM mu_complaint")
     assert len(rows) == 1
 

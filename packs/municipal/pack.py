@@ -247,7 +247,11 @@ COMPLAINT_PROPERTIES = [
     ("triage_state",          "text",      True,  True,  False),
     # What the classifier proposed and how sure it was. A suggestion, not a
     # decision: linking to an incident is a separate, audited human-or-rule act.
-    ("suggested",             "jsonb",     False, False, False),
+    # PII: the suggestion carries a translated summary of the resident's own
+    # words, which can name people and places as readily as raw_text does. The
+    # non-personal parts a general role needs (category, subcategory,
+    # confidence) live in their own columns.
+    ("suggested",             "jsonb",     False, False, True),
     ("classifier_confidence", "numeric",   False, False, False),
 ]
 
