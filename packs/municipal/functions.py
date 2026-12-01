@@ -480,11 +480,11 @@ class AddEvidence:
         number = _number(cur, "mu_evidence_seq", "EVD", with_year=False)
         cur.execute(
             "INSERT INTO mu_evidence (evidence_ref, kind, storage_uri, sha256, subject_type, "
-            "  subject_id, submitted_by, captured_at, perceptual_hash, review_flag) "
-            "VALUES (%s,%s,%s,%s,%s,%s,%s,%s::timestamptz,%s,%s) RETURNING *",
+            "  subject_id, submitted_by, captured_at, perceptual_hash, review_flag, added_by) "
+            "VALUES (%s,%s,%s,%s,%s,%s,%s,%s::timestamptz,%s,%s,%s) RETURNING *",
             (number, params["kind"], params["storage_uri"], params["sha256"],
              params["subject_type"], str(subject_id), params["submitted_by"],
-             params.get("captured_at"), params.get("perceptual_hash"), params.get("review_flag")))
+             params.get("captured_at"), params.get("perceptual_hash"), params.get("review_flag"), actor))
         ev = cur.fetchone()
         return [Mutation("evidence", ev["id"], None, dict(ev))]
 
@@ -739,3 +739,44 @@ class RecordRating:
         cur.execute("UPDATE mu_feedback SET rating=%s WHERE id=%s RETURNING *", (params["rating"], fb["id"]))
         after = cur.fetchone()
         return [Mutation("feedback", after["id"], dict(fb), dict(after))]
+
+
+@register_function("review_closure_evidence")
+class ReviewClosureEvidence:
+    """A supervisor's decision on a flagged closure photo.
+
+    Accepted: the closure stands. Rejected: the case reopens (as a resident's
+    dispute would), so a closure that a supervisor does not believe cannot keep
+    counting as closed. The reviewer may not be the person who added the photo
+    — separation of duties, enforced here rather than in a screen."""
+
+    def lock_targets(self, params):
+        return [("mu_incident", "incident_number", params["incident_number"]),
+                ("mu_evidence", "evidence_ref", params["evidence_ref"])]
+
+    def apply(self, cur, locked, params, invocation_id=None, actor=None):
+        inc = locked[("mu_incident", params["incident_number"])]
+        ev = locked[("mu_evidence", params["evidence_ref"])]
+        if inc is None or ev is None:
+            raise RevalidationError("incident or evidence not found")
+        if ev["subject_type"] != "incident" or ev["subject_id"] != str(inc["id"]):
+            raise RevalidationError("that evidence does not belong to this incident")
+        if not ev["review_flag"]:
+            raise RevalidationError("that evidence was not flagged for review")
+        if ev["review_outcome"]:
+            raise RevalidationError(f"already reviewed ({ev['review_outcome']} by {ev['reviewed_by']})")
+        if ev["added_by"] and ev["added_by"] == actor:
+            raise RevalidationError("a reviewer cannot review a closure photo they added themselves")
+        cur.execute(
+            "UPDATE mu_evidence SET review_outcome=%s, reviewed_by=%s, reviewed_at=now(), review_note=%s "
+            "WHERE id=%s RETURNING *", (params["outcome"], actor, params.get("note"), ev["id"]))
+        ev_after = cur.fetchone()
+        mutations = [Mutation("evidence", ev_after["id"], dict(ev), dict(ev_after))]
+        if params["outcome"] == "rejected" and inc["case_state"] == "closed":
+            cur.execute(
+                "UPDATE mu_incident SET case_state='in_progress', service_state='unknown', closed_at=NULL, "
+                "  closure_outcome=NULL, confirmed_at=NULL, reopen_count = reopen_count + 1 "
+                "WHERE id=%s RETURNING *", (inc["id"],))
+            after = cur.fetchone()
+            mutations.append(Mutation("incident", after["id"], dict(inc), dict(after)))
+        return mutations

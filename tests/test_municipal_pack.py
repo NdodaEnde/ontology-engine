@@ -431,3 +431,48 @@ def test_an_officials_closure_photo_must_be_new(city):
     engine.execute(city, "add_evidence", {
         "subject_type": "complaint", "subject_number": num, "kind": "photo", "storage_uri": "s3://r2.jpg",
         "sha256": hashlib.sha256(b"before").hexdigest(), "submitted_by": "citizen"}, "intake")
+
+
+def _flagged_closure(city, actor="field.officer"):
+    number = _assigned_incident(city, phone="0825556666")
+    engine.execute(city, "add_evidence", {
+        "subject_type": "incident", "subject_number": number, "kind": "photo", "storage_uri": "s3://c.jpg",
+        "sha256": hashlib.sha256(b"closure").hexdigest(), "submitted_by": "official",
+        "review_flag": "near-duplicate"}, actor)
+    ev = city.execute("SELECT evidence_ref FROM mu_evidence ORDER BY evidence_ref DESC LIMIT 1").fetchone()["evidence_ref"]
+    engine.execute(city, "close_incident", {"incident_number": number, "outcome": "resolved",
+                                            "closure_note": "Fixed", "evidence_refs": [ev]}, actor)
+    city.execute("INSERT INTO app_user (username) VALUES ('supervisor') ON CONFLICT DO NOTHING")
+    city.execute("INSERT INTO user_role (username, role) VALUES ('supervisor','closure_reviewer'), "
+                 "('field.officer','closure_reviewer') ON CONFLICT DO NOTHING")
+    return number, ev
+
+
+def test_a_rejected_closure_photo_reopens_the_case(city):
+    city.execute("INSERT INTO app_user (username) VALUES ('field.officer') ON CONFLICT DO NOTHING")
+    number, ev = _flagged_closure(city)
+    with pytest.raises(ValidationError):
+        engine.execute(city, "review_closure_evidence",
+                       {"incident_number": number, "evidence_ref": ev, "outcome": "rejected"}, "supervisor")
+    engine.execute(city, "review_closure_evidence", {"incident_number": number, "evidence_ref": ev,
+                                                     "outcome": "rejected", "note": "Photo is of a different street"},
+                   "supervisor")
+    inc = _incident(city, number)
+    assert (inc["case_state"], inc["service_state"], inc["reopen_count"]) == ("in_progress", "unknown", 1)
+    with pytest.raises(RevalidationError, match="already reviewed"):
+        engine.execute(city, "review_closure_evidence", {"incident_number": number, "evidence_ref": ev,
+                                                         "outcome": "accepted"}, "supervisor")
+
+
+def test_nobody_reviews_their_own_closure_and_only_reviewers_review(city):
+    city.execute("INSERT INTO app_user (username) VALUES ('field.officer') ON CONFLICT DO NOTHING")
+    number, ev = _flagged_closure(city)
+    with pytest.raises(RevalidationError, match="added themselves"):
+        engine.execute(city, "review_closure_evidence", {"incident_number": number, "evidence_ref": ev,
+                                                         "outcome": "accepted"}, "field.officer")
+    with pytest.raises(NotAuthorized):
+        engine.execute(city, "review_closure_evidence", {"incident_number": number, "evidence_ref": ev,
+                                                         "outcome": "accepted"}, "someone.else")
+    engine.execute(city, "review_closure_evidence", {"incident_number": number, "evidence_ref": ev,
+                                                     "outcome": "accepted"}, "supervisor")
+    assert _incident(city, number)["case_state"] == "closed"

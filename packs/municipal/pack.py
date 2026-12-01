@@ -328,6 +328,13 @@ EVIDENCE_PROPERTIES = [
     # Set when a closure photo needs a person to look at it (e.g. it closely
     # resembles another case's photo). A flag for review, never a verdict.
     ("review_flag",   "text",      False, True,  False),
+    # Who added it (the authenticated actor), so a reviewer is never the person
+    # whose work is being reviewed.
+    ("added_by",      "text",      False, True,  False),
+    ("review_outcome", "text",     False, True,  False),   # accepted / rejected
+    ("reviewed_by",   "text",      False, True,  False),
+    ("reviewed_at",   "timestamp", False, True,  False),
+    ("review_note",   "text",      False, False, False),
 ]
 
 FEEDBACK_PROPERTIES = [
@@ -771,6 +778,21 @@ RECORD_DELIVERY_PARAMS = {
     "additionalProperties": False,
 }
 
+REVIEW_CLOSURE_PARAMS = {
+    "type": "object",
+    "required": ["incident_number", "evidence_ref", "outcome"],
+    "properties": {
+        "incident_number": {"type": "string"},
+        "evidence_ref":    {"type": "string"},
+        "outcome":         {"type": "string", "enum": ["accepted", "rejected"]},
+        "note":            {"type": "string", "maxLength": 1000},
+    },
+    "additionalProperties": False,
+    # A rejection must say why: the team whose closure is reopened needs to know.
+    "allOf": [{"if": {"properties": {"outcome": {"const": "rejected"}}, "required": ["outcome"]},
+               "then": {"required": ["note"], "properties": {"note": {"minLength": 3}}}}],
+}
+
 RECORD_RATING_PARAMS = {
     "type": "object",
     "required": ["incident_number", "citizen_ref", "rating"],
@@ -820,6 +842,8 @@ ACTIONS = (
      "Queue an outbound message (the outbox record); a dispatcher sends it"),
     ("record_delivery", RECORD_DELIVERY_PARAMS, [], None,
      "Record a send attempt, a reply or an expiry for a queued message"),
+    ("review_closure_evidence", REVIEW_CLOSURE_PARAMS, [], "closure_reviewer",
+     "A supervisor accepts or rejects a flagged closure photo; rejecting reopens the case"),
     ("record_rating", RECORD_RATING_PARAMS, [], None,
      "A resident rates the service after confirming or disputing a fix"),
     ("record_index_snapshot", RECORD_INDEX_SNAPSHOT_PARAMS, [], None,
