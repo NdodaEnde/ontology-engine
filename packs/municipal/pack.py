@@ -322,6 +322,12 @@ EVIDENCE_PROPERTIES = [
     ("subject_id",    "text",      True,  True,  False),
     ("submitted_by",  "text",      True,  False, False),   # citizen / official
     ("captured_at",   "timestamp", False, False, False),
+    # A perceptual fingerprint (e.g. a difference hash) computed by the caller,
+    # so near-identical photos — cropped, resized, recompressed — can be found.
+    ("perceptual_hash", "text",    False, True,  False),
+    # Set when a closure photo needs a person to look at it (e.g. it closely
+    # resembles another case's photo). A flag for review, never a verdict.
+    ("review_flag",   "text",      False, True,  False),
 ]
 
 FEEDBACK_PROPERTIES = [
@@ -649,6 +655,8 @@ ADD_EVIDENCE_PARAMS = {
         "sha256":         {"type": "string", "pattern": "^[0-9a-f]{64}$"},
         "submitted_by":   {"type": "string", "enum": ["citizen", "official"]},
         "captured_at":    {"type": "string", "format": "date-time"},
+        "perceptual_hash": {"type": "string", "pattern": "^[0-9a-f]{16}$"},
+        "review_flag":    {"type": "string", "maxLength": 200},
     },
     "additionalProperties": False,
 }

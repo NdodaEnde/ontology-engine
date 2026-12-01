@@ -458,14 +458,33 @@ class AddEvidence:
     def apply(self, cur, locked, params, invocation_id=None, actor=None):
         table, col = _SUBJECT_TABLES[params["subject_type"]]
         subject_id = _id_by(cur, table, col, params["subject_number"], params["subject_type"])
+        if params["submitted_by"] == "official":
+            # An official's evidence must be new: the same file already on record
+            # — another case's closure photo, or the resident's own "before" photo
+            # — proves nothing about this work. Residents may share a photo
+            # (neighbours forward each other's), so the rule is for officials.
+            cur.execute(
+                "SELECT e.evidence_ref, e.subject_type, e.submitted_by, "
+                "  COALESCE(i.incident_number, c.complaint_number, v.intervention_number) AS ref "
+                "FROM mu_evidence e "
+                "LEFT JOIN mu_incident i ON e.subject_type='incident' AND e.subject_id = i.id::text "
+                "LEFT JOIN mu_complaint c ON e.subject_type='complaint' AND e.subject_id = c.id::text "
+                "LEFT JOIN mu_intervention v ON e.subject_type='intervention' AND e.subject_id = v.id::text "
+                "WHERE e.sha256 = %s LIMIT 1", (params["sha256"],))
+            seen = cur.fetchone()
+            if seen:
+                whose = "a resident's photo" if seen["submitted_by"] == "citizen" else "evidence"
+                raise RevalidationError(
+                    f"this exact photo is already on record as {whose} on {seen['ref']} "
+                    f"({seen['evidence_ref']}); a closure needs a new photo of the completed work")
         number = _number(cur, "mu_evidence_seq", "EVD", with_year=False)
         cur.execute(
             "INSERT INTO mu_evidence (evidence_ref, kind, storage_uri, sha256, subject_type, "
-            "  subject_id, submitted_by, captured_at) "
-            "VALUES (%s,%s,%s,%s,%s,%s,%s,%s::timestamptz) RETURNING *",
+            "  subject_id, submitted_by, captured_at, perceptual_hash, review_flag) "
+            "VALUES (%s,%s,%s,%s,%s,%s,%s,%s::timestamptz,%s,%s) RETURNING *",
             (number, params["kind"], params["storage_uri"], params["sha256"],
              params["subject_type"], str(subject_id), params["submitted_by"],
-             params.get("captured_at")))
+             params.get("captured_at"), params.get("perceptual_hash"), params.get("review_flag")))
         ev = cur.fetchone()
         return [Mutation("evidence", ev["id"], None, dict(ev))]
 

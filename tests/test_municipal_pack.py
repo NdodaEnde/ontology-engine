@@ -409,3 +409,25 @@ def test_a_rating_completes_the_residents_own_feedback_once(city):
     assert city.execute("SELECT rating FROM mu_feedback").fetchone()["rating"] == 4
     with pytest.raises(RevalidationError, match="already been rated"):
         engine.execute(city, "record_rating", {"incident_number": number, "citizen_ref": ref, "rating": 5}, "bot")
+
+
+def test_an_officials_closure_photo_must_be_new(city):
+    first = _assigned_incident(city)
+    _evidence(city, "incident", first)                                   # sha256(b"x") — fine the first time
+    second = _assigned_incident(city, phone="0823334444")
+    with pytest.raises(RevalidationError, match="already on record"):
+        _evidence(city, "incident", second)                               # the same file on another case
+    # a resident's "before" photo cannot be reused as the official's "after" photo
+    num = city.execute("SELECT complaint_number FROM mu_complaint ORDER BY complaint_number DESC LIMIT 1"
+                       ).fetchone()["complaint_number"]
+    engine.execute(city, "add_evidence", {
+        "subject_type": "complaint", "subject_number": num, "kind": "photo", "storage_uri": "s3://r.jpg",
+        "sha256": hashlib.sha256(b"before").hexdigest(), "submitted_by": "citizen"}, "intake")
+    with pytest.raises(RevalidationError, match="resident's photo"):
+        engine.execute(city, "add_evidence", {
+            "subject_type": "incident", "subject_number": second, "kind": "photo", "storage_uri": "s3://o.jpg",
+            "sha256": hashlib.sha256(b"before").hexdigest(), "submitted_by": "official"}, "field.officer")
+    # residents may share the same photo
+    engine.execute(city, "add_evidence", {
+        "subject_type": "complaint", "subject_number": num, "kind": "photo", "storage_uri": "s3://r2.jpg",
+        "sha256": hashlib.sha256(b"before").hexdigest(), "submitted_by": "citizen"}, "intake")
