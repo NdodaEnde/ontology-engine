@@ -28,6 +28,8 @@ Three layers, kept apart on purpose:
   identity is PII and only reachable through restricted conduct reports.
 - **Three classifications.** service_failure / conduct_concern /
   corruption_indicator. The platform records and refers; it never concludes.
+  After referral, `record_conduct_outcome` (integrity officers only) records the
+  investigators' conclusion and their case reference, once; the summary is PII.
 - **Consent before capture.** No citizen row without a privacy-notice version.
   Phone numbers are PII; analytics key on a pseudonymous HMAC `citizen_ref`.
 - **Measure visits, not just complaints.** `service_visit` (QR check-in/out)
@@ -62,7 +64,7 @@ would need a survey). Five dimensions, each a **rate**, never a volume:
 
 ## Contents
 
-- `pack.py` — 23 object types, 31 links, 16 actions, vocabularies
+- `pack.py` — 24 object types, 33 links, 21 actions, vocabularies
 - `index.py` — the Citizen Service Performance Index
 - `functions.py` — the lifecycle actions (all audited through the engine)
 - `sweep.py` — deterministic escalation ladder, idempotent per rung

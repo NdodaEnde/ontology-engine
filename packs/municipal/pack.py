@@ -98,6 +98,9 @@ ACCOUNTABILITY_LEVELS = ("political", "administrative", "operational")
 
 CONDUCT_CLASSIFICATIONS = ("service_failure", "conduct_concern", "corruption_indicator")
 CONDUCT_STATES = ("received", "referred", "closed")
+# What the investigative function concluded. The platform records it; it
+# never reaches a conclusion of its own, and nothing else sets it.
+CONDUCT_OUTCOMES = ("substantiated", "not_substantiated")
 
 VISIT_OUTCOMES = ("helped", "partly_helped", "not_helped", "turned_away", "left_queue")
 
@@ -370,6 +373,11 @@ CONDUCT_REPORT_PROPERTIES = [
     ("referred_to",    "text",      False, True,  False),   # the investigative function, e.g. a forensic unit
     ("referral_ref",   "text",      False, False, False),
     ("referred_at",    "timestamp", False, False, False),
+    # The investigators' conclusion, recorded after referral (record_conduct_outcome).
+    ("outcome",             "text",      False, True,  False),   # CONDUCT_OUTCOMES
+    ("outcome_ref",         "text",      False, False, False),   # the investigators' own case reference
+    ("outcome_summary",     "text",      False, False, True),    # can describe a person: PII
+    ("outcome_recorded_at", "timestamp", False, False, False),
 ]
 
 INDEX_SNAPSHOT_PROPERTIES = [
@@ -730,6 +738,18 @@ REFER_CONDUCT_REPORT_PARAMS = {
     "additionalProperties": False,
 }
 
+RECORD_CONDUCT_OUTCOME_PARAMS = {
+    "type": "object",
+    "required": ["report_number", "outcome", "outcome_ref"],
+    "properties": {
+        "report_number": {"type": "string"},
+        "outcome":       {"type": "string", "enum": list(CONDUCT_OUTCOMES)},
+        "outcome_ref":   {"type": "string", "minLength": 1},
+        "summary":       {"type": "string", "maxLength": 2000},
+    },
+    "additionalProperties": False,
+}
+
 _score = {"type": ["number", "null"], "minimum": 0, "maximum": 100}
 
 RECORD_INDEX_SNAPSHOT_PARAMS = {
@@ -838,6 +858,8 @@ ACTIONS = (
     # Referral to investigators is restricted to integrity officers.
     ("refer_conduct_report", REFER_CONDUCT_REPORT_PARAMS, [], "integrity_officer",
      "Refer a conduct report to the municipality's investigative function"),
+    ("record_conduct_outcome", RECORD_CONDUCT_OUTCOME_PARAMS, ["summary"], "integrity_officer",
+     "Record what the investigative function concluded on a referred report; the platform never concludes"),
     ("queue_notification", QUEUE_NOTIFICATION_PARAMS, ["body", "address"], None,
      "Queue an outbound message (the outbox record); a dispatcher sends it"),
     ("record_delivery", RECORD_DELIVERY_PARAMS, [], None,

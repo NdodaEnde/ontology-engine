@@ -328,6 +328,38 @@ def test_conduct_reports_are_row_scoped_and_referral_is_restricted(city):
     assert city.execute("SELECT state FROM mu_conduct_report").fetchone()["state"] == "referred"
 
 
+def test_only_investigators_conclusions_are_recorded_once_after_referral(city):
+    """The platform records findings; it never makes them."""
+    johannesburg.grant_intake_channel(city, "intake.bot")
+    city.execute("INSERT INTO app_user (username) VALUES ('integrity.officer') ON CONFLICT DO NOTHING")
+    johannesburg.grant_integrity_officer(city, "integrity.officer")
+    engine.execute(city, "file_conduct_report", {
+        "classification": "corruption_indicator", "narrative": "Cash asked to skip the queue"}, "intake.bot")
+    num = city.execute("SELECT report_number FROM mu_conduct_report").fetchone()["report_number"]
+    outcome = {"report_number": num, "outcome": "substantiated", "outcome_ref": "GFIS-2026-0142"}
+
+    with pytest.raises(RevalidationError):              # not referred: nobody has investigated
+        engine.execute(city, "record_conduct_outcome", outcome, "integrity.officer")
+    engine.execute(city, "refer_conduct_report", {"report_number": num, "referred_to": "GFIS"},
+                   "integrity.officer")
+    with pytest.raises(NotAuthorized):                  # only the integrity function records it
+        engine.execute(city, "record_conduct_outcome", outcome, "facility.manager")
+    with pytest.raises(ValidationError):                # the investigators' reference is required
+        engine.execute(city, "record_conduct_outcome", {**outcome, "outcome_ref": ""}, "integrity.officer")
+
+    engine.execute(city, "record_conduct_outcome",
+                   {**outcome, "summary": "Official named in the report was found to have asked for payment"},
+                   "integrity.officer")
+    r = city.execute("SELECT state, outcome, outcome_ref FROM mu_conduct_report").fetchone()
+    assert (r["state"], r["outcome"], r["outcome_ref"]) == ("closed", "substantiated", "GFIS-2026-0142")
+    with pytest.raises(RevalidationError):              # recorded once
+        engine.execute(city, "record_conduct_outcome", {**outcome, "outcome": "not_substantiated"},
+                       "integrity.officer")
+    redacted = _select_as(city, "app_read", "integrity.officer", "SELECT params FROM audit_log_redacted "
+                                                  "WHERE action_api_name='record_conduct_outcome'")
+    assert redacted and "found to have asked" not in str(redacted)   # the summary is personal data
+
+
 # ── visits ──────────────────────────────────────────────────────────────────
 
 def test_visits_give_normalised_facility_measures(city):

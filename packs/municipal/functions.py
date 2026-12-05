@@ -610,6 +610,34 @@ class ReferConductReport:
         return [Mutation("conduct_report", after["id"], dict(r), dict(after))]
 
 
+@register_function("record_conduct_outcome")
+class RecordConductOutcome:
+    """Record the investigative function's conclusion on a report it was sent.
+
+    The platform records findings; it never makes them. So an outcome needs a
+    report that was referred, and the investigators' own case reference, and
+    it is recorded once: a changed conclusion is the investigators' to make,
+    through their own process, not an edit here."""
+
+    def lock_targets(self, params):
+        return [("mu_conduct_report", "report_number", params["report_number"])]
+
+    def apply(self, cur, locked, params, invocation_id=None, actor=None):
+        r = locked[("mu_conduct_report", params["report_number"])]
+        if r is None:
+            raise RevalidationError("conduct report not found")
+        if r["state"] != "referred":
+            raise RevalidationError(
+                "an outcome can only be recorded on a report referred to the investigative function "
+                f"(this one is {r['state']})")
+        cur.execute(
+            "UPDATE mu_conduct_report SET state='closed', outcome=%s, outcome_ref=%s, outcome_summary=%s, "
+            "  outcome_recorded_at=now() WHERE id=%s RETURNING *",
+            (params["outcome"], params["outcome_ref"], params.get("summary"), r["id"]))
+        after = cur.fetchone()
+        return [Mutation("conduct_report", after["id"], dict(r), dict(after))]
+
+
 # --- the index ---------------------------------------------------------------
 
 @register_function("record_index_snapshot")
