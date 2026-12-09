@@ -21,6 +21,12 @@ Three layers, kept apart on purpose:
   `resolved` closure needs evidence attached to *this* incident and only reaches
   `claimed_restored`; only a reporting resident can `confirm`, and a dispute
   reopens the case. KPIs report `closure_rate` and `resolution_rate` side by side.
+- **Silence is checked on the ground.** A closure no resident answers can be
+  drawn into a month's random `field_check` sample (`draw_field_check`, once a
+  month per closure). An inspector records fixed / not fixed / no access
+  (`record_field_check`, closure reviewers only, never on a closure they made);
+  not fixed reopens the case. A field "fixed" is not a resident's confirmation:
+  `service_state` stays `claimed_restored`.
 - **The clock is the resident's.** SLAs run from the first report (not from
   assignment) and survive reassignment; `problem_started_at` is separate from
   `first_reported_at`.
@@ -64,7 +70,7 @@ would need a survey). Five dimensions, each a **rate**, never a volume:
 
 ## Contents
 
-- `pack.py` — 24 object types, 33 links, 21 actions, vocabularies
+- `pack.py` — 25 object types, 34 links, 23 actions, vocabularies
 - `index.py` — the Citizen Service Performance Index
 - `functions.py` — the lifecycle actions (all audited through the engine)
 - `sweep.py` — deterministic escalation ladder, idempotent per rung

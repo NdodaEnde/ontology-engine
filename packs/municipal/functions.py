@@ -808,3 +808,74 @@ class ReviewClosureEvidence:
             after = cur.fetchone()
             mutations.append(Mutation("incident", after["id"], dict(inc), dict(after)))
         return mutations
+
+
+# --- field spot-checks of unanswered closures ---------------------------------
+
+@register_function("draw_field_check")
+class DrawFieldCheck:
+    """Put one closure into a month's random field sample. Only a closure the
+    City says is fixed and no resident has confirmed or disputed qualifies, and
+    a closure is drawn at most once a month. Who draws, and how randomly, is
+    the caller's job; this records the draw so it cannot be quietly redone."""
+
+    def lock_targets(self, params):
+        return [("mu_incident", "incident_number", params["incident_number"])]
+
+    def apply(self, cur, locked, params, invocation_id=None, actor=None):
+        inc = locked[("mu_incident", params["incident_number"])]
+        if inc is None:
+            raise RevalidationError("incident not found")
+        if inc["case_state"] != "closed" or inc["service_state"] != "claimed_restored":
+            raise RevalidationError("only a closure the City says is fixed, with no resident answer, can be sampled")
+        month = datetime.date.fromisoformat(params["sample_month"])
+        if month.day != 1:
+            raise ValidationError("sample_month must be the first day of a month")
+        cur.execute("SELECT 1 FROM mu_field_check WHERE incident_id=%s AND sample_month=%s",
+                    (inc["id"], month))
+        if cur.fetchone():
+            raise RevalidationError("this closure is already in that month's sample")
+        number = _number(cur, "mu_field_check_seq", "FCK")
+        cur.execute(
+            "INSERT INTO mu_field_check (check_number, sample_month, reason, drawn_at, drawn_by, incident_id) "
+            "VALUES (%s,%s,%s,now(),%s,%s) RETURNING *",
+            (number, month, params["reason"], actor, inc["id"]))
+        row = cur.fetchone()
+        return [Mutation("field_check", row["id"], None, dict(row))]
+
+
+@register_function("record_field_check")
+class RecordFieldCheck:
+    """What an inspector found on the ground. Not fixed: the case reopens, as a
+    resident's dispute would, and its deadline keeps running from the first
+    report. Fixed: the closure stands; it is not a resident's confirmation, so
+    service_state does not change. Nobody inspects a closure they made, and a
+    verdict is recorded once."""
+
+    def lock_targets(self, params):
+        return [("mu_field_check", "check_number", params["check_number"])]
+
+    def apply(self, cur, locked, params, invocation_id=None, actor=None):
+        fc = locked[("mu_field_check", params["check_number"])]
+        if fc is None:
+            raise RevalidationError("field check not found")
+        if fc["verdict"]:
+            raise RevalidationError(f"already recorded ({fc['verdict']} by {fc['checked_by']})")
+        cur.execute("SELECT * FROM mu_incident WHERE id=%s FOR UPDATE", (fc["incident_id"],))
+        inc = cur.fetchone()
+        cur.execute("SELECT 1 FROM audit_log WHERE action_api_name='close_incident' AND actor=%s "
+                    "AND params->>'incident_number' = %s LIMIT 1", (actor, inc["incident_number"]))
+        if cur.fetchone():
+            raise RevalidationError("an inspector cannot check a closure they made themselves")
+        cur.execute("UPDATE mu_field_check SET verdict=%s, checked_by=%s, checked_at=now(), note=%s "
+                    "WHERE id=%s RETURNING *", (params["verdict"], actor, params.get("note"), fc["id"]))
+        after = cur.fetchone()
+        mutations = [Mutation("field_check", after["id"], dict(fc), dict(after))]
+        if params["verdict"] == "not_fixed" and inc["case_state"] == "closed":
+            cur.execute(
+                "UPDATE mu_incident SET case_state='in_progress', service_state='unknown', closed_at=NULL, "
+                "  closure_outcome=NULL, confirmed_at=NULL, reopen_count = reopen_count + 1 "
+                "WHERE id=%s RETURNING *", (inc["id"],))
+            inc_after = cur.fetchone()
+            mutations.append(Mutation("incident", inc_after["id"], dict(inc), dict(inc_after)))
+        return mutations

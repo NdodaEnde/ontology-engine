@@ -94,6 +94,10 @@ SERVICE_STATES = ("unknown", "claimed_restored", "confirmed", "disputed")
 
 TRIAGE_STATES = ("pending", "linked", "needs_human")
 
+# A field inspector's finding on a sampled closure. "no_access" (gate locked,
+# site unsafe) is recorded but counts for neither side.
+FIELD_VERDICTS = ("fixed", "not_fixed", "no_access")
+
 ACCOUNTABILITY_LEVELS = ("political", "administrative", "operational")
 
 CONDUCT_CLASSIFICATIONS = ("service_failure", "conduct_concern", "corruption_indicator")
@@ -404,6 +408,23 @@ INDEX_SNAPSHOT_PROPERTIES = [
 ]
 
 
+FIELD_CHECK_PROPERTIES = [
+    # A closure no resident answered, drawn at random for a field inspection.
+    # Silence is not evidence either way: a sample of silent closures, checked
+    # on the ground, estimates how many of a unit's silent closures were really
+    # fixed. A unit that closes unfixed work lowers its own estimate.
+    ("check_number",  "text",      True,  True,  False),
+    ("sample_month",  "date",      True,  True,  False),   # the month the draw belongs to
+    ("reason",        "text",      True,  False, False),   # e.g. "random sample of unanswered closures (10%)"
+    ("drawn_at",      "timestamp", True,  True,  False),
+    ("drawn_by",      "text",      True,  False, False),
+    ("verdict",       "text",      False, True,  False),   # FIELD_VERDICTS; NULL until inspected
+    ("checked_by",    "text",      False, True,  False),
+    ("checked_at",    "timestamp", False, True,  False),
+    ("note",          "text",      False, False, False),
+]
+
+
 NOTIFICATION_PROPERTIES = [
     # The outbox. A message that leaves the platform is a RECORD first, written
     # by an audited action; a dispatcher sends it afterwards and records each
@@ -456,6 +477,7 @@ OBJECT_TYPES = (
     ("conduct_report",     SourceTier.PACK_NATIVE,       CONDUCT_REPORT_PROPERTIES),
     ("index_snapshot",     SourceTier.PACK_NATIVE,       INDEX_SNAPSHOT_PROPERTIES),
     ("notification",       SourceTier.PACK_NATIVE,       NOTIFICATION_PROPERTIES),
+    ("field_check",        SourceTier.PACK_NATIVE,       FIELD_CHECK_PROPERTIES),
 )
 
 # Every FK sits on the MANY side. (api_name, from_type [one], to_type [many], fk)
@@ -502,11 +524,13 @@ LINKS = (
     # the outbox
     ("incident_notifications",  "incident",      "notification",   "incident_id"),
     ("citizen_notifications",   "citizen",       "notification",   "citizen_id"),
+    # field spot-checks of unanswered closures
+    ("incident_field_checks",   "incident",      "field_check",    "incident_id"),
 )
 
 SEQUENCES = (
     "mu_complaint_seq", "mu_incident_seq", "mu_escalation_seq",
-    "mu_intervention_seq", "mu_conduct_seq", "mu_evidence_seq",
+    "mu_intervention_seq", "mu_conduct_seq", "mu_evidence_seq", "mu_field_check_seq",
 )
 
 
@@ -824,6 +848,31 @@ RECORD_RATING_PARAMS = {
     "additionalProperties": False,
 }
 
+DRAW_FIELD_CHECK_PARAMS = {
+    "type": "object",
+    "required": ["incident_number", "sample_month", "reason"],
+    "properties": {
+        "incident_number": {"type": "string"},
+        "sample_month":    {"type": "string", "format": "date"},
+        "reason":          {"type": "string", "minLength": 3, "maxLength": 200},
+    },
+    "additionalProperties": False,
+}
+
+RECORD_FIELD_CHECK_PARAMS = {
+    "type": "object",
+    "required": ["check_number", "verdict"],
+    "properties": {
+        "check_number": {"type": "string"},
+        "verdict":      {"type": "string", "enum": list(FIELD_VERDICTS)},
+        "note":         {"type": "string", "maxLength": 1000},
+    },
+    "additionalProperties": False,
+    # "Not fixed" reopens someone's closure: the team needs to know what was found.
+    "allOf": [{"if": {"properties": {"verdict": {"const": "not_fixed"}}, "required": ["verdict"]},
+               "then": {"required": ["note"], "properties": {"note": {"minLength": 3}}}}],
+}
+
 # (api_name, schema, pii_params, proposer_role, side_effect)
 ACTIONS = (
     ("register_complaint", REGISTER_COMPLAINT_PARAMS,
@@ -868,6 +917,10 @@ ACTIONS = (
      "A supervisor accepts or rejects a flagged closure photo; rejecting reopens the case"),
     ("record_rating", RECORD_RATING_PARAMS, [], None,
      "A resident rates the service after confirming or disputing a fix"),
+    ("draw_field_check", DRAW_FIELD_CHECK_PARAMS, [], None,
+     "Draw an unanswered closure into the month's random field sample"),
+    ("record_field_check", RECORD_FIELD_CHECK_PARAMS, [], "closure_reviewer",
+     "Record what a field inspection found on a sampled closure; not fixed reopens the case"),
     ("record_index_snapshot", RECORD_INDEX_SNAPSHOT_PARAMS, [], None,
      "Publish one immutable Citizen Service Performance Index row"),
 )

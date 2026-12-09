@@ -508,3 +508,66 @@ def test_nobody_reviews_their_own_closure_and_only_reviewers_review(city):
     engine.execute(city, "review_closure_evidence", {"incident_number": number, "evidence_ref": ev,
                                                      "outcome": "accepted"}, "supervisor")
     assert _incident(city, number)["case_state"] == "closed"
+
+
+# ── field spot-checks of unanswered closures ───────────────────────────────
+
+def _silent_closure(city, phone="0827778888", closer="field.officer"):
+    number = _assigned_incident(city, phone=phone)
+    engine.execute(city, "close_incident", {"incident_number": number, "outcome": "partially_resolved",
+                                            "closure_note": "Done"}, closer)
+    city.execute("UPDATE mu_incident SET service_state='claimed_restored' WHERE incident_number=%s", (number,))
+    city.execute("INSERT INTO app_user (username) VALUES ('supervisor'), ('field.officer') ON CONFLICT DO NOTHING")
+    city.execute("INSERT INTO user_role (username, role) VALUES ('supervisor','closure_reviewer'), "
+                 "('field.officer','closure_reviewer') ON CONFLICT DO NOTHING")
+    return number
+
+
+def _draw(city, number, month="2026-11-01"):
+    engine.execute(city, "draw_field_check", {"incident_number": number, "sample_month": month,
+                                              "reason": "random sample of unanswered closures (10%)"}, "closure.sampler")
+    return city.execute("SELECT check_number FROM mu_field_check ORDER BY check_number DESC LIMIT 1"
+                        ).fetchone()["check_number"]
+
+
+def test_a_silent_closure_is_drawn_once_a_month_and_only_if_silent(city):
+    number = _silent_closure(city)
+    _draw(city, number)
+    with pytest.raises(RevalidationError, match="already in that month"):
+        _draw(city, number)
+    _draw(city, number, month="2026-12-01")                    # a later month may draw it again
+    with pytest.raises(ValidationError, match="first day"):
+        _draw(city, number, month="2026-12-05")
+    open_case = _assigned_incident(city, phone="0829990000")
+    with pytest.raises(RevalidationError, match="only a closure"):
+        _draw(city, open_case)
+
+
+def test_not_fixed_in_the_field_reopens_the_case(city):
+    number = _silent_closure(city)
+    check = _draw(city, number)
+    with pytest.raises(ValidationError):                       # a reopening needs a note
+        engine.execute(city, "record_field_check", {"check_number": check, "verdict": "not_fixed"}, "supervisor")
+    engine.execute(city, "record_field_check", {"check_number": check, "verdict": "not_fixed",
+                                                "note": "Pipe still leaking at the meter"}, "supervisor")
+    inc = _incident(city, number)
+    assert (inc["case_state"], inc["service_state"], inc["reopen_count"]) == ("in_progress", "unknown", 1)
+    with pytest.raises(RevalidationError, match="already recorded"):
+        engine.execute(city, "record_field_check", {"check_number": check, "verdict": "fixed"}, "supervisor")
+
+
+def test_fixed_in_the_field_is_not_a_residents_confirmation(city):
+    number = _silent_closure(city)
+    check = _draw(city, number)
+    engine.execute(city, "record_field_check", {"check_number": check, "verdict": "fixed"}, "supervisor")
+    inc = _incident(city, number)
+    assert (inc["case_state"], inc["service_state"]) == ("closed", "claimed_restored")
+
+
+def test_nobody_inspects_their_own_closure_and_only_reviewers_inspect(city):
+    number = _silent_closure(city)
+    check = _draw(city, number)
+    with pytest.raises(RevalidationError, match="they made themselves"):
+        engine.execute(city, "record_field_check", {"check_number": check, "verdict": "fixed"}, "field.officer")
+    with pytest.raises(NotAuthorized):
+        engine.execute(city, "record_field_check", {"check_number": check, "verdict": "fixed"}, "someone.else")
