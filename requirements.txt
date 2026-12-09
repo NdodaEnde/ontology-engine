@@ -10,3 +10,6 @@ python-multipart>=0.0.9
 rapidfuzz>=3.0
 uvicorn>=0.29
 ortools>=9.11
+openpyxl>=3.1
+pdfplumber>=0.11
+pyyaml>=6.0

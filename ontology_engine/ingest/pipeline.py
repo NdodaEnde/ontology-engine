@@ -68,6 +68,13 @@ def _reject(conn, run_id, source, feed, natural_key, payload, reason):
 
 
 # --- the target write --------------------------------------------------------
+def _param(value):
+    """A jsonb property arrives as a list or dict (mapping coerces it so). Sent
+    bare, psycopg adapts a list as a Postgres ARRAY and cannot adapt a dict at
+    all, so the write fails on the first non-empty one. Wrapped, it is JSON."""
+    return Json(value) if isinstance(value, (dict, list)) else value
+
+
 def _insert_object(cur, table, mapped):
     cols = [c for c in mapped if mapped[c] is not None]
     if not cols:
@@ -77,7 +84,7 @@ def _insert_object(cur, table, mapped):
         sql.SQL(", ").join(sql.Identifier(c) for c in cols),
         sql.SQL(", ").join(sql.Placeholder() for _ in cols),
     )
-    cur.execute(stmt, [mapped[c] for c in cols])
+    cur.execute(stmt, [_param(mapped[c]) for c in cols])
     return cur.fetchone()["id"]
 
 
@@ -104,7 +111,7 @@ def _update_object(cur, table, target_id, mapped, update_mode="replace", force=f
         sql.SQL(", ").join(
             sql.SQL("{} = {}").format(sql.Identifier(c), sql.Placeholder()) for c in columns),
     )
-    cur.execute(stmt, [*columns.values(), str(target_id)])
+    cur.execute(stmt, [*map(_param, columns.values()), str(target_id)])
     return cur.rowcount
 
 
