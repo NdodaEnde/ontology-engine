@@ -1,0 +1,384 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>District demand</title>
+<style>
+  :root {
+    --bg:#f4f3ef; --panel:#fff; --ink:#1b1f24; --muted:#5a5f66; --line:#e4e2dc; --soft:#faf9f6;
+    --accent:#1f4e8c; --warn:#8a3f06; --warnbg:#fdf1e4; --ok:#1f6b3f;
+    --s-planned:#a7adb5; --s-approved:#9ec1f0; --s-tendered:#5b8fd6; --s-awarded:#1f4e8c; --s-actual:#0b2547;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#16181c; --panel:#1e2126; --ink:#ececea; --muted:#a2a7ae; --line:#33373e; --soft:#24272d;
+            --accent:#8db4ec; --warn:#f0b27a; --warnbg:#3a2a1c; --ok:#7cc496;
+            --s-planned:#5d636b; --s-approved:#2d4e7d; --s-tendered:#4a78bb; --s-awarded:#8db4ec; --s-actual:#cfe0f7; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { display:flex; flex-wrap:wrap; align-items:center; gap:8px 20px; padding:12px 24px; background:var(--panel); border-bottom:1px solid var(--line); }
+  header h1 { font-size:16px; margin:0; }
+  header a { color:var(--accent); }
+  header .who { margin-left:auto; color:var(--muted); font-size:13px; }
+  main { max-width:1360px; margin:0 auto; padding:24px 24px 64px; display:flex; flex-direction:column; gap:20px; }
+  .lead { color:var(--muted); margin:2px 0 0; font-size:13px; }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:18px 20px; min-width:0; }
+  h2 { font-size:15px; margin:0; }
+  .row { display:flex; flex-wrap:wrap; gap:20px; }
+  .row > .wide { flex:999 1 620px; min-width:0; }
+  .row > .narrow { flex:1 1 320px; min-width:0; }
+  .tiles { display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:12px; }
+  .tile { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px 16px; }
+  .tile .k { font-size:12px; color:var(--muted); }
+  .tile .v { font-size:24px; font-weight:650; font-variant-numeric:tabular-nums; margin-top:2px; }
+  .tile .s { font-size:12px; color:var(--muted); }
+  .warnv { color:var(--warn); }
+  .tabs { display:flex; flex-wrap:wrap; gap:4px; margin:12px 0; }
+  .tabs button, .pick button { font:inherit; border:1px solid var(--line); background:var(--soft); color:var(--ink); border-radius:6px; padding:0 12px; min-height:36px; cursor:pointer; }
+  .tabs button[aria-pressed=true] { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .chart { display:flex; flex-wrap:wrap; gap:20px; }
+  .pick { flex:1 1 260px; display:flex; flex-direction:column; gap:4px; max-height:420px; overflow:auto; }
+  .pick button { display:flex; justify-content:space-between; align-items:center; gap:8px; text-align:left; min-height:40px; font-size:13px; }
+  .pick button[aria-pressed=true] { border-color:var(--accent); outline:1px solid var(--accent); }
+  .pick .mono { white-space:nowrap; }
+  .pick input { font:inherit; padding:6px 8px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--ink); margin-bottom:4px; }
+  .plot { flex:2 1 420px; min-width:0; }
+  .legend { display:flex; flex-wrap:wrap; gap:12px; font-size:12px; color:var(--muted); margin-top:8px; }
+  .sw { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:5px; vertical-align:-1px; }
+  .scroll { overflow-x:auto; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { padding:8px 10px; border-bottom:1px solid var(--line); text-align:left; vertical-align:top; }
+  thead th { font-size:11px; font-weight:600; letter-spacing:.04em; text-transform:uppercase; color:var(--muted); background:var(--soft); }
+  td.n, th.n { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .mono { font-family:ui-monospace, "SF Mono", Menlo, monospace; font-size:12px; color:var(--muted); }
+  .chip { display:inline-block; font-size:12px; padding:1px 8px; border-radius:10px; background:var(--warnbg); color:var(--warn); white-space:nowrap; margin:1px 2px 1px 0; }
+  .stage { display:inline-block; font-size:12px; padding:1px 8px; border-radius:10px; border:1px solid var(--line); }
+  button.act { font:inherit; font-size:13px; border-radius:6px; padding:0 12px; min-height:34px; cursor:pointer; border:1px solid var(--accent); background:var(--accent); color:#fff; }
+  button.act.alt { background:transparent; color:var(--accent); }
+  button.act:disabled { opacity:.5; cursor:not-allowed; }
+  .acts { display:flex; flex-wrap:wrap; gap:6px; }
+  .form { display:flex; flex-direction:column; gap:6px; margin-top:8px; min-width:220px; }
+  .form label { font-size:12px; color:var(--muted); display:flex; flex-direction:column; gap:3px; }
+  .form select, .form input { font:inherit; font-size:13px; padding:5px 6px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--ink); }
+  .msg { padding:10px 12px; border-radius:6px; background:var(--warnbg); color:var(--warn); margin-top:10px; }
+  .msg.info { background:color-mix(in srgb, var(--accent) 12%, transparent); color:var(--accent); }
+  .muted { color:var(--muted); }
+  .lm { padding:10px 0; border-bottom:1px solid var(--line); }
+  .lm:last-child { border-bottom:0; }
+  ul.plain { margin:6px 0 0; padding-left:18px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>District demand</h1>
+  <a href="/console">Back to the console</a>
+  <span class="who" id="who"></span>
+</header>
+<main>
+  <div>
+    <h2 style="font-size:22px">What the capital pipeline will need, and when</h2>
+    <p class="lead" id="basis">Loading…</p>
+    <div id="auth" class="msg" hidden>Please sign in through the <a href="/console">console</a> first.</div>
+  </div>
+
+  <div class="tiles" id="tiles" aria-live="polite"></div>
+
+  <section aria-labelledby="dq-h">
+    <h2 id="dq-h">Demand by quarter</h2>
+    <p class="lead">From BOQ quantities, spread over each project's dates. Stages are shown as separate layers and never added into one figure: an awarded contract and a planned project are different claims.</p>
+    <div class="tabs" id="types" role="group" aria-label="Resource type"></div>
+    <div class="chart">
+      <div class="pick" id="pick" role="group" aria-label="Resource"></div>
+      <div class="plot" id="plot"></div>
+    </div>
+  </section>
+
+  <section aria-labelledby="rq-h">
+    <h2 id="rq-h">Review queue</h2>
+    <p class="lead">Confirming is one person's decision. Changing what a line is takes a quantity surveyor who did not propose it.</p>
+    <div id="proposals"></div>
+    <div id="review"></div>
+  </section>
+
+  <section aria-labelledby="bc-h">
+    <h2 id="bc-h">Budget check</h2>
+    <p class="lead">BOQ cost phased by financial year, incl. VAT, against the allocation. Shortfalls first.</p>
+    <div id="budget"></div>
+  </section>
+
+  <div class="row">
+    <section class="wide" aria-labelledby="sp-h">
+      <h2 id="sp-h">Where the money goes</h2>
+      <p class="lead">BOQ value by spend type and stage, excl. VAT.</p>
+      <div id="spend"></div>
+    </section>
+    <section class="narrow" aria-labelledby="w-h">
+      <h2 id="w-h">Gaps in the data</h2>
+      <div id="warnings"></div>
+    </section>
+  </div>
+
+  <section aria-labelledby="lm-h">
+    <h2 id="lm-h">Projects by local municipality</h2>
+    <div id="lms"></div>
+  </section>
+</main>
+
+<script>
+const $ = s => document.querySelector(s);
+const TOKEN = (() => { try { return localStorage.getItem('token') || ''; } catch (e) { return ''; } })();
+const SVGNS = 'http://www.w3.org/2000/svg';
+const STAGE_LABEL = { planned: 'Planned', approved: 'Approved', tendered: 'Tendered', awarded: 'Awarded', actual: 'Actual' };
+const TYPE_LABEL = { material: 'Materials', plant: 'Plant', skill: 'Labour and skills', service: 'Services', works: 'Works packages' };
+const SPEND_LABEL = { materials: 'Materials', services: 'Services and specialists', labour: 'Labour', plant: 'Plant',
+  contingency: 'Contingency', provisional: 'Provisional sums', unclassified: 'Not yet classified' };
+
+function el(tag, attrs, ...kids) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false) continue;
+    if (k.startsWith('on')) n[k] = v; else n.setAttribute(k, v === true ? '' : v);
+  }
+  for (const k of kids.flat()) if (k != null) n.append(k instanceof Node ? k : document.createTextNode(String(k)));
+  return n;
+}
+function svg(tag, attrs, text) {
+  const n = document.createElementNS(SVGNS, tag);
+  for (const [k, v] of Object.entries(attrs || {})) n.setAttribute(k, v);
+  if (text != null) n.textContent = text;
+  return n;
+}
+const msg = (text, info) => el('div', { class: 'msg' + (info ? ' info' : '') }, text);
+const num = v => v == null ? '–' : Math.round(v).toLocaleString('en-ZA');
+const qty = v => v == null ? '–' : (Math.abs(v) >= 100 ? Math.round(v) : Math.round(v * 10) / 10).toLocaleString('en-ZA');
+const rand = v => v == null ? '–' : 'R' + (Math.abs(v) >= 1e5 ? (v / 1e6).toFixed(2) + 'm' : Math.round(v).toLocaleString('en-ZA'));
+const swatch = s => el('span', { class: 'sw', style: `background:var(--s-${s})`, 'aria-hidden': 'true' });
+
+async function api(path, body) {
+  const r = await fetch(path, {
+    method: body ? 'POST' : 'GET',
+    headers: Object.assign({ 'Authorization': 'Bearer ' + TOKEN }, body ? { 'Content-Type': 'application/json' } : {}),
+    body: body ? JSON.stringify(body) : undefined });
+  if (r.status === 401) { $('#auth').hidden = false; throw new Error('Please sign in through the console.'); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.detail || ('request failed: ' + r.status));
+  return j.data !== undefined ? j.data : j;
+}
+
+// ── the register ────────────────────────────────────────────────────────────
+let REG = null, TYPE = null, RES = 0, FILTER = '';
+
+function tiles(reg) {
+  const s = reg.summary;
+  const byStage = Object.entries(s.boq_value_by_stage);
+  $('#tiles').replaceChildren(
+    el('div', { class: 'tile' }, el('div', { class: 'k' }, 'BOQ value by stage, excl. VAT'),
+      byStage.length ? el('div', { style: 'display:flex;flex-direction:column;gap:2px;margin-top:4px' },
+        byStage.map(([st, v]) => el('div', { style: 'display:flex;justify-content:space-between;gap:8px' },
+          el('span', {}, swatch(st), STAGE_LABEL[st] || st), el('b', { class: 'n' }, rand(v)))))
+        : el('div', { class: 'v' }, '–')),
+    el('div', { class: 'tile' }, el('div', { class: 'k' }, 'BOQ lines classified'),
+      el('div', { class: 'v' }, s.classified_share == null ? '–' : Math.round(s.classified_share * 100) + '%'),
+      el('div', { class: 's' }, `${num(s.lines)} lines · ${s.projects_with_boq} of ${s.projects} projects have a BOQ`)),
+    el('a', { class: 'tile', href: '#rq-h', style: 'color:inherit;text-decoration:none' },
+      el('div', { class: 'k' }, 'Waiting for a person'),
+      el('div', { class: 'v' + (s.review ? ' warnv' : '') }, num(s.review)),
+      el('div', { class: 's' }, 'lines to check or still to classify')),
+    el('a', { class: 'tile', href: '#bc-h', style: 'color:inherit;text-decoration:none' },
+      el('div', { class: 'k' }, 'Budget check'),
+      el('div', { class: 'v' + (s.budget_short ? ' warnv' : '') }, s.budget_short ? `${s.budget_short} short` : 'none short'),
+      el('div', { class: 's' }, reg.budget.length ? `${reg.budget.length} project-years compared` : 'no allocations loaded yet')));
+}
+
+function types(reg) {
+  const present = [...new Set(reg.resources.map(r => r.type))];
+  if (!present.includes(TYPE)) { TYPE = present[0] || null; RES = 0; }
+  $('#types').replaceChildren(...present.map(t => el('button', {
+    'aria-pressed': String(t === TYPE), onclick: () => { TYPE = t; RES = 0; FILTER = ''; drawDemand(); } },
+    TYPE_LABEL[t] || t)));
+}
+
+function drawDemand() {
+  types(REG);
+  const list = REG.resources.filter(r => r.type === TYPE);
+  const shown = list.map((r, i) => [r, i]).filter(([r]) => !FILTER || r.resource.toLowerCase().includes(FILTER));
+  if (!list.length) { $('#pick').replaceChildren(); $('#plot').replaceChildren(msg('No phased demand yet. Projects need BOQ lines and start and end dates.', true)); return; }
+  if (RES >= list.length) RES = 0;
+  const search = el('input', { type: 'search', placeholder: 'Filter resources', 'aria-label': 'Filter resources', value: FILTER,
+    oninput: e => { FILTER = e.target.value.toLowerCase(); drawDemand(); $('#pick input').focus(); } });
+  $('#pick').replaceChildren(search, ...shown.map(([r, i]) => el('button', {
+    'aria-pressed': String(i === RES), onclick: () => { RES = i; drawDemand(); } },
+    el('span', {}, r.resource), el('span', { class: 'mono' }, `${r.lines} lines`))));
+  plot(list[RES]);
+}
+
+function plot(r) {
+  const Q = REG.quarters, stages = Object.keys(r.by_stage);
+  const tot = Q.map((_, i) => stages.reduce((a, s) => a + r.by_stage[s][i], 0));
+  const max = Math.max(...tot, 1e-9);
+  const W = 640, H = 240, pad = 28, bw = (W - pad) / Q.length;
+  const g = svg('svg', { viewBox: `0 0 ${W} ${H + 40}`, width: '100%', role: 'img',
+    'aria-label': `${r.resource} by quarter and stage, in ${r.unit}. The table below gives the figures.` });
+  g.append(svg('line', { x1: pad, x2: W, y1: H, y2: H, stroke: 'currentColor', 'stroke-opacity': '.3' }));
+  Q.forEach((q, i) => {
+    let y = H;
+    for (const s of stages) {
+      const h = (r.by_stage[s][i] / max) * (H - 24);
+      if (h > 0) { y -= h; g.append(svg('rect', { x: pad + i * bw + bw * .15, y, width: bw * .7, height: h, fill: `var(--s-${s})` })); }
+    }
+    g.append(svg('text', { x: pad + i * bw + bw / 2, y: H + 16, 'text-anchor': 'middle', 'font-size': 11, fill: 'currentColor', 'fill-opacity': '.7' }, q.replace(/^20(\d\d)\/(\d\d) /, '$1/$2 ')));
+  });
+  const totals = stages.map(s => el('span', {}, swatch(s), `${STAGE_LABEL[s] || s}: ${qty(r.stage_totals[s])} ${r.unit}`));
+  const table = el('div', { class: 'scroll' }, el('table', {},
+    el('thead', {}, el('tr', {}, el('th', { scope: 'col' }, 'Stage'), Q.map(q => el('th', { scope: 'col', class: 'n' }, q)))),
+    el('tbody', {}, stages.map(s => el('tr', {}, el('th', { scope: 'row' }, swatch(s), STAGE_LABEL[s] || s),
+      r.by_stage[s].map(v => el('td', { class: 'n' }, v ? qty(v) : '–')))))));
+  $('#plot').replaceChildren(
+    el('div', { style: 'font-weight:600' }, r.resource, el('span', { class: 'muted', style: 'font-weight:400' }, ` · ${r.unit}`)),
+    g, el('div', { class: 'legend' }, totals), el('details', { style: 'margin-top:8px' }, el('summary', {}, 'Figures'), table));
+}
+
+function drawBudget(reg) {
+  if (!reg.budget.length) { $('#budget').replaceChildren(msg('No funding allocations loaded yet. Load the MTEF or MIG allocations to compare them with BOQ cost.', true)); return; }
+  const ORDER = { short: 0, no_allocation: 1, aligned: 2, spare: 3, no_boq: 4 };
+  const STATUS = { short: ['Short', 'warnv'], spare: ['Spare', ''], aligned: ['Aligned', ''], no_boq: ['No BOQ: demand not estimated', 'muted'], no_allocation: ['No allocation', 'muted'] };
+  $('#budget').replaceChildren(el('div', { class: 'scroll' }, el('table', {},
+    el('thead', {}, el('tr', {}, ['Project', 'Year', 'BOQ cost', 'Allocation', 'Difference', 'Status'].map((h, i) =>
+      el('th', { scope: 'col', class: i >= 2 && i <= 4 ? 'n' : null }, h)))),
+    el('tbody', {}, [...reg.budget].sort((a, b) => (ORDER[a.status] - ORDER[b.status]) || (a.variance ?? 0) - (b.variance ?? 0)).map(b => el('tr', {},
+      el('th', { scope: 'row', style: 'font-weight:500' }, b.project_name, el('div', { class: 'mono' }, b.project_ref)),
+      el('td', {}, b.financial_year), el('td', { class: 'n' }, rand(b.boq_cost_incl_vat)), el('td', { class: 'n' }, rand(b.allocation)),
+      el('td', { class: 'n' }, b.variance == null ? '–' : (b.variance < 0 ? '−' : '+') + rand(Math.abs(b.variance))),
+      el('td', { class: STATUS[b.status][1] }, STATUS[b.status][0])))))));
+}
+
+function drawSpend(reg) {
+  const stages = reg.stages.length ? reg.stages : [...new Set(Object.values(reg.spend).flatMap(Object.keys))];
+  const rows = Object.entries(reg.spend).sort((a, b) => Object.values(b[1]).reduce((x, y) => x + y, 0) - Object.values(a[1]).reduce((x, y) => x + y, 0));
+  if (!rows.length) { $('#spend').replaceChildren(msg('Nothing phased yet.', true)); return; }
+  $('#spend').replaceChildren(el('div', { class: 'scroll' }, el('table', {},
+    el('thead', {}, el('tr', {}, el('th', { scope: 'col' }, 'Spend type'), stages.map(s => el('th', { scope: 'col', class: 'n' }, swatch(s), STAGE_LABEL[s] || s)))),
+    el('tbody', {}, rows.map(([t, by]) => el('tr', {}, el('th', { scope: 'row', style: 'font-weight:500' }, SPEND_LABEL[t] || t),
+      stages.map(s => el('td', { class: 'n' }, by[s] ? rand(by[s]) : '–'))))))));
+}
+
+function drawLms(reg) {
+  $('#lms').replaceChildren(...reg.municipalities.map(m => el('div', { class: 'lm' },
+    el('div', { style: 'font-weight:600' }, m.name),
+    m.projects.map(p => el('div', { style: 'display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;margin-top:4px' },
+      el('span', {}, p.name, ' ', el('span', { class: 'mono' }, p.project_ref)),
+      el('span', {}, el('span', { class: 'stage' }, swatch(p.stage), STAGE_LABEL[p.stage] || p.stage), ' ',
+        el('b', { class: 'n' }, p.lines ? rand(p.boq_value_excl_vat) : 'no BOQ')))))));
+  $('#warnings').replaceChildren(reg.warnings.length
+    ? el('ul', { class: 'plain' }, reg.warnings.map(w => el('li', {}, w)))
+    : el('p', { class: 'muted' }, 'None: every project has a BOQ and dates.'));
+}
+
+async function loadRegister() {
+  try {
+    REG = await api('/demand/register');
+    $('#basis').textContent = `Built now from the current classifications (taxonomy ${REG.taxonomy_version}). A working view, not a published register.`;
+    tiles(REG); drawDemand(); drawBudget(REG); drawSpend(REG); drawLms(REG);
+  } catch (e) { $('#basis').replaceChildren(msg(e.message)); }
+}
+
+// ── the review queue ───────────────────────────────────────────────────────
+let CATS = [], OPEN = null, ME = null;
+
+function reclassifyForm(row) {
+  const sel = el('select', { required: true }, el('option', { value: '' }, 'Choose a category'),
+    ...Object.entries(CATS.reduce((g, c) => ((g[c.group] = g[c.group] || []).push(c), g), {}))
+      .map(([grp, cs]) => el('optgroup', { label: grp }, cs.map(c => el('option', { value: c.code }, c.name)))));
+  const reason = el('input', { type: 'text', required: true, placeholder: 'Why: the evidence on the line' });
+  const out = el('div', {});
+  const go = el('button', { class: 'act', onclick: async () => {
+    if (!sel.value || !reason.value.trim()) { out.replaceChildren(msg('Choose a category and give a reason.')); return; }
+    go.disabled = true;
+    try {
+      const r = await api('/actions/reclassify_line', { classification_id: row.classification_id, category_code: sel.value, reason: reason.value.trim() });
+      out.replaceChildren(msg(r.proposal_id ? 'Proposed. A quantity surveyor who is not you must approve it.' : 'Reclassified.', true));
+      OPEN = null; await Promise.all([loadReview(), loadRegister()]);
+    } catch (e) { out.replaceChildren(msg(e.message)); go.disabled = false; }
+  } }, 'Propose change');
+  return el('div', { class: 'form' }, el('label', {}, 'New category', sel), el('label', {}, 'Reason', reason),
+    el('div', { class: 'acts' }, go, el('button', { class: 'act alt', onclick: () => { OPEN = null; drawReview(); } }, 'Cancel')), out);
+}
+
+let QUEUE = [], PENDING = new Map();
+
+function drawReview() {
+  if (!QUEUE.length) { $('#review').replaceChildren(msg('Nothing waiting. Every classified line has been checked or is confident enough.', true)); return; }
+  $('#review').replaceChildren(el('div', { class: 'scroll' }, el('table', { style: 'min-width:860px' },
+    el('thead', {}, el('tr', {}, ['Source', 'BOQ line', 'Classified as', 'Why it is here', 'Decision'].map(h => el('th', { scope: 'col' }, h)))),
+    el('tbody', {}, QUEUE.map(r => {
+      const pend = PENDING.get(r.classification_id);
+      const status = el('div', {});
+      const confirm = el('button', { class: 'act', disabled: !r.category_code, title: r.category_code ? null : 'An unclassified line cannot be confirmed: reclassify it',
+        onclick: async () => {
+          confirm.disabled = true;
+          try { await api('/actions/confirm_classification', { classification_id: r.classification_id }); await Promise.all([loadReview(), loadRegister()]); }
+          catch (e) { status.replaceChildren(msg(e.message)); confirm.disabled = false; }
+        } }, 'Confirm');
+      const why = [r.category_code ? null : 'Unclassified', r.category_code && r.confidence < 0.7 ? 'Low confidence' : null, ...r.flags.map(f => f.replace(/_/g, ' '))].filter(Boolean);
+      return el('tr', {},
+        el('td', {}, el('div', { style: 'font-weight:500' }, r.project_name || r.project_ref),
+          el('div', { class: 'mono' }, `${r.source.file || ''} · ${r.source.sheet} · row ${r.source.row}`)),
+        el('td', {}, el('div', {}, r.description), r.section ? el('div', { class: 'mono' }, r.section) : null,
+          el('div', { class: 'muted', style: 'font-size:12px' }, [r.quantity != null ? `${qty(r.quantity)} ${r.unit || ''}` : null, r.rate != null ? `@ ${rand(r.rate)}` : null, r.amount != null ? `= ${rand(r.amount)}` : null].filter(Boolean).join(' '))),
+        el('td', {}, el('div', { style: 'font-weight:500' }, r.category_name || 'Not classified'),
+          el('div', { class: 'muted', style: 'font-size:12px' }, `${r.method.replace(/_/g, ' ')} · ${Math.round(r.confidence * 100)}%`)),
+        el('td', {}, (why.length ? why : ['Check']).map(w => el('span', { class: 'chip' }, w))),
+        el('td', {}, pend ? el('span', { class: 'muted' }, `Change proposed by ${pend.proposed_by}: waiting for approval`)
+          : OPEN === r.classification_id ? reclassifyForm(r)
+          : el('div', { class: 'acts' }, confirm, el('button', { class: 'act alt', onclick: () => { OPEN = r.classification_id; drawReview(); } }, 'Reclassify')),
+          status));
+    })))));
+}
+
+function drawProposals(list) {
+  if (!list.length) { $('#proposals').replaceChildren(); return; }
+  const name = code => (CATS.find(c => c.code === code) || { name: code }).name;
+  $('#proposals').replaceChildren(el('h3', { style: 'font-size:13px;margin:14px 0 6px' }, `Changes waiting for approval (${list.length})`),
+    el('div', { class: 'scroll' }, el('table', { style: 'margin-bottom:16px' },
+      el('thead', {}, el('tr', {}, ['Proposed by', 'New category', 'Reason', 'Decision'].map(h => el('th', { scope: 'col' }, h)))),
+      el('tbody', {}, list.map(p => {
+        const out = el('div', {});
+        const note = el('input', { type: 'text', placeholder: 'Note (needed to reject)', 'aria-label': 'Rejection note', style: 'font:inherit;font-size:13px;padding:5px 6px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)' });
+        const decide = async (path, body) => {
+          try { await api(path, body || {}); await Promise.all([loadReview(), loadRegister()]); }   // always a POST
+          catch (e) { out.replaceChildren(msg(e.message)); }
+        };
+        return el('tr', {},
+          el('td', {}, p.proposed_by), el('td', {}, name((p.proposed_params || {}).category_code)), el('td', {}, (p.proposed_params || {}).reason),
+          el('td', {}, p.proposed_by === ME
+            ? el('span', { class: 'muted' }, 'Your proposal: another quantity surveyor approves it.')
+            : el('div', { class: 'acts' },
+            el('button', { class: 'act', onclick: () => decide(`/proposals/${p.id}/approve`) }, 'Approve'),
+            note,
+            el('button', { class: 'act alt', onclick: () => note.value.trim() ? decide(`/proposals/${p.id}/reject`, { note: note.value.trim() }) : out.replaceChildren(msg('Write a note to reject.')) }, 'Reject')),
+            out));
+      })))));
+}
+
+async function loadReview() {
+  try {
+    const [queue, props] = await Promise.all([api('/demand/review'), api('/proposals?status=pending&action=reclassify_line').catch(() => [])]);
+    QUEUE = queue;
+    PENDING = new Map(props.map(p => [p.proposed_params && p.proposed_params.classification_id, p]));
+    drawProposals(props); drawReview();
+  } catch (e) { $('#review').replaceChildren(msg(e.message)); }
+}
+
+(async () => {
+  try {
+    const me = await api('/auth/me');
+    ME = me.username;
+    $('#who').textContent = `Signed in as ${me.username}` + (me.roles && me.roles.length ? ` · ${me.roles.join(', ').replace(/_/g, ' ')}` : '');
+  } catch (e) { /* the page says so where it matters */ }
+  try { CATS = (await api('/demand/categories')).categories; } catch (e) { CATS = []; }
+  await Promise.all([loadRegister(), loadReview()]);
+})();
+</script>
+</body>
+</html>

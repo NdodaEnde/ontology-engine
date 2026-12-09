@@ -191,3 +191,8 @@ def classify_pending_lines(conn, actor):
     for line_id in pending:
         engine.execute(conn, "classify_boq_line", {"line_id": str(line_id)}, actor)
     return {"pending": len(pending), "classified": len(pending), "taxonomy_version": version}
+
+
+# The pack's console page (/demand) registers with the functions, so a
+# deployment that loads the pack's actions also serves its screen.
+from . import console  # noqa: E402, F401

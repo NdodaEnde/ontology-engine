@@ -100,6 +100,11 @@ def test_intake_lands_and_a_resent_intake_converges(district):
     assert pipe["project_ref"] == "SYN-W-001"
     assert pipe["sheet"] == "Bill 1" and pipe["row_number"] == 7
 
+    # A parser flag is a jsonb list, and lands as one (not as a Postgres array).
+    trench = district.execute(
+        "SELECT flags FROM idm_boq_line WHERE item_no = '1.2'").fetchone()
+    assert trench["flags"] == ["amount_mismatch"]
+
     project = district.execute(
         "SELECT * FROM idm_project WHERE project_ref='SYN-W-001'").fetchone()
     assert project["municipality_id"] is not None and project["ward_code"] == "21507001"

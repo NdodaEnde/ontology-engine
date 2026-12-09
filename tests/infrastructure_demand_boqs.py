@@ -30,7 +30,9 @@ WATER_BOQ = [
     [None, "Supply, lay and joint uPVC Class 12 pipes:"],
     ["1.1(a)", "(a) 110 mm diameter", "m", 500, 200, 100000],
     ["1.1(b)", "(b) 75 mm diameter", "m", 300, 120, 36000],
-    ["1.2", "Excavate in all materials for trenches, backfill and compact", "m3", 400, 150, 60000],
+    # 400 x 150 is 60 000: the amount disagrees, as real BOQs sometimes do,
+    # so the line lands with a flag (a jsonb list) for review.
+    ["1.2", "Excavate in all materials for trenches, backfill and compact", "m3", 400, 150, 66000],
     ["1.3", "Concrete 25 MPa in valve chamber bases", "m3", 6, 2500, 15000],
     ["1.4", "Exhumation and reburial of graves", "No", 2, 15000, 30000],
 ]

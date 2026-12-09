@@ -30,7 +30,9 @@ what the review queue is for.
 | `pack.py` | 12 object types (`idm_` tables), 10 links, 3 ingest feeds, 4 actions, `load()`, `install_boq_source()` |
 | `adapter.py` | `boq_workbook` adapter: project register (.csv/.xlsx) plus BOQs (.xlsx/.csv/text-layer .pdf), emitted as flat records |
 | `functions.py` | the four actions, plus `classify_pending_lines()` (the audited second pass after a `lines` sync) |
-| `mechanism/` | pure logic, no DB: BOQ parsing (`boq.py`; `pdf.py` for PDFs), units, taxonomy loader, classifier, resource derivation, FY phasing |
+| `console.py`, `demand_page.html` | the **District demand** page in the console (`/demand/`): demand by quarter and stage, review queue, budget check, projects by municipality |
+| `mechanism/` | pure logic, no DB: BOQ parsing (`boq.py`; `pdf.py` for PDFs), units, taxonomy loader, classifier, resource derivation, FY phasing, the register (`register.py`) |
+| `data/samples/` | three SYNTHETIC BOQ workbooks for the demo (`scripts/demand_demo_seed.py`) |
 | `data/taxonomy.yaml` | about 90 categories with patterns, units, attributes and resource coefficients. Versioned (`version:`, now 0.2) |
 
 ## Design decisions the tests pin
@@ -87,6 +89,26 @@ for feed in ("projects", "documents", "lines"):      # this order: each links to
 classify_pending_lines(conn, "classifier.bot")
 ```
 
+### The console page
+
+`/demand/` is listed under Tools in the console. It reads as the signed-in
+user (role and row scope) and computes the register on request from the
+current classifications. Its buttons write only through the governed path:
+Confirm calls `confirm_classification`, Reclassify proposes
+`reclassify_line`, and a quantity surveyor who is not the proposer approves
+it from the same page. Demand is stacked by stage and never added across
+stages.
+
+To see it with synthetic data:
+
+```bash
+./.venv/bin/python scripts/demand_demo_seed.py     # its own database, ddi_demo
+export DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54322/ddi_demo
+export OE_JWT_SECRET=demo-secret OE_PACKS=packs.infrastructure_demand.functions
+./.venv/bin/python -m uvicorn ontology_engine.runtime.app:app --port 8077
+# sign in at /console as analyst, qs or director (password demo-password), then open /demand/
+```
+
 Client BOQs never go in this repo. The config points at files on the
 deployment's storage, and the tests build synthetic workbooks
 (`tests/infrastructure_demand_boqs.py`).
@@ -100,15 +122,18 @@ deployment's storage, and the tests build synthetic workbooks
   the unit ("graves on the pipeline route", in No, → pipe). Ranking the
   sub-item first fixed as many lines as it broke, so these go to review.
 
-- **Demand projection.** `demand_projection` and `resource` tables exist, and
-  `mechanism/derive.py` and `phasing.py` are tested, but no action yet writes
-  projections from confirmed classifications.
+- **A published register.** The console page computes demand on request
+  (`mechanism/register.py`). Nothing yet writes `demand_projection` rows or
+  freezes a `register_version`, so there is no "the register as published on
+  1 March" to cite.
 - **Coefficient governance.** Coefficients still come from `taxonomy.yaml`.
   The `coefficient` table (draft → approved) is declared but nothing reads it.
 - **Register versions and publishing.** `register_version` is declared, with
   input hashes for reproducibility. There is no publish action yet.
 - **Funding allocations, milestones, suppliers.** These are declared with no
-  feeds, waiting on the district's MTEF and CSD/CIDB extracts.
+  feeds, waiting on the district's MTEF and CSD/CIDB extracts. The budget
+  check reads `funding_allocation` rows already; the demo seed writes them
+  directly.
 - **BOQ supersession.** `doc_status` exists, but a superseding BOQ does not yet
   retire the old document's lines.
 - **Ward key (open question).** The PRD links projects to the `municipal`
