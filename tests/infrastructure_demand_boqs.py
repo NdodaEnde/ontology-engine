@@ -32,7 +32,7 @@ WATER_BOQ = [
     ["1.1(b)", "(b) 75 mm diameter", "m", 300, 120, 36000],
     ["1.2", "Excavate in all materials for trenches, backfill and compact", "m3", 400, 150, 60000],
     ["1.3", "Concrete 25 MPa in valve chamber bases", "m3", 6, 2500, 15000],
-    ["1.4", "Soil poisoning under surface beds", "m2", 20, 30, 600],
+    ["1.4", "Exhumation and reburial of graves", "No", 2, 15000, 30000],
 ]
 
 ROAD_BOQ = [

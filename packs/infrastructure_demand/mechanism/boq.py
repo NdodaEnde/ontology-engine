@@ -1,4 +1,4 @@
-"""BOQ parsing for Excel (.xlsx/.xlsm) and CSV workbooks.
+"""BOQ parsing for Excel (.xlsx/.xlsm), CSV and text-layer PDF.
 
 Real BOQs are messy. This reader:
   * finds the header row anywhere in the first rows of each sheet,
@@ -9,8 +9,9 @@ Real BOQs are messy. This reader:
   * skips carried-forward / sub-total / total rows,
   * records data-quality flags (amount mismatch, rate-only, missing unit).
 
-Scanned PDF BOQs need a document-extraction step first (planned: LandingAI
-ADE); the output of that step should be fed through `parse_rows`.
+Text-layer PDFs (tender documents printed from Excel or Word) are rebuilt into
+rows by `pdf.py` and fed through the same `parse_rows`. Scanned PDFs still need
+a document-extraction (OCR) step first.
 """
 
 from __future__ import annotations
@@ -40,6 +41,7 @@ CHILD_PREFIX = re.compile(r"^\s*(\(?[a-z]{1,2}\)|\(?[ivx]{1,4}\)|\d+(\.\d+)*\s|[
 CHILD_ITEM_NO = re.compile(r"^\(?[a-z]\)?$|^\d+\.\d+\.\d+", re.I)
 DIMENSION_TEXT = re.compile(r"\d+\s*(mm|m|kl|kw|kva|mpa)\b|diameter|\bdia\b|class\s*\w+", re.I)
 HEADING_PREFIX = re.compile(r"^\s*(section|part|bill|schedule)\b", re.I)
+BILL_END = re.compile(r"\btotal\b.*\b(section|bill|schedule)\b|\bcarried (forward )?to (the )?summary\b", re.I)
 SPEC_REF = re.compile(r"SANS\s*1200|COLTO|PSL", re.I)
 
 
@@ -134,6 +136,11 @@ def parse_rows(
         return r[i] if i is not None and i < len(r) else None
 
     items: list[LineItem] = []
+    # Two levels of heading: the BILL ("SECTION 3: 3.5ML VILLAGE RESERVOIR") and
+    # the sub-heading under it ("FORMWORK"). Both are kept: the sub-heading
+    # says what "Outside wall" is, the bill says whether it is P&G.
+    bill: str | None = None
+    sub: str | None = None
     section: str | None = None
     parent: str | None = None
     parent_row = -1
@@ -153,14 +160,26 @@ def parse_rows(
             continue
         if not desc:
             continue  # numbers without a description: usually a stray total
+        if _match_header(r):
+            continue  # the header repeated further down the sheet (once per printed page)
 
         has_numbers = qty is not None or rate is not None or amount is not None
         if TOTAL_ROW.search(desc) and qty is None and unit is None:
+            if BILL_END.search(desc):
+                # "TOTAL OF SECTION AAA CARRIED TO SUMMARY": that bill is over.
+                # Without this, P&G context leaks onto the next bill's items
+                # whenever that bill's own heading is missing or unrecognised.
+                bill = sub = section = parent = None
             continue
 
         if not has_numbers and unit is None:
             if _is_heading(desc):
-                section, parent = desc, None
+                if HEADING_PREFIX.match(desc):
+                    bill, sub = desc, None
+                else:
+                    sub = desc
+                section = " / ".join(x for x in (bill, sub) if x)
+                parent = None
             elif parent is not None and parent_row == i - 1:
                 parent = f"{parent} {desc}"  # multi-row parent clause
                 parent_row = i
@@ -246,7 +265,9 @@ def read_boq(path: str | Path, project_id: str) -> tuple[list[LineItem], list[st
     elif suffix == ".xls":
         warnings.append(f"{path.name}: legacy .xls not supported yet; re-save as .xlsx")
     elif suffix == ".pdf":
-        warnings.append(f"{path.name}: PDF BOQs need the document-extraction step (not yet wired in)")
+        from .pdf import read_pdf
+
+        items, warnings = read_pdf(path, project_id)
     else:
         warnings.append(f"{path.name}: unsupported file type {suffix}")
     return items, warnings

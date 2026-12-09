@@ -8,14 +8,16 @@ rejects, dry-run — is the shared pipeline. What makes BOQs need their OWN
 adapter is that a BOQ is not a table: the header sits somewhere in the first
 rows, section headings and parent clauses are rows without quantities, and
 sub-items only mean something joined to the clause above them. That parsing
-lives in `mechanism/boq.py`; this module turns its output into feed records.
+lives in `mechanism/boq.py` (and `mechanism/pdf.py`, which rebuilds the table
+of a text-layer PDF BOQ from word positions); this module turns its output
+into feed records. A PDF line's sheet is its page ("p12").
 
 config (the deployment's, stored on source_system):
 
     {
       "projects":  "/path/to/project_register.csv",       # .csv or .xlsx, one row per project
       "documents": [
-        {"path": "/path/to/boq.xlsx", "project_ref": "ORT-W-001",
+        {"path": "/path/to/boq.xlsx", "project_ref": "ORT-W-001",  # .xlsx, .csv or text-layer .pdf
          "boq_status": "engineers_estimate",               # optional
          "doc_status": "current",                          # optional, default current
          "received_at": "2026-12-08T09:00:00"}             # optional
@@ -115,7 +117,7 @@ class BoqWorkbookAdapter:
         elif feed == "lines":
             for d in _documents(config):
                 items, _warnings = read_boq(d["_path"], d["project_ref"])
-                # Parser warnings (an unreadable sheet, a PDF) are not records;
+                # Parser warnings (an unreadable sheet, a scanned PDF) are not records;
                 # a BOQ that yields NO lines surfaces in the dry-run counts.
                 for li in items:
                     yield {

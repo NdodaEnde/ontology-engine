@@ -11,7 +11,11 @@ Status: **scaffold.** Intake, classification and governance work end to end
 against synthetic BOQs. Resource derivation and phasing exist as tested
 mechanism but are not yet written to the database (see *Not built yet*).
 Specified by the DDI PRD; prototyped standalone as `ddi`, whose logic now lives
-in `mechanism/`.
+in `mechanism/`. Parsing and classification are tuned on the first four real
+OR Tambo BOQs (a water-supply scheme, reservoirs, a bulk-water contract and an
+off-channel storage dam; three as PDF, one as Excel): 99–100% of lines get a
+category, and a hand-checked random sample was about 88% right. The rest is
+what the review queue is for.
 
 | Layer | Where | What |
 |---|---|---|
@@ -24,10 +28,10 @@ in `mechanism/`.
 | File | What |
 |---|---|
 | `pack.py` | 12 object types (`idm_` tables), 10 links, 3 ingest feeds, 4 actions, `load()`, `install_boq_source()` |
-| `adapter.py` | `boq_workbook` adapter: project register (.csv/.xlsx) plus BOQ workbooks, emitted as flat records |
+| `adapter.py` | `boq_workbook` adapter: project register (.csv/.xlsx) plus BOQs (.xlsx/.csv/text-layer .pdf), emitted as flat records |
 | `functions.py` | the four actions, plus `classify_pending_lines()` (the audited second pass after a `lines` sync) |
-| `mechanism/` | pure logic, no DB: BOQ parsing, units, taxonomy loader, classifier, resource derivation, FY phasing |
-| `data/taxonomy.yaml` | about 70 categories with patterns, units, attributes and resource coefficients. Versioned (`version:`) |
+| `mechanism/` | pure logic, no DB: BOQ parsing (`boq.py`; `pdf.py` for PDFs), units, taxonomy loader, classifier, resource derivation, FY phasing |
+| `data/taxonomy.yaml` | about 90 categories with patterns, units, attributes and resource coefficients. Versioned (`version:`, now 0.2) |
 
 ## Design decisions the tests pin
 
@@ -52,6 +56,16 @@ in `mechanism/`.
 - **Stages only move forward, and the director signs.** `advance_project_stage`
   is gated on `infrastructure_director` and re-checked at approval, so two
   racing proposals cannot both land. Stages are never summed together.
+- **The bill decides what kind of line it is; the unit decides what it is.**
+  Lines in a Preliminary & General bill only get P&G, provisional or daywork
+  categories. A category measured in the line's unit outranks the earliest
+  word match, and a `%` line is always a mark-up (its quantity column holds a
+  rand base, not 40 000 of anything). A trade sub-heading ("FORMWORK") gives
+  context to a terse line ("Outside wall"); a bill name ("2 ML RESERVOIR")
+  does not, because it names the structure, not the work.
+- **A page header is not a heading.** Some tender templates print the first
+  bill's name on every page. The PDF reader uses a page-header section only
+  when it changes, and a "TOTAL OF SECTION … CARRIED TO SUMMARY" row ends a bill.
 - **Supplier contacts are personal data.** `contact_*` is masked from
   `app_read`.
 
@@ -78,6 +92,13 @@ deployment's storage, and the tests build synthetic workbooks
 (`tests/infrastructure_demand_boqs.py`).
 
 ## Not built yet
+
+- **Scanned PDFs.** Text-layer PDFs are read locally. A scanned BOQ returns a
+  warning and no lines; it needs an OCR / document-extraction step first.
+- **Known misclassifications.** The parent clause can outweigh the sub-item
+  ("Valves and specials: 600 mm pipe" → valve), and a place word can win over
+  the unit ("graves on the pipeline route", in No, → pipe). Ranking the
+  sub-item first fixed as many lines as it broke, so these go to review.
 
 - **Demand projection.** `demand_projection` and `resource` tables exist, and
   `mechanism/derive.py` and `phasing.py` are tested, but no action yet writes

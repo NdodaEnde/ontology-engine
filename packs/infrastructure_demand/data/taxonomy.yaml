@@ -1,4 +1,4 @@
-# Infrastructure Demand Taxonomy (v0.1)
+# Infrastructure Demand Taxonomy (v0.2)
 #
 # Each category maps BOQ line items (by regex on the description) to a
 # standard class, aligned to SANS 1200 (civils), COLTO (roads) and
@@ -20,7 +20,9 @@
 # prototype. They must be calibrated with a quantity surveyor / the
 # client's engineers before figures are presented as district demand.
 
-version: "0.1"
+# 0.2 (2026-12): tuned on the first real OR Tambo BOQs: ~25 new categories
+# (dam works, daywork labour, earthing, metalwork...) and pattern fixes.
+version: "0.2"
 
 defaults:
   phase: [0.0, 1.0]
@@ -51,7 +53,7 @@ categories:
     group: Provisional
     work_type: provisional
     priority: 95
-    patterns: ['handling cost', 'overheads? (and|&) profit', 'profit (and|&) overheads?', 'attendance on']
+    patterns: ['handling cost', 'overheads?,? (charges,? )?(and |& )?profit', 'profit (and|&) overheads?', 'attendance on', 'mark[- ]?up', 'percentage (allowance|adjustment)']
     value_split: {provisional: 1.0}
 
   # ------------------------------------------------------ preliminary & general
@@ -61,7 +63,9 @@ categories:
     sans: SANS 1200 A
     work_type: services
     priority: 85
-    patterns: ['health (and|&) safety', '\bohs\b', 'safety officer', 'first aid', '\bppe\b', 'safety file']
+    patterns: ['health (and|&) safety', '\bohs\b', 'safety officer', 'first aid', '\bppe\b', 'safety file',
+               'protective (equipment|clothing)', 'medical (certificates|surveillance)', 'fall protection',
+               'noise monitoring', 'lifting equipment', 'ergonomic', 'epidemic|pandemic|biological hazard', 'physical agents?']
     phase: [0.0, 1.0]
     curve: linear
     value_split: {services: 1.0}
@@ -123,7 +127,7 @@ categories:
     group: Preliminary & General
     work_type: services
     priority: 84
-    patterns: ['training', 'skills development', 'accredited']
+    patterns: ['\btraining', 'skills development', 'accredited']
     curve: linear
     value_split: {services: 1.0}
     resources:
@@ -147,7 +151,7 @@ categories:
     sans: SANS 1200 A
     work_type: services
     priority: 80
-    patterns: ['establish', 'site facilit', 'fixed[- ]charge', 'time[- ]related', 'contractual requirements',
+    patterns: ['dealing with (water|surface|sub-?surface)', 'river diversion', 'name ?boards?', 'steering committee', 'quality management', 'environmental (management|compliance|obligations)', 'establish', 'site facilit', 'fixed[- ]charge', 'time[- ]related', 'contractual requirements',
                'general obligations', 'site office', 'accommodation', 'ablution', 'temporary works', 'supervision']
     section_hint: ['prelim', 'general']
     curve: linear
@@ -173,8 +177,8 @@ categories:
     sans: SANS 1200 C
     work_type: composite
     priority: 60
-    patterns: ['clear(ing|ance)?\b.*(site|vegetation|grub|bush)', 'grubb?ing', 'remov(e|al) of (trees|vegetation|topsoil)', 'strip(ping)? topsoil']
-    units: [m2, ha, m3]
+    patterns: ['clear(ing|ance)?\b.*(site|vegetation|grub|bush)', 'grubb?ing', 'remov(e|al)( of)? (trees|vegetation|topsoil)', 'strip(ping)? topsoil', '\btopsoil\b']
+    units: [m2, ha, m3, m]
     phase: [0.0, 0.2]
     value_split: {labour: 0.3, plant: 0.7}
     resources:
@@ -362,9 +366,9 @@ categories:
     sans: COLTO 5300
     work_type: composite
     priority: 62
-    patterns: ['side drain', 'mitre drain', 'v[- ]drain', 'lined (drain|channel)', 'stone pitching', 'scour (check|protection)', 'rip[- ]rap', 'stormwater']
+    patterns: ['side drain', 'mitre drain', 'v[- ]drain', 'lined (drain|channel)', 'stone pitching', 'scour (check|protection)', 'rip[- ]rap', 'stormwater', 'grid inlets?', 'kerb inlets?', 'catch ?pits?']
     exclude: ['culvert', 'pipe']
-    units: [m, m2, m3]
+    units: [m, m2, m3, no]
     phase: [0.4, 0.9]
     value_split: {materials: 0.4, labour: 0.4, plant: 0.2}
     resources:
@@ -429,7 +433,7 @@ categories:
     sans: SANS 1200 L
     work_type: services
     priority: 74
-    patterns: ['pressure test', 'disinfect', 'sterili[sz]', 'chlorinat', 'testing (of )?(the )?pipe', 'cctv']
+    patterns: ['pressure test', 'disinfect', 'sterili[sz]', 'chlorinat', 'testing (of )?(the )?pipe', 'cctv', 'integrity test']
     units: [m, sum, no]
     phase: [0.7, 1.0]
     value_split: {services: 1.0}
@@ -457,7 +461,9 @@ categories:
     sans: SANS 1200 L
     work_type: composite
     priority: 72
-    patterns: ['\bbends?\b', '\btees?\b', 'reducer', 'coupling', 'fitting', 'flange', 'end cap', 'taper', 'specials?\b', 'adaptor', 'saddle']
+    patterns: ['\bbends?\b', '\btees?\b', 'reducer', 'coupling', 'fitting', 'flange', 'end cap', 'taper', 'specials?\b', 'adaptor', 'saddle',
+               'dismantling joint', 'strainer', 'flow control', 'base plate']
+    exclude: ['\bvalves?\b(?! chamber)']
     attributes: [diameter_mm]
     units: [no]
     phase: [0.2, 0.85]
@@ -511,8 +517,10 @@ categories:
     sans: SANS 1200 L / LB / LD
     work_type: composite
     priority: 68
-    patterns: ['pipe', 'pipeline', '\bupvc\b', '\bhdpe\b', '\bmpvc\b', 'pvc', 'polyethylene', 'rising main', 'gravity main', 'sewer']
-    exclude: ['culvert', 'sleeve', 'trench', 'bedding', 'backfill', 'thrust', 'anchor block', 'downpipe', 'rainwater']
+    patterns: ['pipe', 'pipeline', '\bupvc\b', '\bhdpe\b', '\bmpvc\b', 'pvc', 'polyethylene', 'rising main', 'gravity main', 'sewer',
+               'bell ?(&|and) ?spigot', '\d(\.\d)? ?mm wt\b']
+    exclude: ['culvert', 'sleeve', 'trench', 'bedding', 'backfill', 'thrust', 'anchor block', 'downpipe', 'rainwater',
+              'integrity test', 'mitigation chambers?']
     attributes: [diameter_mm, pipe_material, pipe_class]
     units: [m]
     phase: [0.15, 0.85]
@@ -541,8 +549,8 @@ categories:
     sans: SANS 1200 G
     work_type: composite
     priority: 72
-    patterns: ['reinforc', 'rebar', 'high[- ]tensile', 'mild steel bar', '\by\d{2}\b', '\br\d{2}\b']
-    exclude: ['mesh', '\bfabric', 'ref\.?\s*\d{3}', 'brickforce']
+    patterns: ['reinforc', 'rebar', 'high[- ]tensile', 'mild steel bar', 'low tensile', '\bdowels?\b', '\by\d{2}\b', '\br\d{2}\b']
+    exclude: ['mesh', '\bfabric\b', 'ref\.?\s*\d{3}', 'brickforce', 'reinforced concrete']
     units: [t]
     phase: [0.15, 0.7]
     value_split: {materials: 0.7, labour: 0.3}
@@ -556,7 +564,7 @@ categories:
     sans: SANS 1200 G
     work_type: composite
     priority: 73
-    patterns: ['mesh', '\bfabric', 'ref\.?\s*\d{3}']
+    patterns: ['mesh', '\bfabric\b', 'ref\.?\s*\d{3}']
     exclude: ['fenc', 'diamond', 'gabion', 'reno']
     units: [m2]
     phase: [0.15, 0.7]
@@ -570,7 +578,7 @@ categories:
     sans: SANS 1200 G
     work_type: composite
     priority: 72
-    patterns: ['formwork', 'shuttering']
+    patterns: ['formwork', 'shuttering', '^(smooth|rough)\b', 'narrow widths?']
     units: [m2, m]
     phase: [0.15, 0.7]
     value_split: {materials: 0.35, labour: 0.65}
@@ -585,7 +593,9 @@ categories:
     work_type: composite
     priority: 60
     patterns: ['concrete', '\d{2}\s*mpa', 'blinding']
-    exclude: ['precast', 'culvert', 'kerb', 'pipe', 'block', 'brick', 'formwork', 'reinforc', 'mesh']
+    # "Reinforced concrete for plinth BLOCK" is concrete; concrete BLOCKS (masonry),
+    # paving and thrust blocks, and reinforceMENT are not.
+    exclude: ['precast', 'culvert', 'kerb', '\bpipes?\b', 'thrust', 'paving', 'concrete (masonry )?blocks?', 'block ?work', 'brick', 'formwork', '\breinforc(ement|ing)\b', 'mesh']
     attributes: [concrete_mpa]
     units: [m3]
     phase: [0.15, 0.75]
@@ -719,7 +729,7 @@ categories:
     group: Building works
     work_type: composite
     priority: 68
-    patterns: ['roof sheet', '\bibr\b', 'corrugated', 'roof covering', 'roofing', 'sheeting']
+    patterns: ['roof sheet', '\bibr\b', 'corrugated', 'roof covering', '\broofing', 'sheeting']
     units: [m2]
     phase: [0.55, 0.85]
     value_split: {materials: 0.65, labour: 0.35}
@@ -861,7 +871,7 @@ categories:
     group: Electrical
     work_type: composite
     priority: 64
-    patterns: ['light fitting', 'switch', 'socket', 'plug', 'distribution board', 'db board', 'wiring', 'conduit', 'electrical installation', 'earth(ing)? leakage']
+    patterns: ['light fitting', '\bswitch(es|gear|board)?\b', 'socket[- ]outlets?', 'plug (points?|tops?)', 'distribution board', 'db board', 'wiring', 'conduit', 'electrical installation', 'earth(ing)? leakage']
     units: [no, m, sum]
     phase: [0.6, 1.0]
     value_split: {materials: 0.6, labour: 0.4}
@@ -912,6 +922,8 @@ categories:
     work_type: services
     priority: 70
     patterns: ['borehole', 'drilling', 'siting']
+    # dam and foundation drilling is geotechnical work, not a water borehole
+    exclude: ['grout', 'dowel', '\bcore\b', 'percussion', 'hardfill', 'anchor', 'rock ?bolt', 'drainage holes?']
     units: [m, no, sum]
     phase: [0.1, 0.6]
     value_split: {services: 1.0}
@@ -936,9 +948,293 @@ categories:
     group: Daywork
     work_type: plant
     priority: 78
-    patterns: ['day ?work', 'plant hire', '\btlb\b', 'excavator', 'grader', 'tipper', 'water (bowser|cart)', 'roller']
-    exclude: ['compact', 'layer', 'wearing course']
+    patterns: ['day ?work', 'plant hire', 'hired plant', '\btlb\b', 'excavator', 'grader', 'tipper', 'water (bowser|cart)', 'roller',
+               'front[- ]end loader', 'compactor', 'dump truck', 'crane', 'generat(or|ing set)', '(sludge|water|dewatering) pump.*hoses',
+               'tank(er)? truck', 'bulldozer', 'backhoe']
+    exclude: ['\bcompact(ed|ion|ing)?\b', 'layer', 'wearing course']
     units: [hour, day]
     value_split: {plant: 1.0}
     resources:
       - {type: plant, name: [Plant hire (daywork)], unit: '{line_unit}', per_unit: 1}
+
+  # --- added after the first real OR Tambo BOQs (Dec 2026) -----------------
+
+  - code: DW.LABOUR
+    name: Daywork labour rates
+    group: Daywork
+    work_type: labour
+    priority: 79
+    patterns: ['foreman', 'labourers?', '\b(un|semi[- ]?)?skilled\b', 'artisan', 'charge ?hand', 'team leader', '\boperators?\b']
+    units: [hour, day]
+    curve: linear
+    value_split: {labour: 1.0}
+    resources:
+      - {type: skill, name: [Daywork labour], unit: '{line_unit}', per_unit: 1}
+
+  - code: PG.SMME
+    name: Enterprise development (SMME / targeted procurement)
+    group: Preliminary & General
+    work_type: services
+    priority: 84
+    patterns: ['\bsmmes?\b', 'sub-?contractor development', 'targeted enterprise', 'mentor']
+    curve: linear
+    value_split: {services: 1.0}
+    resources:
+      - {type: service, name: [SMME development and mentoring], unit: '{line_unit}', per_unit: 1, carry_value: true}
+
+  - code: SC.STRUCTURES
+    name: Removal or relocation of existing structures
+    group: Site clearance
+    work_type: services
+    priority: 74
+    patterns: ['pit latrine', 'rondavel', 'animal holding pen', '\bkraal', 'demoli(sh|tion)', 'relocat(e|ion) of (existing )?(structures?|graves?|services)']
+    units: [no, sum, m2]
+    phase: [0.0, 0.3]
+    value_split: {services: 1.0}
+    resources:
+      - {type: service, name: [Removal / relocation of structures], unit: '{line_unit}', per_unit: 1, carry_value: true}
+
+  - code: EW.ROCKFILL
+    name: Rockfill and rip-rap
+    group: Earthworks
+    sans: SANS 1200 D
+    work_type: composite
+    priority: 67
+    patterns: ['rock ?fill', 'rip[- ]?rap']
+    units: [m3]
+    phase: [0.2, 0.8]
+    value_split: {materials: 0.5, plant: 0.4, labour: 0.1}
+    resources:
+      - {type: material, name: [Rockfill], unit: m3, per_unit: 1}
+
+  - code: EW.GEOSYNTHETIC
+    name: Geotextiles and geosynthetics
+    group: Earthworks
+    work_type: composite
+    priority: 71
+    patterns: ['geo ?fabric', 'geotextile', 'geomembrane', 'geogrid', 'needle ?punched']
+    units: [m2]
+    phase: [0.2, 0.8]
+    value_split: {materials: 0.8, labour: 0.2}
+    resources:
+      - {type: material, name: [Geotextile], unit: m2, per_unit: 1}
+
+  - code: GT.GROUT
+    name: Grouting (curtain, consolidation, cement grout)
+    group: Dams & geotechnical
+    work_type: composite
+    priority: 70
+    patterns: ['curtain grout', '\bgrout(ing)?\b', 'consolidation grout']
+    units: [m, m3, t, no, kg]
+    phase: [0.1, 0.6]
+    value_split: {materials: 0.4, plant: 0.3, labour: 0.3}
+    resources:
+      - {type: works, name: [Grouting], unit: '{line_unit}', per_unit: 1}
+
+  - code: GT.ANCHOR
+    name: Rock bolts and anchors
+    group: Dams & geotechnical
+    work_type: composite
+    priority: 71
+    patterns: ['rock ?bolts?', 'rock anchors?', 'soil nails?', 'chemical anchors?', 'anchorage of dowel']
+    units: [no, m]
+    phase: [0.1, 0.6]
+    value_split: {materials: 0.5, plant: 0.25, labour: 0.25}
+    resources:
+      - {type: material, name: [Rock bolts / anchors], unit: '{line_unit}', per_unit: 1}
+
+  - code: GT.SHOTCRETE
+    name: Shotcrete
+    group: Dams & geotechnical
+    work_type: composite
+    priority: 71
+    patterns: ['shotcrete', 'gunite', 'sprayed concrete']
+    units: [m2, m3]
+    phase: [0.1, 0.6]
+    value_split: {materials: 0.5, plant: 0.25, labour: 0.25}
+    resources:
+      - {type: works, name: [Shotcrete], unit: '{line_unit}', per_unit: 1}
+
+  - code: GT.DRAIN
+    name: Subsurface and foundation drains
+    group: Dams & geotechnical
+    work_type: composite
+    priority: 69
+    patterns: ['band drains?', 'wick drains?', 'drainage holes?', 'relief (wells?|holes?)']
+    units: [m, no]
+    phase: [0.1, 0.7]
+    value_split: {materials: 0.4, plant: 0.3, labour: 0.3}
+    resources:
+      - {type: works, name: [Subsurface drains], unit: '{line_unit}', per_unit: 1}
+
+  - code: EL.EARTHING
+    name: Earthing and lightning protection
+    group: Electrical
+    work_type: composite
+    priority: 70
+    patterns: ['earth(ing)? (electrode|rods?|bars?|mat|conductor)', 'lightning protection', '\bbcec\b']
+    units: [no, m, sum]
+    phase: [0.5, 0.95]
+    value_split: {materials: 0.6, labour: 0.4}
+    resources:
+      - {type: material, name: [Earthing and lightning protection], unit: '{line_unit}', per_unit: 1}
+
+  - code: BU.METALWORK
+    name: Miscellaneous metalwork
+    group: Building
+    work_type: composite
+    priority: 70
+    patterns: ['cat ladder', 'stanchions?', 'hand ?rails?', 'balustrade', 'grating', 'trash rack', 'galvani[sz]ed steel plate', 'steel tubing', 'louvres?']
+    units: [no, m, m2, kg, t]
+    phase: [0.5, 0.95]
+    value_split: {materials: 0.6, labour: 0.4}
+    resources:
+      - {type: material, name: [Metalwork], unit: '{line_unit}', per_unit: 1}
+
+  - code: CO.JOINTS
+    name: Joints, waterstops and bearings
+    group: Concrete
+    sans: SANS 1200 G
+    work_type: composite
+    priority: 70
+    patterns: ['construction joint', 'expansion joint', 'contraction joint', 'water ?stop', 'joint seal', 'malthoid', 'sliding bearing', 'neoprene', '^joint type']
+    units: [m, no]
+    phase: [0.2, 0.8]
+    value_split: {materials: 0.5, labour: 0.5}
+    resources:
+      - {type: material, name: [Joint materials], unit: '{line_unit}', per_unit: 1}
+
+  - code: BU.SOILPOISON
+    name: Soil poisoning
+    group: Building
+    work_type: services
+    priority: 70
+    patterns: ['soil poison', 'insecticide', 'termite']
+    units: [m2]
+    phase: [0.1, 0.3]
+    value_split: {services: 1.0}
+    resources:
+      - {type: service, name: [Soil poisoning], unit: m2, per_unit: 1, carry_value: true}
+
+  - code: LS.GRASSING
+    name: Grassing and landscaping
+    group: Landscaping
+    work_type: composite
+    priority: 66
+    patterns: ['\bgrass(ing)?\b', 'hydro ?seed', 'landscap', 'top ?soiling']
+    units: [m2, ha]
+    phase: [0.85, 1.0]
+    value_split: {materials: 0.4, labour: 0.6}
+    resources:
+      - {type: works, name: [Grassing], unit: m2, per_unit: 1}
+
+  - code: GT.DRILL
+    name: Geotechnical drilling (grout, drainage, dowel and core holes)
+    group: Dams & geotechnical
+    work_type: composite
+    priority: 72
+    patterns: ['drill(ing)? (of )?(grout|drainage|dowel|anchor)', 'percussion drill', 'core drill', 'rotary core', 're-?drill', '(grout|dowel|drainage) holes?', 'core recovery']
+    units: [m, no, hour]
+    phase: [0.1, 0.6]
+    value_split: {plant: 0.6, labour: 0.4}
+    resources:
+      - {type: works, name: [Geotechnical drilling], unit: '{line_unit}', per_unit: 1}
+
+  - code: CO.FINISH
+    name: Concrete surface finishes
+    group: Concrete
+    sans: SANS 1200 G
+    work_type: labour
+    priority: 69
+    patterns: ['(un)?formed surface finish', 'float finish', 'power float', 'steel trowel', 'class [ufd]\d\b']
+    units: [m2]
+    phase: [0.3, 0.8]
+    value_split: {labour: 0.8, plant: 0.2}
+    resources:
+      - {type: works, name: [Concrete surface finish], unit: m2, per_unit: 1}
+
+  - code: BU.STEELWORK
+    name: Structural steelwork
+    group: Building
+    sans: SANS 1200 H
+    work_type: composite
+    priority: 71
+    patterns: ['structural steel', 'steelwork', 'steel (angles?|channels?|sections?|beams?|columns?)', '\bangles?\b.*\d+ ?x ?\d+', 'pipe supports?']
+    units: [t, kg, no, m]
+    phase: [0.4, 0.9]
+    value_split: {materials: 0.65, labour: 0.35}
+    resources:
+      - {type: material, name: [Structural steel], unit: '{line_unit}', per_unit: 1}
+
+  - code: CO.PRECAST
+    name: Precast concrete elements
+    group: Concrete
+    work_type: composite
+    priority: 72
+    patterns: ['precast (?!concrete pipe)', '\blintels?\b']
+    units: [m3, no, m]
+    phase: [0.3, 0.85]
+    value_split: {materials: 0.7, labour: 0.3}
+    resources:
+      - {type: material, name: [Precast concrete elements], unit: '{line_unit}', per_unit: 1}
+
+  - code: BU.MASONRY
+    name: Rubble and stone masonry
+    group: Building
+    work_type: composite
+    priority: 69
+    patterns: ['rubble masonry', 'stone masonry', 'flush ?/? ?recess pointed', '\bpointing\b']
+    units: [m2, m3]
+    phase: [0.3, 0.85]
+    value_split: {materials: 0.4, labour: 0.6}
+    resources:
+      - {type: works, name: [Masonry], unit: '{line_unit}', per_unit: 1}
+
+  - code: GT.FOUNDATION
+    name: Foundation preparation and treatment
+    group: Dams & geotechnical
+    work_type: composite
+    priority: 70
+    patterns: ['foundation (preparation|treatment)', 'treatment of joints', 'preparation of (competent )?(rock|fill|ground)']
+    units: [m2, m3]
+    phase: [0.05, 0.4]
+    value_split: {labour: 0.5, plant: 0.5}
+    resources:
+      - {type: works, name: [Foundation preparation], unit: '{line_unit}', per_unit: 1}
+
+  - code: DM.HARDFILL
+    name: Hardfill / roller-compacted dam fill
+    group: Dams & geotechnical
+    work_type: composite
+    priority: 72
+    patterns: ['hardfill', '\bgevr\b', 'roller[- ]compacted concrete', '\brcc\b', 'cementitious content']
+    units: [m3, t]
+    phase: [0.2, 0.8]
+    value_split: {materials: 0.5, plant: 0.35, labour: 0.15}
+    resources:
+      - {type: material, name: [Hardfill], unit: '{line_unit}', per_unit: 1}
+
+  - code: DM.INSTRUMENT
+    name: Dam monitoring instrumentation
+    group: Dams & geotechnical
+    work_type: composite
+    priority: 73
+    patterns: ['piezometer', 'thermocouple', 'strain gauge', 'staff gauge', 'measuring weir', 'data acquisition', 'instrument(ation)? cabling', 'instruments? reading', 'monitoring instrument']
+    units: [no, m, sum]
+    phase: [0.3, 1.0]
+    value_split: {materials: 0.6, services: 0.4}
+    resources:
+      - {type: material, name: [Dam monitoring instruments], unit: '{line_unit}', per_unit: 1}
+
+  - code: EW.SERVICES
+    name: Existing services crossings and protection
+    group: Earthworks
+    sans: SANS 1200 DB
+    work_type: composite
+    priority: 70
+    patterns: ['existing services', 'services that (intersect|adjoin)', '(electrical|communication|telkom|eskom) (lines|cables)', 'locat(e|ing) (and protect )?(existing )?services']
+    units: [no, m, sum]
+    phase: [0.05, 0.6]
+    value_split: {labour: 0.6, plant: 0.4}
+    resources:
+      - {type: works, name: [Existing services crossings], unit: '{line_unit}', per_unit: 1}

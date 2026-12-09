@@ -138,7 +138,7 @@ def test_classification(tax, desc, unit, code):
 
 
 def test_unclassified_goes_to_review(tax):
-    ci = classify(line("Soil poisoning under surface beds", "m2"), tax)
+    ci = classify(line("Exhumation and reburial of graves", "No"), tax)
     assert ci.category is None and ci.confidence == 0
 
 

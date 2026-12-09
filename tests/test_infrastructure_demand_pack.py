@@ -82,7 +82,7 @@ def test_intake_lands_and_a_resent_intake_converges(district):
     first = _sync_all(district)
     assert first["projects"]["inserted"] == 2
     assert first["documents"]["inserted"] == 2
-    # water BOQ: 4 priced items + soil poisoning; road BOQ: 2. Headings and the
+    # water BOQ: 4 priced items + grave relocation; road BOQ: 2. Headings and the
     # parent clause are not lines.
     assert first["lines"]["inserted"] == 7
     assert sum(c["rejected"] for c in first.values()) == 0
@@ -132,7 +132,7 @@ def test_classification_is_an_audited_action_per_line(district):
     assert pipe["attributes"]["diameter_mm"] == 110
     assert pipe["taxonomy_version"] == taxonomy().version
 
-    unknown = _classification(district, "Soil poisoning%")
+    unknown = _classification(district, "Exhumation%")
     assert unknown["category_code"] is None and unknown["needs_review"] is True
 
     audits = district.execute(
@@ -165,7 +165,7 @@ def test_a_rerun_leaves_human_decisions_alone(district):
 def test_an_unclassified_line_cannot_be_confirmed(district):
     _sync_all(district)
     classify_pending_lines(district, "classifier.bot")
-    unknown = _classification(district, "Soil poisoning%")
+    unknown = _classification(district, "Exhumation%")
     with pytest.raises(ValidationError):
         engine.execute(district, "confirm_classification",
                        {"classification_id": str(unknown["id"])}, "alice")
@@ -174,13 +174,13 @@ def test_an_unclassified_line_cannot_be_confirmed(district):
 def test_reclassify_needs_a_quantity_surveyor_who_did_not_propose_it(district):
     _sync_all(district)
     classify_pending_lines(district, "classifier.bot")
-    unknown = _classification(district, "Soil poisoning%")
+    unknown = _classification(district, "Exhumation%")
     params = {"classification_id": str(unknown["id"]), "category_code": "PROV.SUM",
-              "reason": "Specialist termite treatment; treat as a provisional item"}
+              "reason": "Specialist heritage work under permit; treat as a provisional item"}
 
     proposed = engine.invoke(district, "reclassify_line", params, "alice")
     assert "proposal_id" in proposed
-    assert _classification(district, "Soil poisoning%")["category_code"] is None  # nothing mutated
+    assert _classification(district, "Exhumation%")["category_code"] is None  # nothing mutated
 
     pid = proposed["proposal_id"]
     with pytest.raises(NotAuthorized):
@@ -189,14 +189,14 @@ def test_reclassify_needs_a_quantity_surveyor_who_did_not_propose_it(district):
         proposals.approve(district, pid, "alice")        # the proposer
     proposals.approve(district, pid, "carol")
 
-    row = _classification(district, "Soil poisoning%")
+    row = _classification(district, "Exhumation%")
     assert (row["category_code"], row["status"], row["method"]) == ("PROV.SUM", "overridden", "human")
     assert row["decided_by"] == "carol" and row["needs_review"] is False
 
     # The override survives the next classification pass.
     engine.execute(district, "classify_boq_line", {"line_id": str(row["line_id"])},
                    "classifier.bot")
-    assert _classification(district, "Soil poisoning%")["category_code"] == "PROV.SUM"
+    assert _classification(district, "Exhumation%")["category_code"] == "PROV.SUM"
 
 
 def test_reclassify_only_accepts_categories_that_exist(district):
