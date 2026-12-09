@@ -67,6 +67,11 @@
   .lm { padding:10px 0; border-bottom:1px solid var(--line); }
   .lm:last-child { border-bottom:0; }
   ul.plain { margin:6px 0 0; padding-left:18px; }
+  .versionbar { display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; margin-top:12px; }
+  .versionbar label { display:flex; align-items:center; gap:8px; font-size:13px; color:var(--muted); }
+  .versionbar select { font:inherit; font-size:13px; padding:0 8px; min-height:36px; border:1px solid var(--line); border-radius:6px; background:var(--panel); color:var(--ink); }
+  .banner { padding:12px 14px; border-radius:8px; border:1px solid var(--accent); background:color-mix(in srgb, var(--accent) 8%, var(--panel)); }
+  .banner b { color:var(--accent); }
 </style>
 </head>
 <body>
@@ -80,7 +85,12 @@
     <h2 style="font-size:22px">What the capital pipeline will need, and when</h2>
     <p class="lead" id="basis">Loading…</p>
     <div id="auth" class="msg" hidden>Please sign in through the <a href="/console">console</a> first.</div>
+    <div class="versionbar">
+      <label for="version">Showing</label>
+      <select id="version"><option value="">Working view (now)</option></select>
+    </div>
   </div>
+  <div id="banner" hidden></div>
 
   <div class="tiles" id="tiles" aria-live="polite"></div>
 
@@ -94,7 +104,13 @@
     </div>
   </section>
 
-  <section aria-labelledby="rq-h">
+  <section id="publish-s" aria-labelledby="pb-h">
+    <h2 id="pb-h">Publish the register</h2>
+    <p class="lead">A published version is numbered and frozen, and it is what the district cites. The infrastructure director signs it, and only what was proposed: if anything changes in between, the signature is refused.</p>
+    <div id="publish"></div>
+  </section>
+
+  <section id="review-s" aria-labelledby="rq-h">
     <h2 id="rq-h">Review queue</h2>
     <p class="lead">Confirming is one person's decision. Changing what a line is takes a quantity surveyor who did not propose it.</p>
     <div id="proposals"></div>
@@ -129,6 +145,10 @@
 const $ = s => document.querySelector(s);
 const TOKEN = (() => { try { return localStorage.getItem('token') || ''; } catch (e) { return ''; } })();
 const SVGNS = 'http://www.w3.org/2000/svg';
+// Stage order is explicit: a published register comes back from jsonb, which
+// does not keep key order, and planned must never stack above awarded.
+const STAGES = ['planned', 'approved', 'tendered', 'awarded', 'actual'];
+const byStageOrder = (a, b) => STAGES.indexOf(a) - STAGES.indexOf(b);
 const STAGE_LABEL = { planned: 'Planned', approved: 'Approved', tendered: 'Tendered', awarded: 'Awarded', actual: 'Actual' };
 const TYPE_LABEL = { material: 'Materials', plant: 'Plant', skill: 'Labour and skills', service: 'Services', works: 'Works packages' };
 const SPEND_LABEL = { materials: 'Materials', services: 'Services and specialists', labour: 'Labour', plant: 'Plant',
@@ -171,7 +191,7 @@ let REG = null, TYPE = null, RES = 0, FILTER = '';
 
 function tiles(reg) {
   const s = reg.summary;
-  const byStage = Object.entries(s.boq_value_by_stage);
+  const byStage = Object.entries(s.boq_value_by_stage).sort((a, b) => byStageOrder(a[0], b[0]));
   $('#tiles').replaceChildren(
     el('div', { class: 'tile' }, el('div', { class: 'k' }, 'BOQ value by stage, excl. VAT'),
       byStage.length ? el('div', { style: 'display:flex;flex-direction:column;gap:2px;margin-top:4px' },
@@ -214,7 +234,7 @@ function drawDemand() {
 }
 
 function plot(r) {
-  const Q = REG.quarters, stages = Object.keys(r.by_stage);
+  const Q = REG.quarters, stages = Object.keys(r.by_stage).sort(byStageOrder);
   const tot = Q.map((_, i) => stages.reduce((a, s) => a + r.by_stage[s][i], 0));
   const max = Math.max(...tot, 1e-9);
   const W = 640, H = 240, pad = 28, bw = (W - pad) / Q.length;
@@ -254,7 +274,7 @@ function drawBudget(reg) {
 }
 
 function drawSpend(reg) {
-  const stages = reg.stages.length ? reg.stages : [...new Set(Object.values(reg.spend).flatMap(Object.keys))];
+  const stages = (reg.stages.length ? [...reg.stages] : [...new Set(Object.values(reg.spend).flatMap(Object.keys))]).sort(byStageOrder);
   const rows = Object.entries(reg.spend).sort((a, b) => Object.values(b[1]).reduce((x, y) => x + y, 0) - Object.values(a[1]).reduce((x, y) => x + y, 0));
   if (!rows.length) { $('#spend').replaceChildren(msg('Nothing phased yet.', true)); return; }
   $('#spend').replaceChildren(el('div', { class: 'scroll' }, el('table', {},
@@ -275,12 +295,89 @@ function drawLms(reg) {
     : el('p', { class: 'muted' }, 'None: every project has a BOQ and dates.'));
 }
 
+let VERSION = null, VERSIONS = [], PUBPROPS = [];
+const when = iso => iso ? new Date(iso).toLocaleDateString('en-ZA', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+
 async function loadRegister() {
   try {
-    REG = await api('/demand/register');
-    $('#basis').textContent = `Built now from the current classifications (taxonomy ${REG.taxonomy_version}). A working view, not a published register.`;
+    REG = await api(VERSION ? '/demand/register?version=' + encodeURIComponent(VERSION) : '/demand/register');
+    const pub = REG.published;
+    $('#basis').textContent = pub
+      ? `Published version ${pub.version}, frozen as signed (taxonomy ${pub.taxonomy_version}).`
+      : `Built now from the current classifications (taxonomy ${REG.taxonomy_version}). A working view, not a published register.`;
+    $('#banner').hidden = !pub;
+    $('#banner').replaceChildren(...(pub ? [el('div', { class: 'banner' },
+      el('b', {}, `Version ${pub.version}`), ` · published ${when(pub.published_at)} · signed by ${pub.published_by}`,
+      pub.note ? el('div', { style: 'margin-top:4px' }, `“${pub.note}”`) : null,
+      el('div', { class: 'mono', style: 'margin-top:4px' }, `register sha256 ${pub.register_sha256.slice(0, 16)}… · ${num(pub.projections)} line-level projections`))] : []));
+    $('#review-s').hidden = $('#publish-s').hidden = !!pub;
     tiles(REG); drawDemand(); drawBudget(REG); drawSpend(REG); drawLms(REG);
+    if (!pub) drawPublish();
   } catch (e) { $('#basis').replaceChildren(msg(e.message)); }
+}
+
+async function loadPublishData() {
+  [VERSIONS, PUBPROPS] = await Promise.all([api('/demand/versions').catch(() => []),
+    api('/proposals?status=pending&action=publish_register').catch(() => [])]);
+  const sel = $('#version');
+  sel.replaceChildren(el('option', { value: '' }, 'Working view (now)'),
+    ...VERSIONS.map(v => el('option', { value: v.version, selected: v.version === VERSION },
+      `Version ${v.version} · ${when(v.published_at)} · ${v.published_by}`)));
+  sel.value = VERSION || '';
+}
+
+function decision(p, yoursText) {
+  const out = el('div', {});
+  if (p.proposed_by === ME) return el('div', {}, el('span', { class: 'muted' }, yoursText));
+  const note = el('input', { type: 'text', placeholder: 'Note (needed to reject)', 'aria-label': 'Rejection note', style: 'font:inherit;font-size:13px;padding:5px 6px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)' });
+  const decide = async (path, body) => {
+    try { await api(path, body || {}); await refresh(); }   // always a POST
+    catch (e) { out.replaceChildren(msg(e.message)); }
+  };
+  return el('div', {}, el('div', { class: 'acts' },
+    el('button', { class: 'act', onclick: () => decide(`/proposals/${p.id}/approve`) }, 'Approve'),
+    note,
+    el('button', { class: 'act alt', onclick: () => note.value.trim() ? decide(`/proposals/${p.id}/reject`, { note: note.value.trim() }) : out.replaceChildren(msg('Write a note to reject.')) }, 'Reject')),
+    out);
+}
+
+function drawPublish() {
+  const st = REG.publish;
+  const last = st.last;
+  const parts = [el('p', { style: 'margin:10px 0' },
+    last ? [el('b', {}, `Version ${last.version}`), ` was published ${when(last.published_at)}, signed by ${last.published_by}. `,
+            st.changed_since_last ? 'The working view has changed since then.' : 'Nothing has changed since then.']
+         : 'Nothing has been published yet.')];
+  if (PUBPROPS.length) {
+    parts.push(el('div', { class: 'scroll' }, el('table', { style: 'margin-bottom:12px' },
+      el('thead', {}, el('tr', {}, ['Proposed by', 'Note', 'Decision'].map(h => el('th', { scope: 'col' }, h)))),
+      el('tbody', {}, PUBPROPS.map(p => el('tr', {},
+        el('td', {}, p.proposed_by, el('div', { class: 'mono' }, when(p.proposed_at))),
+        el('td', {}, (p.proposed_params || {}).note),
+        el('td', {}, decision(p, 'Your proposal: the infrastructure director signs it.'))))))));
+  }
+  const blocked = PUBPROPS.length ? 'A publish is already waiting for the director.'
+    : st.waiting ? `${num(st.waiting)} line(s) wait for review. A published register holds no line nobody has checked.`
+    : !st.changed_since_last ? `Nothing has changed since version ${last.version}.` : null;
+  const note = el('input', { type: 'text', id: 'pub-note', placeholder: 'What this version is for, e.g. Q3 supplier briefing', disabled: !!blocked, style: 'font:inherit;font-size:13px;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);flex:1 1 280px' });
+  const out = el('div', {});
+  const go = el('button', { class: 'act', disabled: !!blocked, onclick: async () => {
+    if (note.value.trim().length < 3) { out.replaceChildren(msg('Say what this version is for.')); return; }
+    go.disabled = true;
+    try {
+      await api('/actions/publish_register', { inputs_sha256: st.inputs_sha256, note: note.value.trim() });
+      await refresh();
+    } catch (e) { out.replaceChildren(msg(e.message)); go.disabled = false; }
+  } }, 'Propose publishing');
+  parts.push(el('div', { class: 'acts', style: 'align-items:center' }, el('label', { for: 'pub-note', class: 'muted', style: 'font-size:12px' }, 'Note'), note, go));
+  if (blocked) parts.push(el('p', { class: 'muted', style: 'font-size:13px;margin:8px 0 0' }, blocked));
+  parts.push(out);
+  $('#publish').replaceChildren(...parts);
+}
+
+async function refresh() {
+  await Promise.all([loadReview(), loadPublishData()]);
+  await loadRegister();
 }
 
 // ── the review queue ───────────────────────────────────────────────────────
@@ -298,7 +395,7 @@ function reclassifyForm(row) {
     try {
       const r = await api('/actions/reclassify_line', { classification_id: row.classification_id, category_code: sel.value, reason: reason.value.trim() });
       out.replaceChildren(msg(r.proposal_id ? 'Proposed. A quantity surveyor who is not you must approve it.' : 'Reclassified.', true));
-      OPEN = null; await Promise.all([loadReview(), loadRegister()]);
+      OPEN = null; await refresh();
     } catch (e) { out.replaceChildren(msg(e.message)); go.disabled = false; }
   } }, 'Propose change');
   return el('div', { class: 'form' }, el('label', {}, 'New category', sel), el('label', {}, 'Reason', reason),
@@ -317,7 +414,7 @@ function drawReview() {
       const confirm = el('button', { class: 'act', disabled: !r.category_code, title: r.category_code ? null : 'An unclassified line cannot be confirmed: reclassify it',
         onclick: async () => {
           confirm.disabled = true;
-          try { await api('/actions/confirm_classification', { classification_id: r.classification_id }); await Promise.all([loadReview(), loadRegister()]); }
+          try { await api('/actions/confirm_classification', { classification_id: r.classification_id }); await refresh(); }
           catch (e) { status.replaceChildren(msg(e.message)); confirm.disabled = false; }
         } }, 'Confirm');
       const why = [r.category_code ? null : 'Unclassified', r.category_code && r.confidence < 0.7 ? 'Low confidence' : null, ...r.flags.map(f => f.replace(/_/g, ' '))].filter(Boolean);
@@ -342,23 +439,9 @@ function drawProposals(list) {
   $('#proposals').replaceChildren(el('h3', { style: 'font-size:13px;margin:14px 0 6px' }, `Changes waiting for approval (${list.length})`),
     el('div', { class: 'scroll' }, el('table', { style: 'margin-bottom:16px' },
       el('thead', {}, el('tr', {}, ['Proposed by', 'New category', 'Reason', 'Decision'].map(h => el('th', { scope: 'col' }, h)))),
-      el('tbody', {}, list.map(p => {
-        const out = el('div', {});
-        const note = el('input', { type: 'text', placeholder: 'Note (needed to reject)', 'aria-label': 'Rejection note', style: 'font:inherit;font-size:13px;padding:5px 6px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)' });
-        const decide = async (path, body) => {
-          try { await api(path, body || {}); await Promise.all([loadReview(), loadRegister()]); }   // always a POST
-          catch (e) { out.replaceChildren(msg(e.message)); }
-        };
-        return el('tr', {},
-          el('td', {}, p.proposed_by), el('td', {}, name((p.proposed_params || {}).category_code)), el('td', {}, (p.proposed_params || {}).reason),
-          el('td', {}, p.proposed_by === ME
-            ? el('span', { class: 'muted' }, 'Your proposal: another quantity surveyor approves it.')
-            : el('div', { class: 'acts' },
-            el('button', { class: 'act', onclick: () => decide(`/proposals/${p.id}/approve`) }, 'Approve'),
-            note,
-            el('button', { class: 'act alt', onclick: () => note.value.trim() ? decide(`/proposals/${p.id}/reject`, { note: note.value.trim() }) : out.replaceChildren(msg('Write a note to reject.')) }, 'Reject')),
-            out));
-      })))));
+      el('tbody', {}, list.map(p => el('tr', {},
+        el('td', {}, p.proposed_by), el('td', {}, name((p.proposed_params || {}).category_code)), el('td', {}, (p.proposed_params || {}).reason),
+        el('td', {}, decision(p, 'Your proposal: another quantity surveyor approves it.'))))))));
 }
 
 async function loadReview() {
@@ -377,7 +460,8 @@ async function loadReview() {
     $('#who').textContent = `Signed in as ${me.username}` + (me.roles && me.roles.length ? ` · ${me.roles.join(', ').replace(/_/g, ' ')}` : '');
   } catch (e) { /* the page says so where it matters */ }
   try { CATS = (await api('/demand/categories')).categories; } catch (e) { CATS = []; }
-  await Promise.all([loadRegister(), loadReview()]);
+  $('#version').onchange = e => { VERSION = e.target.value || null; loadRegister(); };
+  await refresh();
 })();
 </script>
 </body>

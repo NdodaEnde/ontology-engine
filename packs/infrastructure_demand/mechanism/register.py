@@ -21,8 +21,11 @@ Three rules shape the output:
 
 from __future__ import annotations
 
+import hashlib
+import json
 from collections import defaultdict
 from datetime import date
+from decimal import Decimal
 
 from .classify import extract_attributes
 from .derive import derive
@@ -70,13 +73,17 @@ def _classified(row: dict, tax: Taxonomy) -> ClassifiedItem:
 
 
 def build_register(projects: list[dict], lines: list[dict], allocations: list[dict],
-                   tax: Taxonomy) -> dict:
+                   tax: Taxonomy, with_projections: bool = False) -> dict:
     """projects: idm_project rows (+ municipality_name).
     lines: idm_boq_line rows of CURRENT documents, each with project_ref, the
     line's own quantity as line_quantity and flags as line_flags, and the
     classification's columns (category_code ... status, needs_review), or
     None in them where the line has not been classified yet.
-    allocations: idm_funding_allocation rows."""
+    allocations: idm_funding_allocation rows.
+
+    with_projections adds "projections": one row per line, resource, stage and
+    quarter, for writing to demand_projection when a version is published.
+    The page never needs them, so the working view does not pay for them."""
     by_ref = {p["project_ref"]: p for p in projects}
     warnings: list[str] = []
     res = defaultdict(lambda: defaultdict(float))        # (type, name, unit) -> (stage, fy, q) -> qty
@@ -87,6 +94,7 @@ def build_register(projects: list[dict], lines: list[dict], allocations: list[di
     n_lines = n_classified = n_review = 0
     lines_by_project = defaultdict(int)
     undated = set()
+    projections: list[dict] = []
 
     for row in lines:
         p = by_ref.get(row["project_ref"])
@@ -115,6 +123,15 @@ def build_register(projects: list[dict], lines: list[dict], allocations: list[di
             res_lines[key] += 1
             for fy, q, s in shares:
                 res[key][(stage, fy, q)] += d.quantity * s
+                if with_projections:
+                    projections.append({
+                        "line_id": row.get("line_id"), "project_ref": p["project_ref"],
+                        "resource_name": d.resource, "resource_type": d.resource_type,
+                        "unit": d.unit, "stage": stage, "financial_year": fy, "quarter": q,
+                        "quantity": round(d.quantity * s, 6),
+                        "value": round(d.value * s, 2) if d.value is not None else None,
+                        "confidence": d.confidence, "basis": d.basis,
+                    })
         for sp in spends:
             spend[sp.spend_type][stage] += sp.value
             for fy, _q, s in shares:
@@ -186,7 +203,7 @@ def build_register(projects: list[dict], lines: list[dict], allocations: list[di
     for ref, v in boq_value.items():
         value_by_stage[by_ref[ref]["stage"]] += v
 
-    return {
+    out = {
         "taxonomy_version": tax.version,
         "summary": {
             "projects": len(projects),
@@ -206,3 +223,53 @@ def build_register(projects: list[dict], lines: list[dict], allocations: list[di
         "municipalities": [{"name": k, "projects": v} for k, v in sorted(municipalities.items())],
         "warnings": warnings,
     }
+    if with_projections:
+        out["projections"] = projections
+    return out
+
+
+# --- digests: what a director signs, and what a published version is -----------
+
+def _plain(v):
+    """Numbers as one canonical string whatever their type: the database hands
+    back Decimal("100.00") where Python computed 100.0, and both are 100."""
+    if isinstance(v, bool) or v is None or isinstance(v, str):
+        return v
+    if isinstance(v, (int, float, Decimal)):
+        d = Decimal(repr(v)) if isinstance(v, float) else Decimal(v)
+        return "n:" + format(d.normalize(), "f")
+    if isinstance(v, dict):
+        return {str(k): _plain(x) for k, x in v.items()}
+    if isinstance(v, (list, tuple)):
+        return [_plain(x) for x in v]
+    return str(v)              # dates, UUIDs
+
+
+def _canonical(obj) -> bytes:
+    return json.dumps(_plain(obj), sort_keys=True, separators=(",", ":")).encode()
+
+
+def digest(obj) -> str:
+    return hashlib.sha256(_canonical(obj)).hexdigest()
+
+
+# The fields that change what the register says. A line's id does not; its
+# classification, quantity and amount do.
+_PROJECT_KEYS = ("project_ref", "name", "stage", "start_date", "end_date", "municipality_name")
+_LINE_KEYS = ("project_ref", "file_sha256", "sheet", "row_number", "description", "unit_raw",
+              "line_quantity", "rate", "amount", "category_code", "unit", "quantity",
+              "attributes", "confidence", "status", "needs_review")
+_ALLOCATION_KEYS = ("project_ref", "financial_year", "amount")
+
+
+def inputs_digest(projects, lines, allocations, taxonomy_version: str, taxonomy_sha256: str) -> str:
+    """One hash over everything the register is built from. The proposer's
+    page shows it, the publish proposal carries it, and approval recomputes
+    it: if a line was reclassified in between, the director is not signing
+    what was proposed, and the publish is refused."""
+    return digest({
+        "taxonomy": [taxonomy_version, taxonomy_sha256],
+        "projects": [{k: p.get(k) for k in _PROJECT_KEYS} for p in projects],
+        "lines": [{k: r.get(k) for k in _LINE_KEYS} for r in lines],
+        "allocations": [{k: a.get(k) for k in _ALLOCATION_KEYS} for a in allocations],
+    })

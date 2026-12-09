@@ -206,6 +206,13 @@ REGISTER_VERSION_PROPERTIES = [
     # The SHA-256 of every BOQ the version read: re-running from the same
     # inputs must give the same register, or it cannot be defended.
     ("input_hashes",        "jsonb",     False, False, False),
+    ("inputs_sha256",       "text",      False, False, False),   # what the director signed
+    ("register_sha256",     "text",      False, True,  False),   # what was published
+    # The register exactly as the page showed it: a published version is read
+    # back from here, never recomputed, so a later taxonomy cannot move it.
+    ("register",            "jsonb",     False, False, False),
+    ("projection_count",    "integer",   False, False, False),
+    ("note",                "text",      False, False, False),
     ("published_at",        "timestamp", False, True,  False),
     ("published_by",        "text",      False, False, False),
 ]
@@ -339,6 +346,20 @@ ADVANCE_PROJECT_STAGE_PARAMS = {
 }
 
 
+PUBLISH_REGISTER_PARAMS = {
+    "type": "object",
+    "required": ["inputs_sha256", "note"],
+    "properties": {
+        # The digest of the inputs the proposer saw (/demand/register gives it).
+        # Approval recomputes it; a mismatch means something changed in
+        # between, and the publish is refused rather than signed blind.
+        "inputs_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "note":          {"type": "string", "minLength": 3},
+    },
+    "additionalProperties": False,
+}
+
+
 def actions():
     """(api_name, schema, requires_approval, approver_role, side_effect)."""
     return (
@@ -355,6 +376,10 @@ def actions():
         # register view, so the infrastructure director signs it.
         ("advance_project_stage", ADVANCE_PROJECT_STAGE_PARAMS, True, "infrastructure_director",
          "Move a project forward through planned / approved / tendered / awarded / actual"),
+        # A published register is what the district cites to suppliers and
+        # Treasury, so the director signs it, and it is frozen once signed.
+        ("publish_register", PUBLISH_REGISTER_PARAMS, True, "infrastructure_director",
+         "Publish the demand register as a numbered, frozen version (director signs)"),
     )
 
 

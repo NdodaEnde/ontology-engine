@@ -10,6 +10,7 @@ Ingest lands BOQ lines raw (core's pipeline has no domain hooks, by design);
 water-ops pack's `evaluate_pending_results`.
 """
 
+import hashlib
 from functools import lru_cache
 
 from psycopg.types.json import Json
@@ -17,9 +18,11 @@ from psycopg.types.json import Json
 from ontology_engine.errors import RevalidationError, ValidationError
 from ontology_engine.functions import Mutation, register_function
 
+from .inputs import read_inputs
 from .mechanism.classify import classify, extract_attributes, needs_review
 from .mechanism.models import LineItem
-from .mechanism.taxonomy import load_taxonomy
+from .mechanism.register import build_register, digest, inputs_digest
+from .mechanism.taxonomy import DEFAULT_PATH, load_taxonomy
 from .pack import STAGES
 
 HUMAN_STATUSES = ("confirmed", "overridden")
@@ -28,6 +31,19 @@ HUMAN_STATUSES = ("confirmed", "overridden")
 @lru_cache(maxsize=1)
 def taxonomy():
     return load_taxonomy()
+
+
+@lru_cache(maxsize=1)
+def taxonomy_sha256():
+    """The taxonomy file's bytes, hashed: its coefficients drive every derived
+    quantity, so a published version names the exact file, not only the
+    version label someone may have forgotten to bump."""
+    return hashlib.sha256(DEFAULT_PATH.read_bytes()).hexdigest()
+
+
+def current_inputs_digest(projects, lines, allocations):
+    tax = taxonomy()
+    return inputs_digest(projects, lines, allocations, tax.version, taxonomy_sha256())
 
 
 def _line_item(row) -> LineItem:
@@ -172,6 +188,84 @@ class AdvanceProjectStage:
                     (target, row["id"]))
         after = cur.fetchone()
         return [Mutation("project", after["id"], dict(row), dict(after))]
+
+
+@register_function("publish_register")
+class PublishRegister:
+    """Freeze the demand register as a numbered version, signed by the
+    infrastructure director.
+
+    Approval re-runs this under the director's name, so the checks below are
+    made against the data as it is at the moment of signing:
+
+      * the inputs are the ones the proposer saw (digest match), or nothing is
+        published: a director must not sign a register that moved after it
+        was put in front of them;
+      * no line waits for review or classification: a published register
+        holds no line nobody has checked;
+      * something changed since the last version: two identical versions
+        would only make "which one do we cite?" harder.
+
+    The version keeps the register exactly as the page showed it, plus one
+    demand_projection row per line, resource, stage and quarter for tracing a
+    figure back to its BOQ line. The audit row is the version itself; the
+    projections are its derived detail and are covered by register_sha256."""
+
+    def lock_targets(self, params):
+        return []
+
+    def apply(self, cur, locked, params, invocation_id=None, actor=None):
+        # One publish at a time: two racing approvals would take one number.
+        cur.execute("SELECT pg_advisory_xact_lock(hashtext('idm_publish_register'))")
+        tax = taxonomy()
+        projects, lines, allocations = read_inputs(cur, tax.version)
+        if current_inputs_digest(projects, lines, allocations) != params["inputs_sha256"]:
+            raise RevalidationError(
+                "the register changed after this was proposed (a line, project or allocation); "
+                "propose again from the current view")
+        waiting = sum(1 for r in lines if r["status"] is None or r["needs_review"])
+        if waiting:
+            raise RevalidationError(
+                f"{waiting} line(s) still wait for review or classification; "
+                "a published register holds no line nobody has checked")
+
+        register = build_register(projects, lines, allocations, tax, with_projections=True)
+        projections = register.pop("projections")
+        register_sha = digest(register)
+        last = cur.execute(
+            "SELECT version_number, register_sha256 FROM idm_register_version "
+            "WHERE version_status = 'published' ORDER BY published_at DESC LIMIT 1").fetchone()
+        if last and last["register_sha256"] == register_sha:
+            raise RevalidationError(f"nothing changed since version {last['version_number']}")
+        number = cur.execute(
+            "SELECT count(*) + 1 AS n FROM idm_register_version").fetchone()["n"]
+
+        cur.execute(
+            "INSERT INTO idm_register_version (version_number, version_status, taxonomy_version, "
+            "  coefficient_version, input_hashes, inputs_sha256, register_sha256, register, "
+            "  projection_count, note, published_at, published_by) "
+            "VALUES (%s, 'published', %s, %s, %s, %s, %s, %s, %s, %s, now(), %s) RETURNING *",
+            (str(number), tax.version, f"taxonomy {tax.version}",
+             Json({"boq_files": sorted({r["file_sha256"] for r in lines}),
+                   "taxonomy_sha256": taxonomy_sha256()}),
+             params["inputs_sha256"], register_sha, Json(register), len(projections),
+             params["note"], actor))
+        version = cur.fetchone()
+
+        project_ids = {p["project_ref"]: p["project_id"] for p in projects}
+        cur.executemany(
+            "INSERT INTO idm_demand_projection (run_id, register_version_id, line_id, project_id, "
+            "  project_ref, resource_name, resource_type, unit, stage, financial_year, quarter, "
+            "  quantity, value, confidence, basis) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+            [(invocation_id, version["id"], x["line_id"], project_ids.get(x["project_ref"]),
+              x["project_ref"], x["resource_name"], x["resource_type"], x["unit"], x["stage"],
+              x["financial_year"], x["quarter"], x["quantity"], x["value"], x["confidence"],
+              x["basis"]) for x in projections])
+
+        # The audit row records the version, not its (large) frozen register.
+        after = {k: v for k, v in dict(version).items() if k != "register"}
+        return [Mutation("register_version", version["id"], None, after)]
 
 
 def classify_pending_lines(conn, actor):

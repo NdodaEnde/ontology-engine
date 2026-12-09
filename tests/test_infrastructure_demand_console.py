@@ -9,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import packs.infrastructure_demand.functions  # noqa: F401  registers the actions and /demand
+from ontology_engine import engine, proposals
 from ontology_engine.generator import apply_plan, build_plan
 from ontology_engine.ingest import sync
 from ontology_engine.runtime import pack_api
@@ -83,6 +84,36 @@ def test_the_page_writes_only_through_governed_paths_and_never_html_from_data():
     script = re.search(r"<script>(.*)</script>", PAGE, re.S).group(1)
     assert "innerHTML" not in script and "insertAdjacentHTML" not in script
     posts = set(re.findall(r"api\(['`](/[a-z_/]+)", script))
-    assert posts <= {"/demand/register", "/demand/review", "/demand/categories", "/auth/me",
-                     "/actions/reclassify_line", "/actions/confirm_classification", "/proposals"}
+    assert posts <= {"/demand/register", "/demand/review", "/demand/categories", "/demand/versions",
+                     "/auth/me", "/actions/reclassify_line", "/actions/confirm_classification",
+                     "/actions/publish_register", "/proposals"}
     assert "/proposals/${p.id}/approve" in script and "/proposals/${p.id}/reject" in script
+
+
+def test_publishing_from_the_page_and_reading_a_version_back(district, bearer):
+    alice, bob = bearer("alice"), bearer("bob")
+    live = client.get("/demand/register", headers=alice).json()["data"]
+    assert live["publish"]["last"] is None and live["publish"]["waiting"] > 0
+
+    # Clear the queue the way the page does, then propose with the page's digest.
+    for row in district.execute("SELECT * FROM idm_line_classification WHERE needs_review").fetchall():
+        if row["category_code"]:
+            engine.execute(district, "confirm_classification", {"classification_id": str(row["id"])}, "alice")
+        else:
+            pid = engine.invoke(district, "reclassify_line", {"classification_id": str(row["id"]),
+                                "category_code": "PROV.SUM", "reason": "Heritage work"}, "alice")["proposal_id"]
+            proposals.approve(district, pid, "carol")
+    live = client.get("/demand/register", headers=alice).json()["data"]
+    assert live["publish"]["waiting"] == 0 and live["publish"]["changed_since_last"]
+    pid = client.post("/actions/publish_register", headers=alice, json={
+        "inputs_sha256": live["publish"]["inputs_sha256"], "note": "First register"}).json()["data"]["proposal_id"]
+    assert client.post(f"/proposals/{pid}/approve", headers=bob).status_code == 200
+
+    versions = client.get("/demand/versions", headers=alice).json()["data"]
+    assert [(v["version"], v["published_by"], v["note"]) for v in versions] == [("1", "bob", "First register")]
+    frozen = client.get("/demand/register?version=1", headers=alice).json()["data"]
+    assert frozen["published"]["version"] == "1"
+    assert frozen["resources"] == live["resources"] and frozen["budget"] == live["budget"]
+    after = client.get("/demand/register", headers=alice).json()["data"]["publish"]
+    assert after["last"]["version"] == "1" and after["changed_since_last"] is False
+    assert client.get("/demand/register?version=9", headers=alice).status_code == 404

@@ -27,9 +27,10 @@ what the review queue is for.
 
 | File | What |
 |---|---|
-| `pack.py` | 12 object types (`idm_` tables), 10 links, 3 ingest feeds, 4 actions, `load()`, `install_boq_source()` |
+| `pack.py` | 12 object types (`idm_` tables), 10 links, 3 ingest feeds, 5 actions, `load()`, `install_boq_source()` |
 | `adapter.py` | `boq_workbook` adapter: project register (.csv/.xlsx) plus BOQs (.xlsx/.csv/text-layer .pdf), emitted as flat records |
-| `functions.py` | the four actions, plus `classify_pending_lines()` (the audited second pass after a `lines` sync) |
+| `functions.py` | the five actions, plus `classify_pending_lines()` (the audited second pass after a `lines` sync) |
+| `inputs.py` | the one query the page and `publish_register` both build the register from |
 | `console.py`, `demand_page.html` | the **District demand** page in the console (`/demand/`): demand by quarter and stage, review queue, budget check, projects by municipality |
 | `mechanism/` | pure logic, no DB: BOQ parsing (`boq.py`; `pdf.py` for PDFs), units, taxonomy loader, classifier, resource derivation, FY phasing, the register (`register.py`) |
 | `data/samples/` | three SYNTHETIC BOQ workbooks for the demo (`scripts/demand_demo_seed.py`) |
@@ -58,6 +59,16 @@ what the review queue is for.
 - **Stages only move forward, and the director signs.** `advance_project_stage`
   is gated on `infrastructure_director` and re-checked at approval, so two
   racing proposals cannot both land. Stages are never summed together.
+- **The director signs a register, and only the one that was proposed.**
+  `publish_register` carries a hash of the inputs the proposer saw. Approval
+  recomputes it under the director's name; if a line, project or allocation
+  changed in between, nothing is published. It is also refused while any
+  line waits for review, and when nothing changed since the last version.
+- **A published version never moves.** It keeps the register exactly as
+  shown (read back, never recomputed, so a later taxonomy cannot change it),
+  the SHA-256 of every BOQ and of the taxonomy file, and one
+  `demand_projection` row per line, resource, stage and quarter, so any
+  figure in it traces to the BOQ line it came from.
 - **The bill decides what kind of line it is; the unit decides what it is.**
   Lines in a Preliminary & General bill only get P&G, provisional or daywork
   categories. A category measured in the line's unit outranks the earliest
@@ -122,10 +133,8 @@ deployment's storage, and the tests build synthetic workbooks
   the unit ("graves on the pipeline route", in No, → pipe). Ranking the
   sub-item first fixed as many lines as it broke, so these go to review.
 
-- **A published register.** The console page computes demand on request
-  (`mechanism/register.py`). Nothing yet writes `demand_projection` rows or
-  freezes a `register_version`, so there is no "the register as published on
-  1 March" to cite.
+- **Comparing versions.** Each version is frozen and listed, but the page
+  does not yet show what changed between two of them.
 - **Coefficient governance.** Coefficients still come from `taxonomy.yaml`.
   The `coefficient` table (draft → approved) is declared but nothing reads it.
 - **Register versions and publishing.** `register_version` is declared, with

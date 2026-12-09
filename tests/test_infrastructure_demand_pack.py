@@ -246,3 +246,106 @@ def test_supplier_contact_is_masked_from_general_role(district):
     assert as_read[0]["supplier_code"] == "MAAA0000001"
     as_pii = repository.list_objects(district, "app_pii", "supplier")
     assert as_pii[0]["contact_name"] == "T. Synthetic"
+
+
+# --- publishing the register --------------------------------------------------------
+
+def _digest(conn):
+    from packs.infrastructure_demand.functions import current_inputs_digest
+    from packs.infrastructure_demand.inputs import read_inputs
+    return current_inputs_digest(*read_inputs(conn.cursor(), taxonomy().version))
+
+
+def _clear_review_queue(conn):
+    """Confirm what the rules got right; a QS settles what they could not."""
+    for row in conn.execute("SELECT * FROM idm_line_classification WHERE needs_review").fetchall():
+        if row["category_code"]:
+            engine.execute(conn, "confirm_classification", {"classification_id": str(row["id"])}, "alice")
+        else:
+            pid = engine.invoke(conn, "reclassify_line", {
+                "classification_id": str(row["id"]), "category_code": "PROV.SUM",
+                "reason": "Specialist heritage work under permit"}, "alice")["proposal_id"]
+            proposals.approve(conn, pid, "carol")
+
+
+def _propose_publish(conn, note="Quarterly register for the supplier briefing"):
+    return engine.invoke(conn, "publish_register",
+                         {"inputs_sha256": _digest(conn), "note": note}, "alice")["proposal_id"]
+
+
+@pytest.fixture
+def ready(district):
+    _sync_all(district)
+    classify_pending_lines(district, "classifier.bot")
+    _clear_review_queue(district)
+    return district
+
+
+def test_the_director_publishes_a_frozen_traceable_version(ready):
+    pid = _propose_publish(ready)
+    assert ready.execute("SELECT count(*) AS n FROM idm_register_version").fetchone()["n"] == 0
+    with pytest.raises(NotAuthorized):
+        proposals.approve(ready, pid, "carol")           # a QS does not sign the register
+    proposals.approve(ready, pid, "bob")
+
+    v = ready.execute("SELECT * FROM idm_register_version").fetchone()
+    assert (v["version_number"], v["version_status"], v["published_by"]) == ("1", "published", "bob")
+    assert v["taxonomy_version"] == taxonomy().version
+    assert len(v["input_hashes"]["boq_files"]) == 2
+    # Every figure traces to a BOQ line: the 500 m of 110 mm pipe, quarter by quarter.
+    rows = ready.execute(
+        "SELECT p.quantity, l.item_no FROM idm_demand_projection p "
+        "JOIN idm_boq_line l ON l.id = p.line_id WHERE p.register_version_id = %s "
+        "AND p.resource_name ILIKE %s", (v["id"], "%110%")).fetchall()
+    assert {r["item_no"] for r in rows} == {"1.1(a)"}
+    assert sum(float(r["quantity"]) for r in rows) == pytest.approx(500, rel=1e-6)
+    assert ready.execute("SELECT count(*) AS n FROM idm_demand_projection").fetchone()["n"] \
+        == v["projection_count"] > 0
+    audit = ready.execute("SELECT * FROM audit_log WHERE action_api_name='publish_register'").fetchall()
+    assert [(a["actor"], a["target_type"]) for a in audit] == [("bob", "register_version")]
+
+
+def test_nothing_is_published_while_lines_wait_for_review(district):
+    _sync_all(district)
+    classify_pending_lines(district, "classifier.bot")          # the graves line is unclassified
+    pid = _propose_publish(district)
+    with pytest.raises(RevalidationError, match="wait for review"):
+        proposals.approve(district, pid, "bob")
+    assert district.execute("SELECT count(*) AS n FROM idm_register_version").fetchone()["n"] == 0
+    assert district.execute("SELECT status FROM proposal WHERE id=%s", (pid,)).fetchone()["status"] == "pending"
+
+
+def test_the_director_signs_only_what_was_proposed(ready):
+    pid = _propose_publish(ready)
+    # Between proposal and signature, someone loads an allocation.
+    ready.execute(
+        "INSERT INTO idm_funding_allocation (project_id, project_ref, financial_year, funding_source, amount) "
+        "SELECT id, project_ref, '2027/28', 'MIG', 1000000 FROM idm_project WHERE project_ref='SYN-W-001'")
+    with pytest.raises(RevalidationError, match="changed after this was proposed"):
+        proposals.approve(ready, pid, "bob")
+    proposals.approve(ready, _propose_publish(ready), "bob")      # proposed again, it signs
+    assert ready.execute("SELECT count(*) AS n FROM idm_register_version").fetchone()["n"] == 1
+
+
+def test_a_published_version_never_moves_and_an_unchanged_register_is_not_republished(ready):
+    proposals.approve(ready, _propose_publish(ready), "bob")
+    first = ready.execute("SELECT register, register_sha256 FROM idm_register_version").fetchone()
+
+    with pytest.raises(RevalidationError, match="nothing changed since version 1"):
+        proposals.approve(ready, _propose_publish(ready), "bob")
+
+    ready.execute(
+        "INSERT INTO idm_funding_allocation (project_id, project_ref, financial_year, funding_source, amount) "
+        "SELECT id, project_ref, '2027/28', 'MIG', 1000000 FROM idm_project WHERE project_ref='SYN-W-001'")
+    proposals.approve(ready, _propose_publish(ready, "Allocation loaded"), "bob")
+    versions = ready.execute(
+        "SELECT version_number, register, register_sha256 FROM idm_register_version "
+        "ORDER BY version_number").fetchall()
+    assert [v["version_number"] for v in versions] == ["1", "2"]
+    assert versions[0]["register"] == first["register"]          # version 1 is untouched
+
+    def water_2027(reg):
+        return next(b for b in reg["budget"]
+                    if (b["project_ref"], b["financial_year"]) == ("SYN-W-001", "2027/28"))
+    assert water_2027(first["register"])["status"] == "no_allocation"
+    assert water_2027(versions[1]["register"])["allocation"] == 1000000

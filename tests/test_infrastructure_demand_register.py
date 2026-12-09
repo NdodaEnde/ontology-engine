@@ -5,10 +5,15 @@ No database: the rows here are shaped like the console's query results.
 """
 
 from datetime import date
+from decimal import Decimal
 
 import pytest
 
-from packs.infrastructure_demand.mechanism.register import build_register
+from packs.infrastructure_demand.mechanism.register import (
+    build_register,
+    digest,
+    inputs_digest,
+)
 from packs.infrastructure_demand.mechanism.taxonomy import load_taxonomy
 
 pytestmark = pytest.mark.nodb
@@ -93,3 +98,24 @@ def test_unreviewed_and_unclassified_lines_count_as_waiting(tax):
     assert reg["summary"]["review"] == 2
     assert reg["summary"]["classified_share"] == pytest.approx(2 / 3, abs=1e-4)
     assert reg["spend"]["unclassified"]["approved"] == 1_000
+
+
+def test_projections_trace_every_quarter_back_to_its_line(tax):
+    reg = build_register([project("A", "awarded")], [{**pipe("A", 1000, 200_000), "line_id": "L1"}],
+                         [], tax, with_projections=True)
+    pipe_rows = [x for x in reg["projections"] if "110" in x["resource_name"]]
+    assert {x["line_id"] for x in pipe_rows} == {"L1"}
+    assert sum(x["quantity"] for x in pipe_rows) == pytest.approx(1000, rel=1e-6)
+    assert "projections" not in build_register([project("A", "awarded")], [pipe("A", 1, 1)], [], tax)
+
+
+def test_the_inputs_digest_moves_with_what_the_register_says_and_nothing_else(tax):
+    projects, lines = [project("A", "approved")], [pipe("A", 100, 10_000)]
+    base = inputs_digest(projects, lines, [], "0.2", "sha")
+    # the database hands back Decimals: 100.0 and 100.00 are the same input
+    same = [{**lines[0], "line_quantity": Decimal("100.00"), "line_id": "any id"}]
+    assert inputs_digest(projects, same, [], "0.2", "sha") == base
+    assert inputs_digest(projects, [{**lines[0], "category_code": "PL.FITTING"}], [], "0.2", "sha") != base
+    assert inputs_digest([project("A", "tendered")], lines, [], "0.2", "sha") != base
+    assert inputs_digest(projects, lines, [], "0.2", "another taxonomy file") != base
+    assert digest({"b": 1, "a": 2}) == digest({"a": 2, "b": 1})
