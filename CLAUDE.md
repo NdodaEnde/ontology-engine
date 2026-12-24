@@ -43,8 +43,22 @@ if the DB is down (so the gate never traps you when `supabase start` isn't up).
 - Match the existing code's style: typed dataclasses, focused modules, comments
   that explain *why* (the invariant), not *what*.
 
+## Before you decide how something should work
+
+Read only what the task needs:
+- `docs/PRODUCT.md`: what belongs in core and what belongs in a pack
+- `docs/DESIGN.md`: before changing the console
+- `docs/SECURITY.md`: the threat model, before touching access, audit, ingest or AI
+
+This repository is public. Never add client names, commercial terms or personal data.
+
+## A second pair of eyes
+
+`verify.sh` catches crashes; it does not catch blind spots. For anything beyond a small fix, after the gate is green, have a fresh agent with no shared history review the diff (`/code-review medium`). Fix what it finds, run the gate again, and stop: one review round, not a loop.
+
 ## Loops
 
+- `verify` skill — the gate, then the live server as different users.
 - `/verify-e2e` — run the spine, report what works/breaks, fix red.
 - `/babysit` — shepherd the current PR (CI + review comments).
 - `/ship` — verify, then commit & push (gated).
